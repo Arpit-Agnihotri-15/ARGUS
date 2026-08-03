@@ -1,5 +1,25 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
+## v0.2 changelog — fixes for reported issues
+
+- **Delay in scoring**: DoH and RDAP fetches now have a 2.5s timeout each (`AbortController`).
+  A slow/unresponsive lookup now fails fast to "neutral" instead of hanging the whole pipeline.
+  The `MutationObserver` is also debounced (400ms) so it stops re-triggering on every micro-mutation.
+- **Not working in Outlook**: added `extractSendersOutlook()` in `content.js`. This is a rougher
+  heuristic than the Gmail selector — Outlook Web's DOM is less stable and doesn't expose a clean
+  email attribute the way Gmail does. If it doesn't match your Outlook layout, inspect the reading
+  pane in DevTools and adjust the selector — see the comment in that function.
+- **Banner not visible on some emails**: the old code only grabbed the *first* sender element on
+  the page (`querySelector`), which missed messages in multi-message threads. It now scans *all*
+  sender elements (`querySelectorAll`) and processes each independently. Every scanned email also
+  now gets a small always-visible score badge (green/amber/red circle with the number) — not just
+  flagged ones — so you don't have to open the popup to check a score.
+
+## How to apply the update
+
+1. Click the refresh icon on your extension's card at `chrome://extensions`
+2. Hard-refresh Gmail/Outlook (Ctrl+Shift+R) so the new content script re-injects
+
 ## Load the extension (2 minutes)
 
 1. Open `chrome://extensions`
