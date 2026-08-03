@@ -23,11 +23,17 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
     return computeTrustScore({ isKnownContact: true });
+  }
+
+  // Native spam override short-circuits before any network lookups —
+  // no need to spend a DoH/RDAP round trip on something already flagged.
+  if (nativeSpamFlag) {
+    return computeTrustScore({ isKnownContact: false, nativeSpamFlag: true });
   }
 
   const cacheKey = `domain:${domain}`;
@@ -45,7 +51,8 @@ async function scoreSender({ senderEmail, isKnownContact }) {
     await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
   }
 
-  return computeTrustScore({ isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat });
+  // contentText is per-email, not per-domain — always scored fresh, never cached.
+  return computeTrustScore({ isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

@@ -1,36 +1,71 @@
 /**
  * Cumulative Trust Score Engine
  *
- * v0.3 rebalance: the previous version started every unknown sender at a
- * flat neutral 60 (already inside the warning band) and only fast-passed
- * senders that hit BOTH a strict SPF pass AND a 1-year+ domain age. Any
- * sender where a lookup simply returned null (e.g. RDAP didn't respond, or
- * an ESP-hosted mail subdomain didn't carry SPF at the exact queried
- * label) got stuck at 60 — a false "warning" for perfectly legitimate
- * senders like transactional platforms.
+ * v0.4 fix: v0.3's "trust by default" rebalance overcorrected. A sender
+ * that tripped none of the three narrow technical signals (SPF explicit
+ * fail, top-10-brand typosquat, RDAP-confirmed <30-day domain) defaulted
+ * straight to 100 — even an email Gmail itself had already classified as
+ * spam. Two new signals close that hole:
  *
- * New model: assume trust (100) by default and only subtract for actual
- * evidence of risk. Absence of a positive signal (a null/unavailable
- * lookup) is treated as neutral — it does NOT count against the sender.
- * Only a confirmed negative signal (explicit SPF fail, a real typosquat
- * match, or a confirmed very-young domain) reduces the score.
+ * 1. nativeSpamFlag — if the page itself is showing Gmail's/Outlook's own
+ *    "this was identified as spam" banner, that's a strong, free, reliable
+ *    signal we were previously throwing away. It now hard-overrides the
+ *    score to QUARANTINE regardless of what our own membranes found.
+ * 2. contentRiskKeywords — a lightweight scan of the subject/body for
+ *    common promotional-scam / social-engineering phrasing ("free credits",
+ *    "no purchase necessary", "act now", "verify your account", "wire
+ *    transfer", etc). This is deliberately a blunt keyword pass, not NLP —
+ *    good enough to catch generic marketing-spam and phishing language
+ *    that a purely domain/auth-based pipeline will never see.
  */
 const SCORE_WEIGHTS = {
-  KNOWN_CONTACT: 100,          // Membrane 0 bypass
-  NO_SPF_RECORD: -20,          // Membrane 1 — soft penalty; some legit senders skip SPF
-  TYPOSQUAT_MATCH: -40,        // Membrane 2 — only applied above a similarity threshold
-  DOMAIN_AGE_UNDER_30D: -35,   // Membrane 3 — the strongest single signal (per hackathon stat: 70%+ of phishing domains are <30 days old)
-  BASE_SCORE: 100               // assume trust; penalties are earned, not the default
+  KNOWN_CONTACT: 100,           // Membrane 0 bypass
+  NO_SPF_RECORD: -20,           // Membrane 1 — soft penalty; some legit senders skip SPF
+  TYPOSQUAT_MATCH: -40,         // Membrane 2 — only applied above a similarity threshold
+  DOMAIN_AGE_UNDER_30D: -35,    // Membrane 3
+  CONTENT_KEYWORD_PENALTY: -12, // Membrane 4 (new) — per distinct risky phrase matched, capped
+  CONTENT_KEYWORD_CAP: -48,     // don't let keyword matches alone wipe the score below this
+  BASE_SCORE: 100
 };
 
-const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82; // tune against your test set in Phase 3
+const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
+
+// Deliberately blunt — promotional-scam and social-engineering phrasing,
+// not a spam classifier. Expand this list as you build your Phase 3 test set.
+const RISK_PHRASES = [
+  /free\s+credits?/i,
+  /no\s+purchase\s+necessary/i,
+  /act\s+now/i,
+  /limited\s+time/i,
+  /verify\s+your\s+account/i,
+  /account\s+(will be\s+)?suspend/i,
+  /wire\s+transfer/i,
+  /gift\s?card/i,
+  /click\s+here\s+(immediately|now)/i,
+  /urgent\s+action\s+required/i,
+  /you\s+have\s+won/i,
+  /claim\s+your\s+(prize|reward|refund)/i,
+  /guaranteed\s+(returns?|income|profit)/i,
+  /\d+x\s+(more|less|cheaper)/i,
+  /add\s+a\s+card\s+to\s+(unlock|claim)/i
+];
+
+function scanContentRisk(text) {
+  if (!text) return [];
+  return RISK_PHRASES
+    .map(re => re.exec(text))
+    .filter(Boolean)
+    .map(m => m[0]);
+}
 
 /**
  * signals = {
  *   isKnownContact: boolean,
- *   dkimSpfPass: boolean | null,   // null = check unavailable, treat as neutral (no penalty)
- *   typosquat: { brand, score },   // from checkTyposquat()
- *   domainAgeDays: number | null   // null = RDAP lookup unavailable, treat as neutral (no penalty)
+ *   dkimSpfPass: boolean | null,
+ *   typosquat: { brand, score },
+ *   domainAgeDays: number | null,
+ *   nativeSpamFlag: boolean,        // NEW — platform already flagged this as spam
+ *   contentText: string             // NEW — subject + visible body snippet for keyword scan
  * }
  */
 function computeTrustScore(signals) {
@@ -44,10 +79,18 @@ function computeTrustScore(signals) {
     };
   }
 
+  // Hard override: trust the platform's own spam classifier when present.
+  // This is not something our membranes should try to out-vote.
+  if (signals.nativeSpamFlag) {
+    return {
+      score: 5,
+      outcome: "QUARANTINE",
+      breakdown: [{ label: "Already classified as spam by the mail platform", delta: -95 }]
+    };
+  }
+
   let score = SCORE_WEIGHTS.BASE_SCORE;
 
-  // Only an EXPLICIT fail (false) is penalized. null (lookup unavailable/subdomain
-  // without its own SPF record) is neutral — it's common for legitimate senders.
   if (signals.dkimSpfPass === false) {
     score += SCORE_WEIGHTS.NO_SPF_RECORD;
     breakdown.push({ label: "No SPF record published on sending domain", delta: SCORE_WEIGHTS.NO_SPF_RECORD });
@@ -61,13 +104,22 @@ function computeTrustScore(signals) {
     });
   }
 
-  // Only a CONFIRMED young domain (a real number under 30) is penalized.
-  // null (RDAP unavailable) is neutral.
   if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D;
     breakdown.push({
       label: `Domain registered only ${signals.domainAgeDays} days ago`,
       delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D
+    });
+  }
+
+  const matchedPhrases = scanContentRisk(signals.contentText);
+  if (matchedPhrases.length > 0) {
+    const rawPenalty = matchedPhrases.length * SCORE_WEIGHTS.CONTENT_KEYWORD_PENALTY;
+    const penalty = Math.max(rawPenalty, SCORE_WEIGHTS.CONTENT_KEYWORD_CAP);
+    score += penalty;
+    breakdown.push({
+      label: `${matchedPhrases.length} promotional/scam phrase(s) matched: "${matchedPhrases.slice(0, 3).join('", "')}"${matchedPhrases.length > 3 ? ", …" : ""}`,
+      delta: penalty
     });
   }
 
@@ -86,5 +138,5 @@ function computeTrustScore(signals) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { computeTrustScore, SCORE_WEIGHTS, TYPOSQUAT_SIMILARITY_THRESHOLD };
+  module.exports = { computeTrustScore, SCORE_WEIGHTS, TYPOSQUAT_SIMILARITY_THRESHOLD, scanContentRisk };
 }

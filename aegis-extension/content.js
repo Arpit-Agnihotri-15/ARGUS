@@ -1,36 +1,53 @@
 /**
  * Content script — runs inside Gmail / Outlook Web.
  *
- * v0.3 additions:
- * - Soft quarantine: QUARANTINE-outcome messages have their body collapsed
- *   behind a warning screen instead of just showing a banner above them.
- *   NOTE (documented, not hidden): this does NOT move the message to a real
- *   folder/label — a browser extension can't do that without write access
- *   via the Gmail API (OAuth). This is the client-side-only equivalent:
- *   nothing renders until the user actively chooses to reveal it. Moving
- *   it to a real "Quarantine" label is a documented Phase-2+ stretch goal.
- * - Segmented score bar visual replaces the plain-text score in the banner.
- * - Quarantine history log: every QUARANTINE result is appended to
- *   chrome.storage.local.quarantineLog so the popup can show "previously
- *   flagged" history for a sender.
- * - Auto-scan can be toggled off in the popup; when off, scanning only
- *   happens on explicit user consent via the popup's Scan button.
+ * v0.4 additions:
+ * - Native spam detection: reads the platform's own "identified as spam"
+ *   banner / spam-folder URL state and passes it to the trust engine as a
+ *   hard override (see lib/trustScore.js).
+ * - Content text + link extraction: subject/body snippet now feeds the
+ *   Membrane 4 keyword scan, and extracted outbound link domains are
+ *   surfaced in the popup so "extended scan" actually shows more than a
+ *   repeated number.
  */
 
-const OTP_REGEX = /\b\d{4,8}\b/;
 const DEBOUNCE_MS = 400;
 const isGmail = location.hostname === "mail.google.com";
 const isOutlook = location.hostname.startsWith("outlook.");
 
-// ---------- Sender extraction ----------
+// ---------- Native spam-flag detection ----------
+
+function isGmailSpamContext(containerEl) {
+  // Two independent signals, either is sufficient:
+  // 1. We're literally in the Spam label view (#spam in the URL hash)
+  // 2. Gmail's own "identified as spam in the past" banner is present near this message
+  const inSpamFolder = location.hash.includes("#spam");
+  const nearbyBanner = Array.from(document.querySelectorAll("div, span"))
+    .some(el => el.textContent && el.textContent.includes("identified as spam in the past"));
+  return inSpamFolder || nearbyBanner;
+}
+
+function isOutlookJunkContext() {
+  return /junk|spam/i.test(location.hash) || /junk\s*email/i.test(document.title);
+}
+
+// ---------- Sender + content extraction ----------
 
 function extractSendersGmail() {
-  return Array.from(document.querySelectorAll("span.gD[email], span[email].gD")).map(el => ({
-    email: el.getAttribute("email"),
-    containerEl: el.closest(".adn, .gs, .gE") || el.parentElement,
-    bodyEl: (el.closest(".adn, .gs, .gE") || el.parentElement)?.querySelector(".a3s, .ii.gt"),
-    keyEl: el
-  }));
+  return Array.from(document.querySelectorAll("span.gD[email], span[email].gD")).map(el => {
+    const containerEl = el.closest(".adn, .gs, .gE") || el.parentElement;
+    const bodyEl = containerEl?.querySelector(".a3s, .ii.gt");
+    const subjectEl = document.querySelector("h2.hP");
+    return {
+      email: el.getAttribute("email"),
+      containerEl,
+      bodyEl,
+      keyEl: el,
+      contentText: `${subjectEl?.textContent || ""} ${bodyEl?.textContent?.slice(0, 2000) || ""}`,
+      links: bodyEl ? Array.from(bodyEl.querySelectorAll("a[href]")).map(a => a.href).slice(0, 20) : [],
+      nativeSpamFlag: isGmailSpamContext(containerEl)
+    };
+  });
 }
 
 function extractSendersOutlook() {
@@ -44,11 +61,15 @@ function extractSendersOutlook() {
       const match = (el.getAttribute("title") || el.textContent || "").match(emailPattern);
       if (!match) return null;
       const containerEl = el.closest('[role="listitem"], [role="region"]') || el.parentElement;
+      const bodyEl = containerEl?.querySelector('[role="document"], .allowTextSelection');
       return {
         email: match[0],
         containerEl,
-        bodyEl: containerEl?.querySelector('[role="document"], .allowTextSelection'),
-        keyEl: el
+        bodyEl,
+        keyEl: el,
+        contentText: bodyEl?.textContent?.slice(0, 2000) || "",
+        links: bodyEl ? Array.from(bodyEl.querySelectorAll("a[href]")).map(a => a.href).slice(0, 20) : [],
+        nativeSpamFlag: isOutlookJunkContext()
       };
     })
     .filter(Boolean);
@@ -79,7 +100,7 @@ async function getContactWhitelist() {
 async function logQuarantineEvent(email, result) {
   const { quarantineLog = [] } = await chrome.storage.local.get("quarantineLog");
   quarantineLog.unshift({ email, score: result.score, ts: Date.now(), breakdown: result.breakdown });
-  await chrome.storage.local.set({ quarantineLog: quarantineLog.slice(0, 100) }); // cap history size
+  await chrome.storage.local.set({ quarantineLog: quarantineLog.slice(0, 100) });
 }
 
 // ---------- UI: segmented score bar ----------
@@ -116,16 +137,12 @@ function buildBadge(result) {
   return badge;
 }
 
-// ---------- UI: warning banner (Category: WARNING_BANNER) ----------
+// ---------- UI: warning banner ----------
 
 function buildBanner(result) {
   const banner = document.createElement("div");
   banner.className = `pd-banner pd-${result.outcome.toLowerCase()}`;
-  banner.innerHTML = `
-    <div class="pd-banner-header">
-      <span class="pd-banner-title">Caution — unfamiliar sender</span>
-    </div>
-  `;
+  banner.innerHTML = `<div class="pd-banner-header"><span class="pd-banner-title">Caution — unfamiliar sender</span></div>`;
   banner.appendChild(buildScoreBar(result.score));
   const sub = document.createElement("div");
   sub.className = "pd-banner-subtitle";
@@ -138,7 +155,7 @@ function buildBanner(result) {
   return banner;
 }
 
-// ---------- UI: soft quarantine overlay (Category: QUARANTINE) ----------
+// ---------- UI: soft quarantine overlay ----------
 
 function buildQuarantineOverlay(result, onReveal) {
   const overlay = document.createElement("div");
@@ -147,9 +164,7 @@ function buildQuarantineOverlay(result, onReveal) {
     <div class="pd-q-icon">⚠</div>
     <div class="pd-q-title">High-risk sender — content hidden</div>
     <div class="pd-q-subtitle">Trust score ${result.score}/100. Multiple risk signals were detected.</div>
-    <ul class="pd-q-breakdown">
-      ${result.breakdown.map(b => `<li>${b.label}</li>`).join("")}
-    </ul>
+    <ul class="pd-q-breakdown">${result.breakdown.map(b => `<li>${b.label}</li>`).join("")}</ul>
     <div class="pd-q-actions">
       <button class="pd-q-btn pd-q-reveal">View anyway</button>
       <button class="pd-q-btn pd-q-trust">Trust this sender</button>
@@ -168,31 +183,32 @@ function buildQuarantineOverlay(result, onReveal) {
 
 // ---------- Scoring pipeline ----------
 
-function scoreSenderAsync(senderEmail, isKnownContact) {
+function scoreSenderAsync(payload) {
   return new Promise(resolve => {
-    chrome.runtime.sendMessage(
-      { type: "SCORE_SENDER", payload: { senderEmail, isKnownContact } },
-      response => resolve(response && response.ok ? response.result : null)
+    chrome.runtime.sendMessage({ type: "SCORE_SENDER", payload }, response =>
+      resolve(response && response.ok ? response.result : null)
     );
   });
 }
 
-async function processSender({ email, containerEl, bodyEl, keyEl }, force = false) {
+async function processSender(sender, force = false) {
+  const { email, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag } = sender;
   if (!email || !containerEl) return;
 
   if (!force) {
     if (keyEl.dataset.pdScanned === email) return;
     const { autoScanEnabled } = await getSettings();
-    if (!autoScanEnabled) return; // wait for explicit manual scan via popup
+    if (!autoScanEnabled) return;
   }
   keyEl.dataset.pdScanned = email;
 
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
 
-  const result = await scoreSenderAsync(email, isKnownContact);
+  const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag });
   if (!result) return;
   result.email = email;
+  result.links = links;
 
   if (!containerEl.querySelector(":scope > .pd-badge-wrap")) {
     const wrap = document.createElement("span");
@@ -201,13 +217,12 @@ async function processSender({ email, containerEl, bodyEl, keyEl }, force = fals
     containerEl.prepend(wrap);
   }
 
-  const bodyText = containerEl.textContent || "";
-  const looksLikeOtp = OTP_REGEX.test(bodyText.slice(0, 400));
+  const looksLikeOtp = /\b\d{4,8}\b/.test((containerEl.textContent || "").slice(0, 400));
 
   if (result.outcome === "QUARANTINE" && bodyEl && !bodyEl.dataset.pdQuarantined) {
     bodyEl.dataset.pdQuarantined = "true";
     bodyEl.style.display = "none";
-    const overlay = buildQuarantineOverlay(result, (trusted) => {
+    const overlay = buildQuarantineOverlay(result, () => {
       bodyEl.style.display = "";
       overlay.remove();
     });
@@ -235,9 +250,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "MANUAL_SCAN") {
     const target = findSenderByEmail(message.email);
     if (target) {
-      delete target.keyEl.dataset.pdScanned; // clear cache flag so it re-scans
+      delete target.keyEl.dataset.pdScanned;
       processSender(target, true).then(() => sendResponse({ ok: true }));
-      return true; // async response
+      return true;
     }
     sendResponse({ ok: false });
   }

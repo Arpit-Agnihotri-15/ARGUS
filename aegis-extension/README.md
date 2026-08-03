@@ -1,5 +1,71 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
+## v0.4 changelog — critical scoring fix
+
+**Bug**: v0.3's "trust by default" rebalance overcorrected — any sender that tripped none of
+the three narrow technical signals (SPF explicit fail, top-10-brand typosquat, RDAP-confirmed
+<30-day domain) defaulted to 100, including an email already sitting in Gmail's own Spam folder.
+
+**Fix** — two new signals in `lib/trustScore.js`:
+1. **Native spam override**: `content.js` now detects Gmail's own "identified as spam in the
+   past" banner / spam-folder URL state and passes it as `nativeSpamFlag`. This hard-overrides
+   the score to 5/Quarantine — we defer to the platform's own classifier rather than trying to
+   out-vote it with our narrower signals.
+2. **Content keyword membrane (new Membrane 4)**: subject + body text is now scanned against a
+   list of common promotional-scam / social-engineering phrases ("free credits", "no purchase
+   necessary", "act now", "verify your account", etc.) — each match subtracts points, capped at
+   -48 total. This is what would have caught the Liner email even *without* the spam-folder
+   signal, since it hits multiple phrases in that list. See `RISK_PHRASES` in `lib/trustScore.js`.
+
+The popup also now shows extracted link domains from the email as a distinct section, so a
+manual/extended scan surfaces genuinely new information instead of repeating the same gauge.
+
+## Current formula (v0.4)
+
+```
+if isKnownContact           → 100, Safe (Membrane 0 bypass)
+if nativeSpamFlag            → 5, Quarantine (hard override, no other checks run)
+else:
+  score = 100
+  -20  if SPF explicitly fails (not null/unavailable)
+  -40  if domain similarity to a known brand ≥ 82%
+  -35  if RDAP-confirmed domain age < 30 days
+  -12 per matched risk phrase in subject/body, capped at -48 total
+  → clamp 0-100
+→ 80-100 = Safe Inbox · 40-79 = Inbox + Warning · 0-39 = Quarantine
+```
+
+## DANGER folder — architecture (not yet implemented)
+
+A content script cannot move a real Gmail message into a new folder/label — Gmail's DOM offers
+no such API, and even if it did, mutating mail state from unprivileged page JS would be exactly
+the kind of thing Google blocks. The only way to actually do this is the **Gmail API with an
+OAuth `gmail.modify` scope**. Proposed implementation:
+
+1. **Auth**: use `chrome.identity.getAuthToken()` in `background.js` to get an OAuth token with
+   the `https://www.googleapis.com/auth/gmail.modify` scope (requires registering an OAuth
+   client ID in Google Cloud Console and adding it to `manifest.json`'s `oauth2` key).
+2. **Label bootstrap**: on first run, call `users.labels.create` (or check `users.labels.list`
+   first) to create a `DANGER` label if it doesn't already exist, and cache its label ID.
+3. **Trigger condition**: when `computeTrustScore()` returns `QUARANTINE` **and** the user has
+   not clicked "View anyway"/"Trust this sender" within some grace window (e.g. immediately, or
+   after a short delay to avoid moving mail out from under someone mid-read) — call
+   `users.threads.modify` with `addLabelIds: [DANGER_LABEL_ID], removeLabelIds: ["INBOX"]`.
+4. **Reversibility**: always keep `removeLabelIds` limited to `INBOX`, never delete — the message
+   stays in "All Mail" under the DANGER label, so nothing is destroyed, only moved out of the
+   inbox view. The popup's quarantine log already gives the user a way to review and restore
+   anything (a "Trust this sender" action there could call `threads.modify` again with
+   `addLabelIds: ["INBOX"], removeLabelIds: [DANGER_LABEL_ID]`).
+5. **Why this isn't in v0.4**: OAuth setup (Cloud Console project, consent screen, scope review)
+   is a real chunk of hackathon time and an external dependency you'd need to demo live — it's a
+   strong Phase-4 stretch goal if you have hours left, but the soft-quarantine overlay (already
+   built) is the safe fallback that needs zero external setup for your primary demo.
+
+## How to apply the update
+
+1. Refresh the extension card at `chrome://extensions`
+2. Hard-refresh Gmail/Outlook (Ctrl+Shift+R)
+
 ## v0.3 changelog
 
 - **Fixed false-positive scoring (Internshala issue)**: rebalanced the trust engine to

@@ -60,6 +60,19 @@ function renderResult(result) {
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   const label = OUTCOME_LABELS[result.outcome] || result.outcome;
 
+  const linksHtml = (result.links && result.links.length)
+    ? `<div class="pd-links-section">
+        <h2>Links in this email (${result.links.length})</h2>
+        <ul class="breakdown">
+          ${result.links.slice(0, 6).map(l => {
+            let host = l;
+            try { host = new URL(l).hostname; } catch (e) {}
+            return `<li>${host}</li>`;
+          }).join("")}
+        </ul>
+      </div>`
+    : "";
+
   contentEl.innerHTML = `
     <div class="sender">${result.email}</div>
     <div class="pd-gauge-wrap">
@@ -70,6 +83,7 @@ function renderResult(result) {
     <ul class="breakdown">
       ${result.breakdown.map(b => `<li>${b.label}${b.delta ? ` (${b.delta > 0 ? "+" : ""}${b.delta})` : ""}</li>`).join("")}
     </ul>
+    ${linksHtml}
   `;
   scanBtn.textContent = "Rescan this email";
 }
