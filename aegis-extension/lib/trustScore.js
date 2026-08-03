@@ -1,25 +1,36 @@
 /**
  * Cumulative Trust Score Engine
- * Weights match the pitch deck exactly, so the live demo panel and the
- * slide deck never contradict each other in front of judges.
+ *
+ * v0.3 rebalance: the previous version started every unknown sender at a
+ * flat neutral 60 (already inside the warning band) and only fast-passed
+ * senders that hit BOTH a strict SPF pass AND a 1-year+ domain age. Any
+ * sender where a lookup simply returned null (e.g. RDAP didn't respond, or
+ * an ESP-hosted mail subdomain didn't carry SPF at the exact queried
+ * label) got stuck at 60 — a false "warning" for perfectly legitimate
+ * senders like transactional platforms.
+ *
+ * New model: assume trust (100) by default and only subtract for actual
+ * evidence of risk. Absence of a positive signal (a null/unavailable
+ * lookup) is treated as neutral — it does NOT count against the sender.
+ * Only a confirmed negative signal (explicit SPF fail, a real typosquat
+ * match, or a confirmed very-young domain) reduces the score.
  */
 const SCORE_WEIGHTS = {
-  KNOWN_CONTACT: 100,     // Membrane 0 bypass
-  DKIM_SPF_FAIL: -50,     // Membrane 1
-  TYPOSQUAT_MATCH: -40,   // Membrane 2 (only applied above a similarity threshold)
-  DOMAIN_AGE_UNDER_30D: -30, // Membrane 3
-  BASE_SCORE: 60          // neutral starting point for an unknown-but-unflagged sender
+  KNOWN_CONTACT: 100,          // Membrane 0 bypass
+  NO_SPF_RECORD: -20,          // Membrane 1 — soft penalty; some legit senders skip SPF
+  TYPOSQUAT_MATCH: -40,        // Membrane 2 — only applied above a similarity threshold
+  DOMAIN_AGE_UNDER_30D: -35,   // Membrane 3 — the strongest single signal (per hackathon stat: 70%+ of phishing domains are <30 days old)
+  BASE_SCORE: 100               // assume trust; penalties are earned, not the default
 };
 
 const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82; // tune against your test set in Phase 3
-const ESTABLISHED_DOMAIN_AGE_DAYS = 365; // Issue #7 fix: domains older than ~1 year are treated as established
 
 /**
  * signals = {
  *   isKnownContact: boolean,
- *   dkimSpfPass: boolean | null,   // null = check failed/unavailable, treat as neutral
+ *   dkimSpfPass: boolean | null,   // null = check unavailable, treat as neutral (no penalty)
  *   typosquat: { brand, score },   // from checkTyposquat()
- *   domainAgeDays: number | null   // null = RDAP lookup unavailable
+ *   domainAgeDays: number | null   // null = RDAP lookup unavailable, treat as neutral (no penalty)
  * }
  */
 function computeTrustScore(signals) {
@@ -33,31 +44,13 @@ function computeTrustScore(signals) {
     };
   }
 
-  // Issue #7 fix: first-time sender from an authenticated, long-established domain
-  // (e.g. a genuine OTP from google.com) should never be treated the same as an
-  // unknown, unverified sender — fast-pass it instead of leaving it at a neutral score.
-  const isEstablishedAndAuthenticated =
-    signals.dkimSpfPass === true &&
-    typeof signals.domainAgeDays === "number" &&
-    signals.domainAgeDays >= ESTABLISHED_DOMAIN_AGE_DAYS;
-
-  if (isEstablishedAndAuthenticated) {
-    return {
-      score: 95,
-      outcome: "SAFE_INBOX",
-      breakdown: [{
-        label: `SPF passed on a domain registered ${signals.domainAgeDays} days ago (first-time sender fast-pass)`,
-        delta: 95
-      }]
-    };
-  }
-
   let score = SCORE_WEIGHTS.BASE_SCORE;
-  breakdown.push({ label: "Base score (unknown sender)", delta: SCORE_WEIGHTS.BASE_SCORE });
 
+  // Only an EXPLICIT fail (false) is penalized. null (lookup unavailable/subdomain
+  // without its own SPF record) is neutral — it's common for legitimate senders.
   if (signals.dkimSpfPass === false) {
-    score += SCORE_WEIGHTS.DKIM_SPF_FAIL;
-    breakdown.push({ label: "SPF/DKIM authentication failed", delta: SCORE_WEIGHTS.DKIM_SPF_FAIL });
+    score += SCORE_WEIGHTS.NO_SPF_RECORD;
+    breakdown.push({ label: "No SPF record published on sending domain", delta: SCORE_WEIGHTS.NO_SPF_RECORD });
   }
 
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
@@ -68,12 +61,18 @@ function computeTrustScore(signals) {
     });
   }
 
+  // Only a CONFIRMED young domain (a real number under 30) is penalized.
+  // null (RDAP unavailable) is neutral.
   if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D;
     breakdown.push({
-      label: `Domain registered ${signals.domainAgeDays} days ago`,
+      label: `Domain registered only ${signals.domainAgeDays} days ago`,
       delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D
     });
+  }
+
+  if (breakdown.length === 0) {
+    breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
   }
 
   score = Math.max(0, Math.min(100, score));

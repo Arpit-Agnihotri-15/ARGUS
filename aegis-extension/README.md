@@ -1,6 +1,35 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
-## v0.2 changelog — fixes for reported issues
+## v0.3 changelog
+
+- **Fixed false-positive scoring (Internshala issue)**: rebalanced the trust engine to
+  assume trust by default and only subtract for *confirmed* negative signals. Previously,
+  any lookup that returned null (RDAP timeout, ESP subdomain without its own SPF record)
+  silently dragged a legitimate sender into the warning zone. See `lib/trustScore.js` header
+  comment for the full explanation.
+- **Soft quarantine for high-risk mail**: `QUARANTINE`-outcome messages now have their body
+  collapsed behind a warning screen (`buildQuarantineOverlay` in `content.js`) instead of just
+  a banner. The user must click "View anyway" or "Trust this sender" to see the content.
+  **Limitation, stated plainly**: this does not move the message to a real folder/label — a
+  browser extension can't do that without Gmail API OAuth write access (`gmail.modify` scope).
+  That's a real Phase-2+ feature to build if you have OAuth time left; this is the honest
+  client-side-only approximation for the hackathon demo.
+- **Visual score bar**: banners and the quarantine overlay now render a segmented red/amber/green
+  bar with a positioned marker instead of plain text.
+- **Popup speedometer gauge**: the popup renders an SVG semicircle gauge with a needle instead of
+  a flat number, plus a "Previous flags for this sender" history section pulled from
+  `chrome.storage.local.quarantineLog`.
+- **Manual Scan + consent flow**: a settings toggle (gear icon in the popup) lets you turn off
+  auto-scanning. When off, nothing is checked until you press **Scan this email** and explicitly
+  grant consent in the popup's confirmation panel. Consent is scoped to that one email for as
+  long as it's open in the tab — there's no persistent grant stored beyond that.
+
+## How to apply the update
+
+1. Refresh the extension card at `chrome://extensions`
+2. Hard-refresh Gmail/Outlook (Ctrl+Shift+R)
+
+## v0.2 changelog
 
 - **Delay in scoring**: DoH and RDAP fetches now have a 2.5s timeout each (`AbortController`).
   A slow/unresponsive lookup now fails fast to "neutral" instead of hanging the whole pipeline.

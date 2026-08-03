@@ -1,3 +1,71 @@
+.pd-scorebar-wrap {
+  margin: 6px 0;
+}
+
+.pd-scorebar {
+  width: 220px;
+  height: 26px;
+  display: block;
+}
+
+.pd-quarantine-overlay {
+  font-family: Arial, sans-serif;
+  background: #fbe9e7;
+  border: 1px solid #c0392b;
+  border-radius: 8px;
+  padding: 18px 20px;
+  margin: 10px 0;
+  text-align: left;
+}
+
+.pd-q-icon {
+  font-size: 22px;
+  color: #c0392b;
+  margin-bottom: 4px;
+}
+
+.pd-q-title {
+  font-size: 15px;
+  font-weight: bold;
+  color: #7a2015;
+  margin-bottom: 4px;
+}
+
+.pd-q-subtitle {
+  font-size: 12.5px;
+  color: #5a3a35;
+  margin-bottom: 8px;
+}
+
+.pd-q-breakdown {
+  font-size: 11.5px;
+  color: #5a3a35;
+  padding-left: 18px;
+  margin: 0 0 10px 0;
+}
+
+.pd-q-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pd-q-btn {
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #c0392b;
+  background: #fff;
+  color: #c0392b;
+  cursor: pointer;
+}
+
+.pd-q-btn.pd-q-trust {
+  background: #c0392b;
+  color: #fff;
+}
+
 .pd-badge-wrap {
   display: inline-block;
   margin-right: 6px;

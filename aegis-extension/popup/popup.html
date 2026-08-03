@@ -6,10 +6,43 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <h1>Zero-Trust Phishing Defense</h1>
-  <div id="content">
-    <p class="muted">Open an email in Gmail to see its trust score here.</p>
+  <div class="pd-header">
+    <h1>Zero-Trust Phishing Defense</h1>
+    <button id="settingsToggle" class="pd-icon-btn" title="Settings">⚙</button>
   </div>
+
+  <div id="settingsPanel" class="pd-settings-panel pd-hidden">
+    <label class="pd-toggle-row">
+      <span>Auto-scan opened emails</span>
+      <input type="checkbox" id="autoScanCheckbox" />
+    </label>
+    <p class="muted small">When off, nothing is checked until you press Scan below and grant consent.</p>
+  </div>
+
+  <div id="content">
+    <p class="muted">Open an email in Gmail to get started.</p>
+  </div>
+
+  <div id="consentPanel" class="pd-consent-panel pd-hidden">
+    <p class="pd-consent-title">Allow this scan?</p>
+    <p class="pd-consent-body">
+      This checks <strong id="consentEmail"></strong>'s sending domain against two anonymous,
+      content-free lookups (SPF record + domain age) and runs a local typosquat check.
+      No email content is sent anywhere. Access applies only to this email while it stays open.
+    </p>
+    <div class="pd-consent-actions">
+      <button id="consentAllow" class="pd-btn pd-btn-primary">Allow</button>
+      <button id="consentDeny" class="pd-btn">Deny</button>
+    </div>
+  </div>
+
+  <button id="scanBtn" class="pd-btn pd-btn-primary pd-scan-btn">Scan this email</button>
+
+  <div id="historySection" class="pd-hidden">
+    <h2>Previous flags for this sender</h2>
+    <ul id="historyList" class="pd-history-list"></ul>
+  </div>
+
   <script src="popup.js"></script>
 </body>
 </html>

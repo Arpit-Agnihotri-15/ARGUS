@@ -3,7 +3,7 @@
   "name": "Zero-Trust Phishing Defense",
   "version": "0.1.0",
   "description": "Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.",
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
     "https://mail.google.com/*",
     "https://outlook.live.com/*",

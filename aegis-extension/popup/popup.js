@@ -3,28 +3,158 @@ const OUTCOME_COLORS = {
   WARNING_BANNER: "#c9962c",
   QUARANTINE: "#c0392b"
 };
-
 const OUTCOME_LABELS = {
   SAFE_INBOX: "Safe Inbox",
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
 
-chrome.storage.local.get("lastScan", ({ lastScan }) => {
-  const container = document.getElementById("content");
-  if (!lastScan) return; // keep the default "open an email" message
+const contentEl = document.getElementById("content");
+const scanBtn = document.getElementById("scanBtn");
+const consentPanel = document.getElementById("consentPanel");
+const consentEmailEl = document.getElementById("consentEmail");
+const historySection = document.getElementById("historySection");
+const historyList = document.getElementById("historyList");
+const settingsToggle = document.getElementById("settingsToggle");
+const settingsPanel = document.getElementById("settingsPanel");
+const autoScanCheckbox = document.getElementById("autoScanCheckbox");
 
-  const color = OUTCOME_COLORS[lastScan.outcome] || "#8a93a3";
-  const label = OUTCOME_LABELS[lastScan.outcome] || lastScan.outcome;
+let activeTabId = null;
+let currentEmail = null;
 
-  container.innerHTML = `
-    <div class="sender">${lastScan.email}</div>
-    <div class="score-row">
-      <span class="score-badge" style="background:${color}">${lastScan.score}</span>
-      <span>${label}</span>
+// ---------- Gauge (speedometer) ----------
+
+function buildGaugeSVG(score) {
+  // Semicircle gauge, 0-100 mapped to 180deg-0deg (left to right)
+  const angle = 180 - (score / 100) * 180;
+  const rad = (angle * Math.PI) / 180;
+  const cx = 90, cy = 90, r = 72;
+  const needleX = cx + r * Math.cos(rad);
+  const needleY = cy - r * Math.sin(rad);
+
+  const arc = (startAngle, endAngle, color) => {
+    const toXY = (deg) => {
+      const a = (deg * Math.PI) / 180;
+      return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    };
+    const [x1, y1] = toXY(startAngle);
+    const [x2, y2] = toXY(endAngle);
+    const largeArc = Math.abs(startAngle - endAngle) > 180 ? 1 : 0;
+    return `<path d="M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 0 ${x2} ${y2}" stroke="${color}" stroke-width="16" fill="none" stroke-linecap="round"/>`;
+  };
+
+  return `
+    <svg viewBox="0 0 180 100" width="180" height="100">
+      ${arc(180, 108, "#c0392b")}
+      ${arc(108, 72, "#c9962c")}
+      ${arc(72, 0, "#1e7d4b")}
+      <line x1="${cx}" y1="${cy}" x2="${needleX}" y2="${needleY}" stroke="#182a4e" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="${cx}" cy="${cy}" r="6" fill="#182a4e"/>
+    </svg>
+  `;
+}
+
+// ---------- Rendering ----------
+
+function renderResult(result) {
+  const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
+  const label = OUTCOME_LABELS[result.outcome] || result.outcome;
+
+  contentEl.innerHTML = `
+    <div class="sender">${result.email}</div>
+    <div class="pd-gauge-wrap">
+      ${buildGaugeSVG(result.score)}
+      <div class="pd-gauge-score" style="color:${color}">${result.score}</div>
+      <div class="pd-gauge-label" style="color:${color}">${label}</div>
     </div>
     <ul class="breakdown">
-      ${lastScan.breakdown.map(b => `<li>${b.label} (${b.delta > 0 ? "+" : ""}${b.delta})</li>`).join("")}
+      ${result.breakdown.map(b => `<li>${b.label}${b.delta ? ` (${b.delta > 0 ? "+" : ""}${b.delta})` : ""}</li>`).join("")}
     </ul>
   `;
+  scanBtn.textContent = "Rescan this email";
+}
+
+function renderEmpty(msg) {
+  contentEl.innerHTML = `<p class="muted">${msg}</p>`;
+}
+
+async function renderHistory(email) {
+  const { quarantineLog = [] } = await chrome.storage.local.get("quarantineLog");
+  const past = quarantineLog.filter(h => h.email === email);
+  if (past.length === 0) {
+    historySection.classList.add("pd-hidden");
+    return;
+  }
+  historySection.classList.remove("pd-hidden");
+  historyList.innerHTML = past
+    .slice(0, 10)
+    .map(h => `<li>Flagged at score ${h.score}/100<span class="pd-history-date">${new Date(h.ts).toLocaleString()}</span></li>`)
+    .join("");
+}
+
+// ---------- Init ----------
+
+async function init() {
+  const { autoScanEnabled = true } = await chrome.storage.local.get("autoScanEnabled");
+  autoScanCheckbox.checked = autoScanEnabled;
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return renderEmpty("Open Gmail or Outlook Web to get started.");
+  activeTabId = tab.id;
+
+  chrome.tabs.sendMessage(tab.id, { type: "GET_OPEN_EMAILS" }, async (response) => {
+    if (chrome.runtime.lastError || !response || !response.emails || response.emails.length === 0) {
+      renderEmpty("Open an email in Gmail to see its trust score here.");
+      return;
+    }
+    currentEmail = response.emails[0];
+
+    const { lastScan } = await chrome.storage.local.get("lastScan");
+    if (lastScan && lastScan.email === currentEmail) {
+      renderResult(lastScan);
+    } else if (autoScanEnabled) {
+      renderEmpty("Scanning…");
+    } else {
+      renderEmpty("Auto-scan is off. Press Scan below to check this email.");
+    }
+    renderHistory(currentEmail);
+  });
+}
+
+// ---------- Scan + consent flow ----------
+
+scanBtn.addEventListener("click", () => {
+  if (!currentEmail) return;
+  consentEmailEl.textContent = currentEmail;
+  consentPanel.classList.remove("pd-hidden");
 });
+
+document.getElementById("consentDeny").addEventListener("click", () => {
+  consentPanel.classList.add("pd-hidden");
+});
+
+document.getElementById("consentAllow").addEventListener("click", () => {
+  consentPanel.classList.add("pd-hidden");
+  renderEmpty("Scanning…");
+  chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail }, async () => {
+    const { lastScan } = await chrome.storage.local.get("lastScan");
+    if (lastScan && lastScan.email === currentEmail) {
+      renderResult(lastScan);
+      renderHistory(currentEmail);
+    } else {
+      renderEmpty("Scan didn't return a result — try again.");
+    }
+  });
+});
+
+// ---------- Settings ----------
+
+settingsToggle.addEventListener("click", () => {
+  settingsPanel.classList.toggle("pd-hidden");
+});
+
+autoScanCheckbox.addEventListener("change", () => {
+  chrome.storage.local.set({ autoScanEnabled: autoScanCheckbox.checked });
+});
+
+init();
