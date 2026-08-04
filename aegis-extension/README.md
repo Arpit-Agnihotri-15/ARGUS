@@ -1,5 +1,62 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
+## v0.7 changelog — round-4 testing fixes
+
+**#1 — Rescan button "not working"**
+Root cause: it *was* running, but silently replaying a cached domain-level result with
+no visible feedback, so nothing appeared to change. Fixed two ways:
+- `background.js`'s `scoreSender()` now accepts `forceFresh` — every explicit scan (header
+  button, popup Scan tab) sets this and bypasses the domain cache entirely, doing a real
+  fresh SPF/RDAP/link check every time.
+- The button itself now shows a disabled "Scanning…" state while the request is in flight,
+  so there's visible confirmation something is happening.
+
+**#2 — Links always showing 0 scanned/flagged**
+Root cause: the single hardcoded body selector (`.a3s, .ii.gt`) wasn't matching in all Gmail
+layouts, so link extraction silently returned empty. `findMessageBodyEl()` now tries several
+selector candidates in order and picks the first one with real text content; `extractLinksFrom()`
+falls back to scanning the whole message container if the narrower body element yields zero
+links — better to catch a couple of extra chrome links than silently miss real ones.
+
+**#3 — No inbox tags despite the setting being on**
+Same root cause as #2, applied to list rows. `extractInboxRowsGmail()` now falls back to
+scanning `title`/`aria-label`/`data-hovercard-id` attributes for an email-shaped string if
+the primary `[email]` attribute isn't found, and tags are inserted into the nearest `<td>`
+ancestor rather than assuming a specific parent structure. Still a best-effort guess at
+Gmail's list markup — if tags still don't appear, that selector needs a look at your
+Gmail's actual current DOM (right-click a sender name → Inspect, and share what you see).
+
+**#4 — "Domain age: Unknown" reads like a fault**
+Wording changed to "Unable to verify (lookup unavailable)" in both the in-page stats footer
+and the popup — this is expected behavior when RDAP genuinely can't resolve, not a bug, and
+now says so.
+
+**#5 — Auto-scanning the open message now defaults OFF; About section rewritten**
+- `autoScanEnabled` default flipped to `false` in both `content.js` and `popup.js`. An
+  unscanned email now shows a "Not yet scanned" header with a **Scan** button. Clicking it
+  reveals an inline consent confirmation ("this checks sender, links, and content locally —
+  continue?") before anything is checked — matching the same consent language as the popup's
+  Scan tab.
+- `autoScanListEnabled` (inbox row tagging) stays default **ON** as requested — it only reads
+  sender + subject/snippet, never the message body or links, so it's a lighter privacy
+  footprint than the full open-message scan.
+- The About tab now leads with a plain-English paragraph on what the extension actually does,
+  before the technical membrane breakdown.
+
+**#6 — Popup stuck on "Scanning…" for minutes**
+Root cause: results were stored under one global `lastScan` key that gets overwritten by
+*any* message being scored anywhere on the page — including older, collapsed messages in the
+same thread — so the popup could end up permanently comparing against the wrong email's
+result. Fixed by storing results per-email in `chrome.storage.local.scanResultsByEmail`
+(capped at 50 entries), with the popup looking up the specific email it's viewing. Also added
+a `chrome.storage.onChanged` listener so the popup updates live if a scan completes while it's
+still open, instead of requiring a close/reopen.
+
+**#7 — UI/UX polish**
+Hover states and transitions on tabs/buttons/zone items, a gauge card background, a header
+divider under the popup title, consistent primary-button styling for Scan actions, and a
+subtle fade-in on tab switches.
+
 ## v0.6 changelog — issues #1, #3, #4, #5, #6 from testing round 3
 
 **#1 — Testing without real fake/genuine mail, + OTP fast-lane**

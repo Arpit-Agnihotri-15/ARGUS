@@ -64,18 +64,26 @@
       <span>Auto-scan opened emails</span>
       <input type="checkbox" id="autoScanCheckbox" />
     </label>
-    <p class="muted small">When off, nothing is checked until you press Scan on the Scan tab and grant consent.</p>
+    <p class="muted small">Off by default. When off, an email shows a "Not yet scanned" header with a Scan button — nothing is checked until you confirm. Turn this on only if you'd rather every opened email scan automatically without asking each time.</p>
     <label class="pd-toggle-row">
       <span>Auto-scan inbox list (tags on rows)</span>
       <input type="checkbox" id="autoScanListCheckbox" />
     </label>
-    <p class="muted small">Adds a colored score tag to each visible inbox row, not just the open email.</p>
+    <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
   </section>
 
   <!-- ABOUT TAB -->
   <section id="tab-about" class="pd-tab-panel">
-    <h2>How this works</h2>
-    <p class="small">Four membranes run entirely on your device — no email content is ever sent to a server:</p>
+    <h2>What this is</h2>
+    <p class="small">
+      Zero-Trust Phishing Defense is a browser extension that checks incoming Gmail/Outlook
+      mail for signs of spoofing, scams, and phishing — entirely on your device. Instead of a
+      binary "block or allow," it gives every email a 0–100 trust score with a plain-English
+      explanation, so you can make an informed call on borderline mail instead of just
+      guessing or losing legitimate messages to an overly aggressive filter.
+    </p>
+    <h2>How it works</h2>
+    <p class="small">Four membranes, entirely local — no email content is ever sent to a server:</p>
     <ul class="pd-about-list">
       <li><strong>Membrane 0 — Whitelist:</strong> known contacts bypass all checks.</li>
       <li><strong>Membrane 1 — Authentication:</strong> SPF record check via DNS-over-HTTPS.</li>
@@ -83,7 +91,7 @@
       <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
       <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top.</li>
     </ul>
-    <p class="muted small">Version 0.6.0</p>
+    <p class="muted small">Version 0.7.0</p>
   </section>
 
   <!-- HELP TAB -->

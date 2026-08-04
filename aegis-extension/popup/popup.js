@@ -95,12 +95,15 @@ function renderSummaryRows(summary) {
 
 function renderStats(stats) {
   if (!stats) return "";
+  const ageText = typeof stats.senderDomainAgeDays === "number"
+    ? stats.senderDomainAgeDays + " days"
+    : "Unable to verify (lookup unavailable)";
   return `
     <div class="pd-summary-row">
       <span class="pd-summary-label">Stats</span>
       <ul class="pd-summary-items">
         <li>Links scanned: ${stats.linksScanned} · flagged: ${stats.linksFlagged}</li>
-        <li>Sender domain age: ${typeof stats.senderDomainAgeDays === "number" ? stats.senderDomainAgeDays + " days" : "Unknown"}</li>
+        <li>Sender domain age: ${ageText}</li>
         <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
         <li>Severity: ${stats.severity}</li>
       </ul>
@@ -149,8 +152,8 @@ function renderEmpty(msg) {
 }
 
 async function renderHistory(email) {
-  const { quarantineLog = [], dangerZoneLog = [] } = await chrome.storage.local.get(["quarantineLog", "dangerZoneLog"]);
-  const past = [...quarantineLog, ...dangerZoneLog].filter(h => h.email === email);
+  const { dangerZoneLog = [] } = await chrome.storage.local.get("dangerZoneLog");
+  const past = dangerZoneLog.filter(h => h.email.toLowerCase() === email.toLowerCase());
   if (past.length === 0) {
     historySection.classList.add("pd-hidden");
     return;
@@ -160,6 +163,20 @@ async function renderHistory(email) {
     .slice(0, 10)
     .map(h => `<li>Flagged at score ${h.score}/100<span class="pd-history-date">${new Date(h.ts).toLocaleString()}</span></li>`)
     .join("");
+}
+
+// Issue #6 fix: look up the per-email result map instead of a single
+// global "last write wins" key, and render directly, called both on
+// popup init and whenever storage changes while the popup stays open.
+async function loadAndRenderCurrentEmail() {
+  if (!currentEmail) return;
+  const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+  const result = scanResultsByEmail[currentEmail.toLowerCase()];
+  if (result) {
+    renderResult(result);
+    renderHistory(currentEmail);
+    renderZoneList();
+  }
 }
 
 // ---------- Zones tab rendering ----------
@@ -188,10 +205,22 @@ async function renderZoneList() {
   `).join("");
 }
 
+// ---------- Live updates while popup is open ----------
+// Fixes the "stuck on Scanning…" issue: previously the popup checked
+// storage exactly once at open time. If the scan hadn't finished yet (or
+// belonged to a different message in a thread), it never updated again.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.scanResultsByEmail) loadAndRenderCurrentEmail();
+  if (changes.dangerZoneLog || changes.moderateZoneLog) renderZoneList();
+});
+
 // ---------- Init ----------
 
 async function init() {
-  const { autoScanEnabled = true, autoScanListEnabled = true } = await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
+  // Issue #5: auto-scan defaults OFF now, matching content.js.
+  const { autoScanEnabled = false, autoScanListEnabled = true } =
+    await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
   autoScanCheckbox.checked = autoScanEnabled;
   autoScanListCheckbox.checked = autoScanListEnabled;
 
@@ -206,13 +235,14 @@ async function init() {
     }
     currentEmail = response.emails[0];
 
-    const { lastScan } = await chrome.storage.local.get("lastScan");
-    if (lastScan && lastScan.email === currentEmail) {
-      renderResult(lastScan);
+    const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+    const existing = scanResultsByEmail[currentEmail.toLowerCase()];
+    if (existing) {
+      renderResult(existing);
     } else if (autoScanEnabled) {
       renderEmpty("Scanning…");
     } else {
-      renderEmpty("Auto-scan is off. Go to the Scan tab to check this email.");
+      renderEmpty("Not yet scanned. Click the header inside the email, or use the Scan tab below, to check it.");
     }
     renderHistory(currentEmail);
   });
@@ -236,14 +266,7 @@ document.getElementById("consentAllow").addEventListener("click", () => {
   consentPanel.classList.add("pd-hidden");
   renderEmpty("Scanning…");
   chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail }, async () => {
-    const { lastScan } = await chrome.storage.local.get("lastScan");
-    if (lastScan && lastScan.email === currentEmail) {
-      renderResult(lastScan);
-      renderHistory(currentEmail);
-      renderZoneList();
-    } else {
-      renderEmpty("Scan didn't return a result — try again.");
-    }
+    await loadAndRenderCurrentEmail();
   });
 });
 

@@ -1,7 +1,11 @@
 /* v0.6 — replaces the old small badge/flat-banner styles with a full-width
    Gmail-style header bar (issue #4), a stats footer (issue #3), and inbox
    list-row tags (issue #5). Modeled loosely on Gmail's own "why is this
-   message in spam" banner pattern for visual familiarity. */
+   message in spam" banner pattern for visual familiarity.
+   v0.7 — adds the not-yet-scanned/inline-consent header state (issue #5's
+   consent-first default) and general polish (issue #7): smoother hover/
+   transition states, a clearer primary Scan button, disabled-button state
+   for the visible "Scanning…" feedback during Rescan (issue #1). */
 
 .pd-scorebar-wrap { margin: 8px 0; }
 .pd-scorebar { width: 220px; height: 26px; display: block; }
@@ -10,21 +14,24 @@
 
 .pd-header-bar {
   font-family: Arial, sans-serif;
-  border-radius: 8px;
+  border-radius: 10px;
   margin: 8px 0 14px 0;
   border: 1px solid #e3e8f0;
   overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  transition: box-shadow 0.15s ease;
 }
+.pd-header-bar:hover { box-shadow: 0 2px 6px rgba(0,0,0,0.07); }
 
 .pd-header-summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 13px 16px;
   cursor: pointer;
 }
 
-.pd-header-icon { font-size: 17px; flex: 0 0 auto; }
+.pd-header-icon { font-size: 18px; flex: 0 0 auto; }
 .pd-header-title { font-weight: bold; font-size: 13.5px; flex: 0 0 auto; }
 .pd-header-message { font-size: 12.5px; color: #555; flex: 1 1 auto; }
 
@@ -33,7 +40,7 @@
   color: #fff;
   font-weight: bold;
   font-size: 12px;
-  padding: 3px 10px;
+  padding: 3px 11px;
   border-radius: 12px;
 }
 
@@ -41,14 +48,22 @@
   flex: 0 0 auto;
   font-family: Arial, sans-serif;
   font-size: 11.5px;
-  padding: 5px 10px;
+  padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid #182a4e;
   background: #fff;
   color: #182a4e;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
-.pd-header-scan-btn:hover { background: #182a4e; color: #fff; }
+.pd-header-scan-btn:hover:not(:disabled) { background: #182a4e; color: #fff; }
+.pd-header-scan-btn:disabled { opacity: 0.6; cursor: default; }
+
+.pd-header-scan-btn-primary {
+  background: #182a4e;
+  color: #fff;
+}
+.pd-header-scan-btn-primary:hover:not(:disabled) { background: #24406f; }
 
 .pd-header-chevron { flex: 0 0 auto; color: #8a93a3; font-size: 12px; }
 
@@ -60,6 +75,7 @@
 .pd-header-bar.pd-header-safe_inbox { background: #eef8f2; border-color: #bfe3cd; }
 .pd-header-bar.pd-header-warning_banner { background: #fdf3e1; border-color: #f0d698; }
 .pd-header-bar.pd-header-quarantine { background: #fbe9e7; border-color: #f0bcb5; }
+.pd-header-bar.pd-header-unscanned { background: #f4f6fa; border-color: #dbe2ee; }
 .pd-header-bar.pd-provisional { opacity: 0.85; }
 
 .pd-provisional-note {
@@ -69,6 +85,22 @@
   font-style: italic;
 }
 
+/* ---------- Not-yet-scanned + inline consent (issue #5) ---------- */
+
+.pd-header-inline-consent {
+  padding: 14px 16px;
+}
+.pd-header-inline-consent p {
+  font-size: 12px;
+  color: #444;
+  margin: 0 0 10px 0;
+  line-height: 1.5;
+}
+.pd-header-consent-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* ---------- Categorized summary rows ---------- */
 
 .pd-summary-rows { margin-top: 8px; }
@@ -76,7 +108,7 @@
 .pd-summary-row {
   display: flex;
   gap: 10px;
-  padding: 5px 0;
+  padding: 6px 0;
   border-top: 1px solid rgba(0,0,0,0.06);
 }
 
@@ -99,7 +131,7 @@
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 10px;
-  padding-top: 8px;
+  padding-top: 9px;
   border-top: 1px solid rgba(0,0,0,0.06);
   font-size: 10.5px;
   color: #5b7396;
@@ -127,8 +159,10 @@
   background: #fff;
   color: #c0392b;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .pd-q-btn.pd-q-trust { background: #c0392b; color: #fff; }
+.pd-q-btn:hover { background: #c0392b; color: #fff; }
 
 /* ---------- Inbox list-row tags (issue #5) ---------- */
 

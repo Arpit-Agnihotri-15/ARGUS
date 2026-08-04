@@ -1,34 +1,29 @@
 /**
  * Content script — runs inside Gmail / Outlook Web.
  *
- * v0.6 — addresses issues #1, #3, #4, #5, #6 from testing feedback:
+ * v0.7 — fixes from round-4 testing:
  *
- * #1 OTP fast-lane: subject/body is checked for OTP-style phrasing BEFORE
- *    scoring. If matched, the background pipeline skips RDAP entirely
- *    (see background.js) so time-sensitive codes resolve in a fraction of
- *    the normal wait.
- * #3 Always-populated stats: every scan now shows link/content/sender stats
- *    even when nothing was flagged — see the "stats footer" in the header.
- * #4 Full-width header: replaces the old small badge with a Gmail-style
- *    header bar (modeled on Gmail's own "why is this in spam" banner),
- *    visible on every scanned email, with an inline Rescan button and an
- *    expandable details panel — no need to open the toolbar popup for
- *    routine checks.
- * #5 Inbox list tagging: a second extraction pass scans visible inbox rows
- *    (list view, not just the open message) and adds a small colored tag
- *    per row. Only newly-visible, not-yet-tagged rows are processed, so
- *    scrolling/paginating to load older mail naturally tags the new batch
- *    without re-processing what's already tagged.
- * #6 Two-phase scoring: a synchronous, network-free "quick score" renders
- *    instantly (typosquat + content keywords only), then is replaced by
- *    the authoritative result once SPF/RDAP resolve — cuts perceived delay
- *    to near zero even though the real lookup still takes up to ~2.5s.
- *
- * Danger Zone / Moderate Zone (issue #2's chosen alternative to real Gmail
- * folders): every QUARANTINE/WARNING_BANNER result — from either the open
- * message or a list row — is logged to chrome.storage.local so the popup
- * can show a consolidated "Danger Zone" / "Moderate Zone" view without
- * requiring Gmail API OAuth.
+ * #1 Rescan felt broken: it was replaying a cached domain result with no
+ *    visible feedback. Explicit scans (header button, popup Scan tab) now
+ *    always bypass the domain cache (forceFresh=true) and show a visible
+ *    "Scanning…" state on the button while in flight.
+ * #2 Links always showing 0: the message-body selector wasn't matching in
+ *    all Gmail layouts. findMessageBodyEl() now tries several selector
+ *    candidates and falls back to the whole message container if none of
+ *    the narrower ones find real content.
+ * #3 No inbox tags: same root cause as #2 for list rows. Sender detection
+ *    now also falls back to scanning title/aria-label attributes for an
+ *    email-shaped string if the primary [email] attribute isn't present.
+ * #4 "Domain age unavailable" wording clarified — this is expected when a
+ *    lookup genuinely can't resolve, not a fault.
+ * #5 Auto-scanning the OPEN message now defaults OFF (consent-first) --
+ *    list-row tagging (lighter, no body/link access) still defaults ON.
+ *    A not-yet-scanned email shows a header with a Scan button; clicking
+ *    it reveals an inline consent confirmation before anything is checked.
+ * #6 Popup "stuck scanning": results are now also stored per-email in
+ *    chrome.storage.local.scanResultsByEmail, so the popup looks up the
+ *    specific email it's viewing instead of a single last-write-wins key
+ *    that could be overwritten by a different message in the same thread.
  */
 
 const DEBOUNCE_MS = 400;
@@ -59,18 +54,40 @@ function isOutlookJunkContext() {
 
 // ---------- Open-message extraction ----------
 
-function extractLinksFrom(bodyEl) {
-  if (!bodyEl) return [];
-  return Array.from(bodyEl.querySelectorAll("a[href]"))
+// Issue #2 fix: try several body selector candidates, in order of
+// specificity, and pick the first one that actually contains real text.
+// A single hardcoded selector was silently failing on some Gmail layouts.
+function findMessageBodyEl(containerEl) {
+  if (!containerEl) return null;
+  const candidates = [
+    ".a3s.aiL", ".a3s", ".ii.gt .a3s", ".ii.gt",
+    '[dir="ltr"]', '[dir="auto"]'
+  ];
+  for (const sel of candidates) {
+    const el = containerEl.querySelector(sel);
+    if (el && (el.textContent || "").trim().length > 10) return el;
+  }
+  return containerEl.querySelector(".a3s, .ii.gt"); // last-resort, may be null
+}
+
+// Issue #2 fix: if the narrow body element yields no links, fall back to
+// scanning the whole message container — better to catch extra chrome
+// links than to silently miss real ones.
+function extractLinksFrom(bodyEl, containerEl) {
+  const fromEl = (el) => !el ? [] : Array.from(el.querySelectorAll("a[href]"))
     .map(a => ({ href: a.href, text: (a.textContent || "").trim() }))
     .filter(l => l.href && l.href.startsWith("http"))
     .slice(0, 25);
+
+  const primary = fromEl(bodyEl);
+  if (primary.length > 0) return primary;
+  return fromEl(containerEl);
 }
 
 function extractSendersGmail() {
   return Array.from(document.querySelectorAll("span.gD[email], span[email].gD")).map(el => {
     const containerEl = el.closest(".adn, .gs, .gE") || el.parentElement;
-    const bodyEl = containerEl?.querySelector(".a3s, .ii.gt");
+    const bodyEl = findMessageBodyEl(containerEl);
     const subjectEl = document.querySelector("h2.hP");
     const subject = subjectEl?.textContent || "";
     const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
@@ -81,7 +98,7 @@ function extractSendersGmail() {
       bodyEl,
       keyEl: el,
       contentText: `${subject} ${bodyText}`,
-      links: extractLinksFrom(bodyEl),
+      links: extractLinksFrom(bodyEl, containerEl),
       nativeSpamFlag: isGmailSpamContext(),
       isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
     };
@@ -108,7 +125,7 @@ function extractSendersOutlook() {
         bodyEl,
         keyEl: el,
         contentText: bodyText,
-        links: extractLinksFrom(bodyEl),
+        links: extractLinksFrom(bodyEl, containerEl),
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent("", bodyText.slice(0, 200))
       };
@@ -126,24 +143,37 @@ function findSenderByEmail(email) {
   return extractSenders().find(s => s.email.toLowerCase() === email.toLowerCase());
 }
 
-// ---------- Inbox LIST-VIEW extraction (issue #5) ----------
+// ---------- Inbox LIST-VIEW extraction ----------
 // NOTE (documented, not hidden): Gmail's list-row markup is less stable
-// than the open-message view and these class names (tr.zA, span[email])
-// can change without notice — same caveat as the Outlook selector
-// elsewhere in this file. Only visible rows are processed (Gmail already
-// virtualizes/paginates the list), and each row is tagged once via a
-// dataset flag so scrolling or clicking "load more/older" only processes
-// the newly-revealed rows, not the whole inbox again.
+// than the open-message view. Primary detection tries span[email]; if that
+// finds nothing, a fallback scans title/aria-label attributes in the row
+// for an email-shaped string, since some Gmail densities/themes render
+// sender info differently. Still a best-effort guess — if tags still don't
+// appear, the row markup likely needs a fresh look at your specific Gmail's
+// DOM (right-click a sender name -> Inspect).
 function extractInboxRowsGmail() {
   return Array.from(document.querySelectorAll("tr.zA")).map(row => {
-    const senderEl = row.querySelector("span[email]");
-    if (!senderEl) return null;
+    let senderEl = row.querySelector("span[email]");
+    let email = senderEl?.getAttribute("email");
+
+    if (!email) {
+      const attrCandidates = row.querySelectorAll("[title], [aria-label], [data-hovercard-id]");
+      const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+      for (const el of attrCandidates) {
+        const attrVal = el.getAttribute("title") || el.getAttribute("aria-label") || el.getAttribute("data-hovercard-id") || "";
+        const match = attrVal.match(emailPattern);
+        if (match) { email = match[0]; senderEl = el; break; }
+      }
+    }
+    if (!email) return null;
+
     const subjectEl = row.querySelector(".bog, .y6 span[id]");
     const snippet = row.textContent?.slice(0, 300) || "";
     return {
-      email: senderEl.getAttribute("email"),
+      email,
       subject: subjectEl?.textContent || "",
       rowEl: row,
+      senderEl,
       keyEl: row,
       contentText: snippet,
       links: [],
@@ -159,9 +189,13 @@ function extractInboxRows() {
 }
 
 // ---------- Settings & whitelist ----------
-
+// Issue #5: auto-scanning the OPEN message (full body + links) now
+// defaults to OFF — consent-first. List-row tagging (sender + subject/
+// snippet only, no body/link access) is lighter-weight and still
+// defaults ON, per explicit request.
 async function getSettings() {
-  const { autoScanEnabled = true, autoScanListEnabled = true } = await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
+  const { autoScanEnabled = false, autoScanListEnabled = true } =
+    await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
   return { autoScanEnabled, autoScanListEnabled };
 }
 
@@ -181,6 +215,20 @@ async function logToZone(email, subject, result) {
   if (existingIdx >= 0) log[existingIdx] = entry;
   else log.unshift(entry);
   await chrome.storage.local.set({ [key]: log.slice(0, 50) });
+}
+
+// Issue #6 fix: store per-email so the popup can look up the specific
+// email it's viewing instead of a single global key that any other
+// message on the page (e.g. an older thread message) can overwrite.
+async function storeResultForEmail(email, result) {
+  const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+  scanResultsByEmail[email.toLowerCase()] = { ...result, ts: Date.now() };
+  const entries = Object.entries(scanResultsByEmail);
+  if (entries.length > 50) {
+    entries.sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0));
+    for (const [k] of entries.slice(0, entries.length - 50)) delete scanResultsByEmail[k];
+  }
+  await chrome.storage.local.set({ scanResultsByEmail, lastScan: { email, ...result } });
 }
 
 // ---------- UI: segmented score bar ----------
@@ -224,17 +272,20 @@ function buildStatsFooter(stats) {
   if (!stats) return document.createElement("div");
   const footer = document.createElement("div");
   footer.className = "pd-stats-footer";
+  const ageText = typeof stats.senderDomainAgeDays === "number"
+    ? `${stats.senderDomainAgeDays}d`
+    : "Unable to verify (lookup unavailable)";
   footer.innerHTML = `
     <span>Links scanned: <strong>${stats.linksScanned}</strong></span>
     <span>Links flagged: <strong>${stats.linksFlagged}</strong></span>
-    <span>Sender domain age: <strong>${typeof stats.senderDomainAgeDays === "number" ? stats.senderDomainAgeDays + "d" : "Unknown"}</strong></span>
+    <span>Sender domain age: <strong>${ageText}</strong></span>
     <span>Risk phrases: <strong>${stats.contentPhraseCount}</strong></span>
     <span>Severity: <strong>${stats.severity}</strong></span>
   `;
   return footer;
 }
 
-// ---------- UI: full-width Gmail-style header (issue #4) ----------
+// ---------- UI: full-width Gmail-style header ----------
 
 const OUTCOME_COLORS = {
   SAFE_INBOX: "#1e7d4b",
@@ -281,11 +332,63 @@ function buildHeader(result, onRescan) {
 
   summaryRow.querySelector(".pd-header-scan-btn").addEventListener("click", (e) => {
     e.stopPropagation();
-    onRescan();
+    const btn = e.target;
+    const originalLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Scanning…";
+    Promise.resolve(onRescan()).finally(() => {
+      if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = originalLabel; }
+    });
   });
 
   header.appendChild(summaryRow);
   header.appendChild(details);
+  return header;
+}
+
+// Issue #5: consent-gated "not yet scanned" header shown when auto-scan is off.
+function buildNotScannedHeader(onConfirmScan) {
+  const header = document.createElement("div");
+  header.className = "pd-header-bar pd-header-unscanned";
+
+  const summaryRow = document.createElement("div");
+  summaryRow.className = "pd-header-summary";
+  summaryRow.innerHTML = `
+    <span class="pd-header-icon">🔍</span>
+    <span class="pd-header-title">Not yet scanned</span>
+    <span class="pd-header-message">Click Scan to check this sender, its links, and content — locally, on your device.</span>
+    <button class="pd-header-scan-btn pd-header-scan-btn-primary" type="button">Scan</button>
+  `;
+
+  const consent = document.createElement("div");
+  consent.className = "pd-header-inline-consent";
+  consent.style.display = "none";
+  consent.innerHTML = `
+    <p>This checks the sender's authenticity, scans links, and runs a local content check.
+    No email content ever leaves your device. Continue?</p>
+    <div class="pd-header-consent-actions">
+      <button class="pd-header-scan-btn pd-header-scan-btn-primary pd-consent-yes" type="button">Yes, scan</button>
+      <button class="pd-header-scan-btn pd-consent-cancel" type="button">Cancel</button>
+    </div>
+  `;
+
+  summaryRow.querySelector(".pd-header-scan-btn").addEventListener("click", () => {
+    summaryRow.style.display = "none";
+    consent.style.display = "block";
+  });
+  consent.querySelector(".pd-consent-cancel").addEventListener("click", () => {
+    consent.style.display = "none";
+    summaryRow.style.display = "flex";
+  });
+  consent.querySelector(".pd-consent-yes").addEventListener("click", (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    btn.textContent = "Scanning…";
+    Promise.resolve(onConfirmScan());
+  });
+
+  header.appendChild(summaryRow);
+  header.appendChild(consent);
   return header;
 }
 
@@ -313,7 +416,7 @@ function buildQuarantineOverlay(result, onReveal) {
   return overlay;
 }
 
-// ---------- UI: inbox list-row tag (issue #5) ----------
+// ---------- UI: inbox list-row tag ----------
 
 function buildRowTag(outcome, score) {
   const tag = document.createElement("span");
@@ -324,7 +427,7 @@ function buildRowTag(outcome, score) {
   return tag;
 }
 
-// ---------- Scoring pipeline (two-phase, issue #6) ----------
+// ---------- Scoring pipeline ----------
 
 function scoreSenderAsync(payload) {
   return new Promise(resolve => {
@@ -338,32 +441,25 @@ async function processOpenMessage(sender, force = false) {
   const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp } = sender;
   if (!email || !containerEl) return;
 
-  if (!force) {
-    if (keyEl.dataset.pdScanned === email) return;
-    const { autoScanEnabled } = await getSettings();
-    if (!autoScanEnabled) return;
-  }
-  keyEl.dataset.pdScanned = email;
+  if (keyEl.dataset.pdScanned === email && !force) return; // already has a header, don't rebuild on every mutation
 
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
 
-  const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
-  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, contentText });
-  quick.email = email;
-
-  const quickHeader = buildHeader(quick, () => rescan());
-  const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
-  if (existingHeader) existingHeader.replaceWith(quickHeader); else containerEl.prepend(quickHeader);
-
-  async function rescan() {
+  // Issue #1 fix: every explicit run of this function (button click, forced
+  // rescan, popup-initiated scan) bypasses the domain-level cache so a
+  // "Rescan" always does a real fresh check, not a cache replay.
+  async function runFullScan() {
     keyEl.dataset.pdScanned = email;
-    const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp });
+    const result = await scoreSenderAsync({
+      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp,
+      forceFresh: true
+    });
     if (!result) return;
     result.email = email;
     result.links = links;
 
-    const newHeader = buildHeader(result, rescan);
+    const newHeader = buildHeader(result, runFullScan);
     const current = containerEl.querySelector(":scope > .pd-header-bar");
     if (current) current.replaceWith(newHeader); else containerEl.prepend(newHeader);
 
@@ -378,14 +474,37 @@ async function processOpenMessage(sender, force = false) {
     }
 
     await logToZone(email, subject, result);
-    chrome.storage.local.set({ lastScan: { email, ...result, ts: Date.now() } });
+    await storeResultForEmail(email, result);
   }
 
-  await rescan();
+  if (force) {
+    keyEl.dataset.pdScanned = email;
+    await runFullScan();
+    return;
+  }
+
+  const { autoScanEnabled } = await getSettings();
+  keyEl.dataset.pdScanned = email;
+
+  if (!autoScanEnabled) {
+    const header = buildNotScannedHeader(runFullScan);
+    const existing = containerEl.querySelector(":scope > .pd-header-bar");
+    if (existing) existing.replaceWith(header); else containerEl.prepend(header);
+    return;
+  }
+
+  const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
+  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, contentText });
+  quick.email = email;
+  const quickHeader = buildHeader(quick, runFullScan);
+  const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
+  if (existingHeader) existingHeader.replaceWith(quickHeader); else containerEl.prepend(quickHeader);
+
+  await runFullScan();
 }
 
 async function processListRow(row, force = false) {
-  const { email, subject, rowEl, keyEl, contentText, nativeSpamFlag, isLikelyOtp } = row;
+  const { email, subject, rowEl, senderEl, keyEl, contentText, nativeSpamFlag, isLikelyOtp } = row;
   if (!email || !rowEl) return;
   if (!force) {
     if (keyEl.dataset.pdRowScanned === email) return;
@@ -401,8 +520,8 @@ async function processListRow(row, force = false) {
   if (!result) return;
 
   if (!rowEl.querySelector(":scope .pd-row-tag")) {
-    const senderEl = rowEl.querySelector("span[email]");
-    if (senderEl) senderEl.parentElement.prepend(buildRowTag(result.outcome, result.score));
+    const targetCell = senderEl?.closest("td") || rowEl.querySelector("td");
+    if (targetCell) targetCell.prepend(buildRowTag(result.outcome, result.score));
   }
 
   await logToZone(email, subject, result);

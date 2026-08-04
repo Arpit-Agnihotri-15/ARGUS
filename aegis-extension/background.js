@@ -24,7 +24,7 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp, forceFresh }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
@@ -36,7 +36,11 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   }
 
   const cacheKey = `domain:${domain}`;
-  let cached = await getCached(cacheKey);
+  // Issue #1 fix: explicit user-triggered scans (button click, popup Scan
+  // tab) set forceFresh=true, which skips the cache read entirely so a
+  // "Rescan" always performs a real fresh lookup rather than replaying a
+  // possibly-hours-old cached result with no visible difference.
+  let cached = forceFresh ? null : await getCached(cacheKey);
 
   let dkimSpfPass, domainAgeDays, typosquat;
   if (cached) {
@@ -60,9 +64,9 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
 
   // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
   // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
-  const linkSignals = await analyzeLinks(links, isLikelyOtp
-    ? { skipDomainAge: true }
-    : { getCached, setCached });
+  // forceFresh also bypasses the per-link domain-age cache for the same reason.
+  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
+  const linkSignals = await analyzeLinks(links, linkDeps);
 
   return computeTrustScore({
     isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals,
