@@ -1,14 +1,11 @@
 /**
  * Content script — runs inside Gmail / Outlook Web.
  *
- * v0.4 additions:
- * - Native spam detection: reads the platform's own "identified as spam"
- *   banner / spam-folder URL state and passes it to the trust engine as a
- *   hard override (see lib/trustScore.js).
- * - Content text + link extraction: subject/body snippet now feeds the
- *   Membrane 4 keyword scan, and extracted outbound link domains are
- *   surfaced in the popup so "extended scan" actually shows more than a
- *   repeated number.
+ * v0.5: links are now extracted as {href, text} pairs (not just href) so
+ * the background pipeline can run the full link-reputation check (Membrane
+ * 2 extended to link destinations). The in-page banner/quarantine overlay
+ * now render the categorized Sender/Content/Links/Platform summary plus a
+ * synthesized plain-English verdict line, instead of one flat bullet list.
  */
 
 const DEBOUNCE_MS = 400;
@@ -17,10 +14,7 @@ const isOutlook = location.hostname.startsWith("outlook.");
 
 // ---------- Native spam-flag detection ----------
 
-function isGmailSpamContext(containerEl) {
-  // Two independent signals, either is sufficient:
-  // 1. We're literally in the Spam label view (#spam in the URL hash)
-  // 2. Gmail's own "identified as spam in the past" banner is present near this message
+function isGmailSpamContext() {
   const inSpamFolder = location.hash.includes("#spam");
   const nearbyBanner = Array.from(document.querySelectorAll("div, span"))
     .some(el => el.textContent && el.textContent.includes("identified as spam in the past"));
@@ -31,7 +25,15 @@ function isOutlookJunkContext() {
   return /junk|spam/i.test(location.hash) || /junk\s*email/i.test(document.title);
 }
 
-// ---------- Sender + content extraction ----------
+// ---------- Sender + content + link extraction ----------
+
+function extractLinksFrom(bodyEl) {
+  if (!bodyEl) return [];
+  return Array.from(bodyEl.querySelectorAll("a[href]"))
+    .map(a => ({ href: a.href, text: (a.textContent || "").trim() }))
+    .filter(l => l.href && l.href.startsWith("http"))
+    .slice(0, 25);
+}
 
 function extractSendersGmail() {
   return Array.from(document.querySelectorAll("span.gD[email], span[email].gD")).map(el => {
@@ -44,8 +46,8 @@ function extractSendersGmail() {
       bodyEl,
       keyEl: el,
       contentText: `${subjectEl?.textContent || ""} ${bodyEl?.textContent?.slice(0, 2000) || ""}`,
-      links: bodyEl ? Array.from(bodyEl.querySelectorAll("a[href]")).map(a => a.href).slice(0, 20) : [],
-      nativeSpamFlag: isGmailSpamContext(containerEl)
+      links: extractLinksFrom(bodyEl),
+      nativeSpamFlag: isGmailSpamContext()
     };
   });
 }
@@ -68,7 +70,7 @@ function extractSendersOutlook() {
         bodyEl,
         keyEl: el,
         contentText: bodyEl?.textContent?.slice(0, 2000) || "",
-        links: bodyEl ? Array.from(bodyEl.querySelectorAll("a[href]")).map(a => a.href).slice(0, 20) : [],
+        links: extractLinksFrom(bodyEl),
         nativeSpamFlag: isOutlookJunkContext()
       };
     })
@@ -133,8 +135,39 @@ function buildBadge(result) {
   badge.className = "pd-badge";
   badge.style.background = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   badge.textContent = result.score;
-  badge.title = `Trust score: ${result.score}/100`;
+  badge.title = `Trust score: ${result.score}/100 — ${result.verdict?.message || ""}`;
   return badge;
+}
+
+// ---------- UI: categorized summary (shared by banner + quarantine overlay) ----------
+
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+
+function buildSummaryRows(summary) {
+  const rows = document.createElement("div");
+  rows.className = "pd-summary-rows";
+  Object.entries(summary).forEach(([key, items]) => {
+    if (!items || items.length === 0) return;
+    const row = document.createElement("div");
+    row.className = "pd-summary-row";
+    row.innerHTML = `
+      <span class="pd-summary-label">${CATEGORY_LABELS[key]}</span>
+      <ul class="pd-summary-items">${items.map(i => `<li>${i.label}</li>`).join("")}</ul>
+    `;
+    rows.appendChild(row);
+  });
+  return rows;
+}
+
+function buildVerdictBlock(result) {
+  const v = result.verdict || {};
+  const block = document.createElement("div");
+  block.className = `pd-verdict pd-verdict-${result.outcome.toLowerCase()}`;
+  block.innerHTML = `
+    <span class="pd-verdict-icon">${v.icon || ""}</span>
+    <span class="pd-verdict-text"><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
+  `;
+  return block;
 }
 
 // ---------- UI: warning banner ----------
@@ -142,16 +175,9 @@ function buildBadge(result) {
 function buildBanner(result) {
   const banner = document.createElement("div");
   banner.className = `pd-banner pd-${result.outcome.toLowerCase()}`;
-  banner.innerHTML = `<div class="pd-banner-header"><span class="pd-banner-title">Caution — unfamiliar sender</span></div>`;
+  banner.appendChild(buildVerdictBlock(result));
   banner.appendChild(buildScoreBar(result.score));
-  const sub = document.createElement("div");
-  sub.className = "pd-banner-subtitle";
-  sub.textContent = "This sender is new or partially unverified. Avoid clicking links unless you were expecting this email.";
-  banner.appendChild(sub);
-  const list = document.createElement("ul");
-  list.className = "pd-banner-breakdown";
-  list.innerHTML = result.breakdown.map(b => `<li>${b.label}${b.delta ? ` (${b.delta > 0 ? "+" : ""}${b.delta})` : ""}</li>`).join("");
-  banner.appendChild(list);
+  banner.appendChild(buildSummaryRows(result.summary));
   return banner;
 }
 
@@ -160,24 +186,26 @@ function buildBanner(result) {
 function buildQuarantineOverlay(result, onReveal) {
   const overlay = document.createElement("div");
   overlay.className = "pd-quarantine-overlay";
-  overlay.innerHTML = `
-    <div class="pd-q-icon">⚠</div>
-    <div class="pd-q-title">High-risk sender — content hidden</div>
-    <div class="pd-q-subtitle">Trust score ${result.score}/100. Multiple risk signals were detected.</div>
-    <ul class="pd-q-breakdown">${result.breakdown.map(b => `<li>${b.label}</li>`).join("")}</ul>
-    <div class="pd-q-actions">
-      <button class="pd-q-btn pd-q-reveal">View anyway</button>
-      <button class="pd-q-btn pd-q-trust">Trust this sender</button>
-    </div>
+
+  overlay.appendChild(buildVerdictBlock(result));
+  overlay.appendChild(buildScoreBar(result.score));
+  overlay.appendChild(buildSummaryRows(result.summary));
+
+  const actions = document.createElement("div");
+  actions.className = "pd-q-actions";
+  actions.innerHTML = `
+    <button class="pd-q-btn pd-q-reveal">View anyway</button>
+    <button class="pd-q-btn pd-q-trust">Trust this sender</button>
   `;
-  overlay.querySelector(".pd-q-reveal").addEventListener("click", () => onReveal(false));
-  overlay.querySelector(".pd-q-trust").addEventListener("click", async () => {
+  actions.querySelector(".pd-q-reveal").addEventListener("click", () => onReveal(false));
+  actions.querySelector(".pd-q-trust").addEventListener("click", async () => {
     const { contactWhitelist = [] } = await chrome.storage.local.get("contactWhitelist");
     if (!contactWhitelist.includes(result.email)) contactWhitelist.push(result.email);
     await chrome.storage.local.set({ contactWhitelist });
     onReveal(true);
   });
-  overlay.appendChild(buildScoreBar(result.score));
+  overlay.appendChild(actions);
+
   return overlay;
 }
 
@@ -205,7 +233,7 @@ async function processSender(sender, force = false) {
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
 
-  const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag });
+  const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links });
   if (!result) return;
   result.email = email;
   result.links = links;

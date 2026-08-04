@@ -7,7 +7,7 @@
  * worker doesn't repeat a DoH/RDAP call for the same domain within the
  * cache window.
  */
-importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js");
+importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js");
 
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
 
@@ -23,15 +23,13 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
     return computeTrustScore({ isKnownContact: true });
   }
 
-  // Native spam override short-circuits before any network lookups —
-  // no need to spend a DoH/RDAP round trip on something already flagged.
   if (nativeSpamFlag) {
     return computeTrustScore({ isKnownContact: false, nativeSpamFlag: true });
   }
@@ -51,8 +49,11 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
     await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
   }
 
-  // contentText is per-email, not per-domain — always scored fresh, never cached.
-  return computeTrustScore({ isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText });
+  const linkSignals = await analyzeLinks(links, { getCached, setCached });
+
+  return computeTrustScore({
+    isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals
+  });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

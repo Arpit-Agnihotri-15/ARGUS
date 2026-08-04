@@ -1,5 +1,41 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
+## v0.5 changelog — link scanning + verdict summary
+
+Still the same 4 membranes — this extends Membrane 2's visual-similarity concept to link
+*destinations*, not just the sender domain, and restructures every result into a
+categorized, human-readable summary instead of one flat bullet list.
+
+**New: `lib/linkAnalysis.js`** — per email, checks every extracted link for:
+- IP-literal URLs (`http://185.23.44.1/...`) — legitimate mail essentially never does this
+- Known URL shorteners (bit.ly, tinyurl, etc.) that hide the real destination
+- Anchor-text mismatch — link text names one domain, `href` goes somewhere else (a strong
+  phishing tell, previously completely unchecked)
+- Link-domain typosquat (reuses the existing Levenshtein/homoglyph check)
+- Link-domain age via RDAP, capped to 5 unique domains per email so a newsletter with many
+  links to the same domain only costs one lookup, cached separately from sender-domain lookups
+  (`linkAge:` key namespace) so the two never collide.
+
+Combined link risk is capped at −50 so an ordinary newsletter with lots of routine links
+doesn't get penalized just for link volume — verified in testing (see below).
+
+**Restructured output** — `computeTrustScore()` now returns:
+```js
+{ score, outcome, breakdown, summary: { sender, content, links, platform }, verdict: { icon, title, message } }
+```
+`verdict` is a synthesized plain-English line (e.g. *"🚫 High risk — this message combines
+multiple risk signals (sender, content, links) — a classic phishing pattern."*) built from
+which categories actually fired — this is the sentence a non-technical user can act on without
+reading the itemized list. Both the in-page banner/quarantine overlay and the popup now render
+the same categorized Sender / Content / Links / Platform rows plus this verdict line.
+
+**Tested scenarios** (see the exact test commands in the project's build history / ask me to
+re-run them): a clean legit sender scores 100 with no summary items; a fake-PayPal-style email
+combining an IP-literal link, a shortener, an anchor-text mismatch, and urgency language
+correctly quarantines even though the typosquat sub-check alone misses the lookalike domain —
+the layered signals catch what any single membrane misses; an ordinary newsletter with several
+normal links stays at 100 rather than being penalized for link count alone.
+
 ## v0.4 changelog — critical scoring fix
 
 **Bug**: v0.3's "trust by default" rebalance overcorrected — any sender that tripped none of

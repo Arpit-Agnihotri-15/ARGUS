@@ -56,18 +56,34 @@ function buildGaugeSVG(score) {
 
 // ---------- Rendering ----------
 
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+
+function renderSummaryRows(summary) {
+  if (!summary) return "";
+  return Object.entries(summary)
+    .filter(([, items]) => items && items.length > 0)
+    .map(([key, items]) => `
+      <div class="pd-summary-row">
+        <span class="pd-summary-label">${CATEGORY_LABELS[key]}</span>
+        <ul class="pd-summary-items">${items.map(i => `<li>${i.label}</li>`).join("")}</ul>
+      </div>
+    `).join("");
+}
+
 function renderResult(result) {
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   const label = OUTCOME_LABELS[result.outcome] || result.outcome;
+  const v = result.verdict || {};
 
   const linksHtml = (result.links && result.links.length)
     ? `<div class="pd-links-section">
         <h2>Links in this email (${result.links.length})</h2>
         <ul class="breakdown">
-          ${result.links.slice(0, 6).map(l => {
-            let host = l;
-            try { host = new URL(l).hostname; } catch (e) {}
-            return `<li>${host}</li>`;
+          ${result.links.slice(0, 8).map(l => {
+            let host = l.href || l;
+            try { host = new URL(l.href || l).hostname; } catch (e) {}
+            const textPart = l.text ? ` — "${l.text.slice(0, 30)}"` : "";
+            return `<li>${host}${textPart}</li>`;
           }).join("")}
         </ul>
       </div>`
@@ -80,9 +96,11 @@ function renderResult(result) {
       <div class="pd-gauge-score" style="color:${color}">${result.score}</div>
       <div class="pd-gauge-label" style="color:${color}">${label}</div>
     </div>
-    <ul class="breakdown">
-      ${result.breakdown.map(b => `<li>${b.label}${b.delta ? ` (${b.delta > 0 ? "+" : ""}${b.delta})` : ""}</li>`).join("")}
-    </ul>
+    <div class="pd-verdict-box" style="border-color:${color}">
+      <span class="pd-verdict-icon">${v.icon || ""}</span>
+      <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
+    </div>
+    <div class="pd-summary-rows">${renderSummaryRows(result.summary)}</div>
     ${linksHtml}
   `;
   scanBtn.textContent = "Rescan this email";

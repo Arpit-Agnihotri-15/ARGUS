@@ -21,7 +21,7 @@
         "https://outlook.live.com/*",
         "https://outlook.office.com/*"
       ],
-      "js": ["lib/levenshtein.js", "lib/confusables.js", "lib/trustScore.js", "content.js"],
+      "js": ["lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js", "lib/trustScore.js", "content.js"],
       "css": ["styles/banner.css"],
       "run_at": "document_idle"
     }
