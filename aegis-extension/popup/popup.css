@@ -53,6 +53,105 @@ h2 {
   cursor: pointer;
 }
 
+/* ---------- Tab navigation ---------- */
+
+.pd-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #e3e8f0;
+}
+
+.pd-tab {
+  flex: 1;
+  font-family: Arial, sans-serif;
+  font-size: 10px;
+  padding: 7px 2px;
+  border: none;
+  background: none;
+  color: #8a93a3;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.pd-tab-active {
+  color: #182a4e;
+  font-weight: bold;
+  border-bottom: 2px solid #182a4e;
+}
+
+.pd-tab-panel { display: none; }
+.pd-tab-panel-active { display: block; }
+
+/* ---------- Zones tab ---------- */
+
+.pd-zone-toggle {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pd-zone-btn {
+  flex: 1;
+  font-family: Arial, sans-serif;
+  font-size: 11px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  border: 1px solid #e3e8f0;
+  background: #f6f8fc;
+  color: #5b7396;
+  cursor: pointer;
+}
+
+.pd-zone-btn-active {
+  background: #182a4e;
+  border-color: #182a4e;
+  color: #fff;
+}
+
+.pd-zone-count {
+  display: inline-block;
+  margin-left: 4px;
+  font-weight: bold;
+}
+
+.pd-zone-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.pd-zone-item {
+  padding: 8px 10px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  border-left: 3px solid #c0392b;
+  background: #fbe9e7;
+}
+
+.pd-zone-item.pd-zone-item-moderate {
+  border-left-color: #c9962c;
+  background: #fdf3e1;
+}
+
+.pd-zone-item-email { font-size: 11.5px; font-weight: bold; color: #23262b; word-break: break-all; }
+.pd-zone-item-subject { font-size: 10.5px; color: #555; margin: 2px 0; }
+.pd-zone-item-meta { font-size: 9.5px; color: #8a93a3; display: flex; justify-content: space-between; }
+
+/* ---------- About / Help lists ---------- */
+
+.pd-about-list {
+  padding-left: 16px;
+  font-size: 11px;
+  color: #444;
+  line-height: 1.6;
+}
+.pd-about-list li { margin-bottom: 6px; }
+
+/* ---------- Settings tab ---------- */
+
 .sender {
   font-size: 12px;
   color: #5b7396;

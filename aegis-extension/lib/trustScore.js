@@ -1,36 +1,32 @@
 /**
- * Cumulative Trust Score Engine — v0.5
+ * Cumulative Trust Score Engine — v0.6
  *
- * Still the same 4 membranes (whitelist, auth, visual/typosquat, domain age)
- * plus the v0.4 content-keyword and native-spam additions — this version
- * extends Membrane 2's "visual similarity" concept to cover link
- * destinations too (not just the sender domain), and restructures the
- * output into categorized rows (sender/content/links/platform) with a
- * synthesized plain-English verdict, instead of one flat bullet list.
- *
- * Priority order (NOT one flat equation — the two bypasses below short-
- * circuit everything else, they are not terms summed into the same score):
- *   1. Known contact      -> 100, stop.
- *   2. Native spam flag    -> 5, stop.
- *   3. Otherwise: start at 100, subtract only for CONFIRMED signals.
+ * Changes from v0.5:
+ * - "Unverifiable" penalty: if BOTH SPF and domain-age come back null (we
+ *   genuinely couldn't check anything), that's now a small -10 rather than
+ *   fully neutral. Pure neutrality let too many unverifiable senders sit at
+ *   100, which is why v0.5 testing showed almost everything scoring 95-100.
+ *   This is deliberately much smaller than a confirmed-fail penalty (-20/-35)
+ *   — "couldn't check" is not the same risk level as "checked and failed".
+ * - Always-present `stats` block (links scanned/flagged, sender domain age,
+ *   phrase match count, severity label) so a scan always surfaces concrete
+ *   numbers, not just a list that's empty when nothing was flagged.
+ * - Expanded RISK_PHRASES list (was 15, now ~30) to catch a wider range of
+ *   real scam/phishing phrasing.
+ * - `provisional` flag support: when called with signals.provisional=true
+ *   (used for the OTP fast-lane / instant badge in content.js), skips the
+ *   unverifiable penalty since network checks haven't run yet by design —
+ *   avoids incorrectly penalizing a provisional score for lookups that
+ *   simply haven't happened yet.
  */
 const SCORE_WEIGHTS = {
   BASE_SCORE: 100,
-
-  // Membrane 1 — auth
   NO_SPF_RECORD: -20,
-
-  // Membrane 2 — sender domain visual similarity
   TYPOSQUAT_MATCH: -40,
-
-  // Membrane 3 — domain age
   DOMAIN_AGE_UNDER_30D: -35,
-
-  // Membrane 4 — content keywords
+  UNVERIFIABLE_SENDER: -10,
   CONTENT_KEYWORD_PENALTY: -12,
   CONTENT_KEYWORD_CAP: -48,
-
-  // Link reputation (extends Membrane 2 to link destinations)
   LINK_IP_LITERAL: -25,
   LINK_SHORTENER: -15,
   LINK_ANCHOR_MISMATCH: -25,
@@ -47,7 +43,15 @@ const RISK_PHRASES = [
   /gift\s?card/i, /click\s+here\s+(immediately|now)/i, /urgent\s+action\s+required/i,
   /you\s+have\s+won/i, /claim\s+your\s+(prize|reward|refund)/i,
   /guaranteed\s+(returns?|income|profit)/i, /\d+x\s+(more|less|cheaper)/i,
-  /add\s+a\s+card\s+to\s+(unlock|claim)/i
+  /add\s+a\s+card\s+to\s+(unlock|claim)/i,
+  /confirm\s+your\s+(identity|password|details)/i, /unusual\s+(sign-?in|activity|login)/i,
+  /your\s+(order|package|delivery)\s+(is\s+)?(on\s+hold|delayed|pending)/i,
+  /update\s+your\s+(payment|billing)\s+information/i, /security\s+alert/i,
+  /this\s+link\s+expires/i, /respond\s+within\s+24\s+hours/i, /final\s+notice/i,
+  /you\s+(have\s+been\s+)?selected/i, /tax\s+refund/i, /crypto(currency)?\s+(giveaway|bonus)/i,
+  /double\s+your\s+(investment|money)/i, /work\s+from\s+home.{0,15}\$\d/i,
+  /congratulations.{0,20}winner/i, /reset\s+your\s+password\s+immediately/i,
+  /unauthorized\s+(access|transaction|charge)/i
 ];
 
 function scanContentRisk(text) {
@@ -55,11 +59,12 @@ function scanContentRisk(text) {
   return RISK_PHRASES.map(re => re.exec(text)).filter(Boolean).map(m => m[0]);
 }
 
-/**
- * Builds a plain-English verdict line from which categories fired.
- * This is the sentence a non-technical user should be able to act on
- * without reading the itemized breakdown at all.
- */
+function severityLabel(score) {
+  if (score >= 80) return "Low";
+  if (score >= 40) return "Moderate";
+  return "High";
+}
+
 function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
   if (isKnownContact) {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
@@ -86,7 +91,6 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
     return { icon: "⚠️", title: "Unverified sender", message: "This sender is new or only partially verified. Proceed with caution." };
   }
 
-  // QUARANTINE
   if (active.length >= 2) {
     return { icon: "🚫", title: "High risk", message: `This message combines multiple risk signals (${active.join(", ")}) — a classic phishing pattern. Treat as high risk.` };
   }
@@ -100,32 +104,40 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
  * signals = {
  *   isKnownContact, dkimSpfPass, typosquat, domainAgeDays,
  *   nativeSpamFlag, contentText,
- *   linkSignals: { ipLiteralCount, shortenerCount, anchorMismatchCount, typosquatDomains, youngDomains }
+ *   linkSignals: { ipLiteralCount, shortenerCount, anchorMismatchCount, typosquatDomains, youngDomains, linksScanned },
+ *   provisional: boolean   // true = instant local-only pass, network checks haven't run yet
  * }
  */
 function computeTrustScore(signals) {
   const summary = { sender: [], content: [], links: [], platform: [] };
+  const stats = {
+    linksScanned: signals.linkSignals?.linksScanned ?? 0,
+    linksFlagged: 0,
+    senderDomainAgeDays: typeof signals.domainAgeDays === "number" ? signals.domainAgeDays : null,
+    contentPhraseCount: 0,
+    severity: "Low"
+  };
 
   if (signals.isKnownContact) {
     const verdict = buildVerdict("SAFE_INBOX", summary, true, false);
-    return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict };
+    stats.severity = "Low";
+    return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict, stats };
   }
 
   if (signals.nativeSpamFlag) {
     summary.platform.push({ label: "Already classified as spam by the mail platform", delta: -95 });
     const verdict = buildVerdict("QUARANTINE", summary, false, true);
-    return { score: 5, outcome: "QUARANTINE", breakdown: summary.platform, summary, verdict };
+    stats.severity = "High";
+    return { score: 5, outcome: "QUARANTINE", breakdown: summary.platform, summary, verdict, stats };
   }
 
   let score = SCORE_WEIGHTS.BASE_SCORE;
 
-  // Membrane 1
   if (signals.dkimSpfPass === false) {
     score += SCORE_WEIGHTS.NO_SPF_RECORD;
     summary.sender.push({ label: "No SPF record published on sending domain", delta: SCORE_WEIGHTS.NO_SPF_RECORD });
   }
 
-  // Membrane 2 (sender domain)
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
     summary.sender.push({
@@ -134,14 +146,20 @@ function computeTrustScore(signals) {
     });
   }
 
-  // Membrane 3
   if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D;
     summary.sender.push({ label: `Sender domain registered only ${signals.domainAgeDays} days ago`, delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D });
   }
 
-  // Membrane 4 — content
+  // Unverifiable sender: both checks came back null AND this isn't a provisional
+  // (pre-network) pass. Small penalty — "couldn't verify" is not "confirmed clean".
+  if (!signals.provisional && signals.dkimSpfPass === null && signals.domainAgeDays === null) {
+    score += SCORE_WEIGHTS.UNVERIFIABLE_SENDER;
+    summary.sender.push({ label: "Sender authenticity could not be verified (SPF and domain-age lookups both unavailable)", delta: SCORE_WEIGHTS.UNVERIFIABLE_SENDER });
+  }
+
   const matchedPhrases = scanContentRisk(signals.contentText);
+  stats.contentPhraseCount = matchedPhrases.length;
   if (matchedPhrases.length > 0) {
     const penalty = Math.max(matchedPhrases.length * SCORE_WEIGHTS.CONTENT_KEYWORD_PENALTY, SCORE_WEIGHTS.CONTENT_KEYWORD_CAP);
     score += penalty;
@@ -151,30 +169,37 @@ function computeTrustScore(signals) {
     });
   }
 
-  // Link reputation
   const ls = signals.linkSignals;
   if (ls) {
     let rawLinkPenalty = 0;
+    let flaggedCount = 0;
     if (ls.ipLiteralCount > 0) {
       rawLinkPenalty += ls.ipLiteralCount * SCORE_WEIGHTS.LINK_IP_LITERAL;
+      flaggedCount += ls.ipLiteralCount;
       summary.links.push({ label: `${ls.ipLiteralCount} link(s) point directly to an IP address instead of a domain name`, delta: null });
     }
     if (ls.shortenerCount > 0) {
       rawLinkPenalty += ls.shortenerCount * SCORE_WEIGHTS.LINK_SHORTENER;
+      flaggedCount += ls.shortenerCount;
       summary.links.push({ label: `${ls.shortenerCount} link(s) use a URL shortener, hiding the real destination`, delta: null });
     }
     if (ls.anchorMismatchCount > 0) {
       rawLinkPenalty += ls.anchorMismatchCount * SCORE_WEIGHTS.LINK_ANCHOR_MISMATCH;
+      flaggedCount += ls.anchorMismatchCount;
       summary.links.push({ label: `${ls.anchorMismatchCount} link(s) show one destination as text but point somewhere else`, delta: null });
     }
     for (const d of ls.typosquatDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_TYPOSQUAT;
+      flaggedCount += 1;
       summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)`, delta: null });
     }
     for (const d of ls.youngDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_YOUNG_DOMAIN;
+      flaggedCount += 1;
       summary.links.push({ label: `Link domain ${d.domain} was registered only ${d.ageDays} days ago`, delta: null });
     }
+
+    stats.linksFlagged = flaggedCount;
 
     if (summary.links.length > 0) {
       const cappedLinkPenalty = Math.max(rawLinkPenalty, SCORE_WEIGHTS.LINK_RISK_CAP);
@@ -190,14 +215,61 @@ function computeTrustScore(signals) {
   else if (score >= 40) outcome = "WARNING_BANNER";
   else outcome = "QUARANTINE";
 
+  stats.severity = severityLabel(score);
+
   const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
   const verdict = buildVerdict(outcome, summary, false, false);
 
-  return { score, outcome, breakdown, summary, verdict };
+  return { score, outcome, breakdown, summary, verdict, stats };
+}
+
+/**
+ * Instant, network-free pass — used for the two-phase display (issue #6):
+ * content.js calls this synchronously the moment a sender is detected, so
+ * something meaningful renders in milliseconds instead of waiting on the
+ * SPF/RDAP round trip. It only uses signals that never require a network
+ * call: known-contact status, native spam flag, sender-domain typosquat
+ * (pure Levenshtein, local), and content keyword matches (regex, local).
+ * The authoritative result from computeTrustScore() replaces this once the
+ * real network checks resolve — this is explicitly marked provisional so
+ * the UI can label it as such and never treat it as final.
+ */
+function computeQuickScore(signals) {
+  if (signals.isKnownContact) {
+    return { score: 100, outcome: "SAFE_INBOX", provisional: true, verdict: { icon: "✅", title: "Trusted contact", message: "Checking further details…" } };
+  }
+  if (signals.nativeSpamFlag) {
+    return { score: 5, outcome: "QUARANTINE", provisional: true, verdict: { icon: "🚫", title: "Platform-flagged spam", message: "Already classified as spam." } };
+  }
+
+  let score = SCORE_WEIGHTS.BASE_SCORE;
+  const notes = [];
+
+  if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
+    score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
+    notes.push(`Likely typosquat of ${signals.typosquat.brand}`);
+  }
+  const matchedPhrases = scanContentRisk(signals.contentText);
+  if (matchedPhrases.length > 0) {
+    score += Math.max(matchedPhrases.length * SCORE_WEIGHTS.CONTENT_KEYWORD_PENALTY, SCORE_WEIGHTS.CONTENT_KEYWORD_CAP);
+    notes.push(`${matchedPhrases.length} risk phrase(s) matched`);
+  }
+
+  score = Math.max(0, Math.min(100, score));
+  let outcome = score >= 80 ? "SAFE_INBOX" : score >= 40 ? "WARNING_BANNER" : "QUARANTINE";
+
+  return {
+    score, outcome, provisional: true,
+    verdict: {
+      icon: outcome === "SAFE_INBOX" ? "⏳" : outcome === "WARNING_BANNER" ? "⚠️" : "🚫",
+      title: "Checking…",
+      message: notes.length ? `Preliminary: ${notes.join(", ")}. Verifying sender authenticity…` : "Preliminary check clear. Verifying sender authenticity…"
+    }
+  };
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { computeTrustScore, SCORE_WEIGHTS, TYPOSQUAT_SIMILARITY_THRESHOLD, scanContentRisk, buildVerdict };
+  module.exports = { computeTrustScore, computeQuickScore, SCORE_WEIGHTS, TYPOSQUAT_SIMILARITY_THRESHOLD, scanContentRisk, buildVerdict, severityLabel };
 }

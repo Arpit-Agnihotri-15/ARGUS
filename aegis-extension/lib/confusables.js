@@ -35,11 +35,19 @@ function toSkeleton(domain) {
     .join("");
 }
 
-// Minimal seed list — expand with whatever brands are relevant to your judges/demo
+// Expanded seed list of commonly-impersonated brands. Still not exhaustive —
+// add whatever's relevant to your judges/demo, or swap in a larger public list.
 const PROTECTED_BRAND_DOMAINS = [
   "google.com", "amazon.com", "paypal.com", "microsoft.com",
   "apple.com", "netflix.com", "facebook.com", "chase.com",
-  "bankofamerica.com", "wellsfargo.com"
+  "bankofamerica.com", "wellsfargo.com",
+  "instagram.com", "linkedin.com", "twitter.com", "x.com",
+  "whatsapp.com", "outlook.com", "gmail.com", "yahoo.com",
+  "dropbox.com", "adobe.com", "spotify.com", "ebay.com",
+  "walmart.com", "target.com", "irs.gov", "usps.com",
+  "fedex.com", "ups.com", "dhl.com", "hdfcbank.com",
+  "icicibank.com", "sbi.co.in", "coinbase.com", "binance.com",
+  "steamcommunity.com", "steampowered.com", "linkedin.com"
 ];
 
 /**

@@ -43,7 +43,8 @@ async function analyzeLinks(links, deps = {}) {
     shortenerCount: 0,
     anchorMismatchCount: 0,
     typosquatDomains: [],
-    youngDomains: []
+    youngDomains: [],
+    linksScanned: links ? links.length : 0
   };
   if (!links || links.length === 0) return result;
 
@@ -70,6 +71,11 @@ async function analyzeLinks(links, deps = {}) {
       result.typosquatDomains.push({ domain: hostname, brand: match.brand, score: match.score });
     }
   }
+
+  // OTP fast-lane (issue #1): skip RDAP for link domains entirely — a
+  // time-sensitive code shouldn't wait on WHOIS-style lookups. The IP/
+  // shortener/anchor-mismatch/typosquat checks above still ran (all local).
+  if (deps.skipDomainAge) return result;
 
   // Domain age is a network call — cap how many unique, non-shortener/non-IP domains we spend on
   const candidates = Array.from(uniqueHostnames)

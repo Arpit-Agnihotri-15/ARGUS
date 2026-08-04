@@ -8,40 +8,95 @@
 <body>
   <div class="pd-header">
     <h1>Zero-Trust Phishing Defense</h1>
-    <button id="settingsToggle" class="pd-icon-btn" title="Settings">⚙</button>
   </div>
 
-  <div id="settingsPanel" class="pd-settings-panel pd-hidden">
+  <nav class="pd-tabs">
+    <button class="pd-tab pd-tab-active" data-tab="home">Home</button>
+    <button class="pd-tab" data-tab="zones">Zones</button>
+    <button class="pd-tab" data-tab="scan">Scan</button>
+    <button class="pd-tab" data-tab="settings">Settings</button>
+    <button class="pd-tab" data-tab="about">About</button>
+    <button class="pd-tab" data-tab="help">Help</button>
+  </nav>
+
+  <!-- HOME TAB: current open email's score -->
+  <section id="tab-home" class="pd-tab-panel pd-tab-panel-active">
+    <div id="content">
+      <p class="muted">Open an email in Gmail to get started.</p>
+    </div>
+  </section>
+
+  <!-- ZONES TAB: Danger Zone / Moderate Zone (issue #2's chosen alternative to real folders) -->
+  <section id="tab-zones" class="pd-tab-panel">
+    <div class="pd-zone-toggle">
+      <button class="pd-zone-btn pd-zone-btn-active" data-zone="danger">🚫 Danger Zone <span id="dangerCount" class="pd-zone-count">0</span></button>
+      <button class="pd-zone-btn" data-zone="moderate">⚠️ Moderate Zone <span id="moderateCount" class="pd-zone-count">0</span></button>
+    </div>
+    <ul id="zoneList" class="pd-zone-list"></ul>
+    <p id="zoneEmpty" class="muted small pd-hidden">Nothing here yet — flagged senders from your inbox will show up as you scan.</p>
+  </section>
+
+  <!-- SCAN TAB: manual scan + consent -->
+  <section id="tab-scan" class="pd-tab-panel">
+    <p class="muted small">Scan the currently open email on demand. Useful when auto-scan is off, or to force a fresh (non-cached) check.</p>
+    <div id="consentPanel" class="pd-consent-panel pd-hidden">
+      <p class="pd-consent-title">Allow this scan?</p>
+      <p class="pd-consent-body">
+        This checks <strong id="consentEmail"></strong>'s sending domain against two anonymous,
+        content-free lookups (SPF record + domain age), scans links, and runs a local typosquat
+        check. No email content is sent anywhere. Access applies only to this email while it stays open.
+      </p>
+      <div class="pd-consent-actions">
+        <button id="consentAllow" class="pd-btn pd-btn-primary">Allow</button>
+        <button id="consentDeny" class="pd-btn">Deny</button>
+      </div>
+    </div>
+    <button id="scanBtn" class="pd-btn pd-btn-primary pd-scan-btn">Scan this email</button>
+    <div id="historySection" class="pd-hidden">
+      <h2>Previous flags for this sender</h2>
+      <ul id="historyList" class="pd-history-list"></ul>
+    </div>
+  </section>
+
+  <!-- SETTINGS TAB -->
+  <section id="tab-settings" class="pd-tab-panel">
     <label class="pd-toggle-row">
       <span>Auto-scan opened emails</span>
       <input type="checkbox" id="autoScanCheckbox" />
     </label>
-    <p class="muted small">When off, nothing is checked until you press Scan below and grant consent.</p>
-  </div>
+    <p class="muted small">When off, nothing is checked until you press Scan on the Scan tab and grant consent.</p>
+    <label class="pd-toggle-row">
+      <span>Auto-scan inbox list (tags on rows)</span>
+      <input type="checkbox" id="autoScanListCheckbox" />
+    </label>
+    <p class="muted small">Adds a colored score tag to each visible inbox row, not just the open email.</p>
+  </section>
 
-  <div id="content">
-    <p class="muted">Open an email in Gmail to get started.</p>
-  </div>
+  <!-- ABOUT TAB -->
+  <section id="tab-about" class="pd-tab-panel">
+    <h2>How this works</h2>
+    <p class="small">Four membranes run entirely on your device — no email content is ever sent to a server:</p>
+    <ul class="pd-about-list">
+      <li><strong>Membrane 0 — Whitelist:</strong> known contacts bypass all checks.</li>
+      <li><strong>Membrane 1 — Authentication:</strong> SPF record check via DNS-over-HTTPS.</li>
+      <li><strong>Membrane 2 — Visual similarity:</strong> typosquat detection on sender domain and links.</li>
+      <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
+      <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top.</li>
+    </ul>
+    <p class="muted small">Version 0.6.0</p>
+  </section>
 
-  <div id="consentPanel" class="pd-consent-panel pd-hidden">
-    <p class="pd-consent-title">Allow this scan?</p>
-    <p class="pd-consent-body">
-      This checks <strong id="consentEmail"></strong>'s sending domain against two anonymous,
-      content-free lookups (SPF record + domain age) and runs a local typosquat check.
-      No email content is sent anywhere. Access applies only to this email while it stays open.
-    </p>
-    <div class="pd-consent-actions">
-      <button id="consentAllow" class="pd-btn pd-btn-primary">Allow</button>
-      <button id="consentDeny" class="pd-btn">Deny</button>
-    </div>
-  </div>
-
-  <button id="scanBtn" class="pd-btn pd-btn-primary pd-scan-btn">Scan this email</button>
-
-  <div id="historySection" class="pd-hidden">
-    <h2>Previous flags for this sender</h2>
-    <ul id="historyList" class="pd-history-list"></ul>
-  </div>
+  <!-- HELP TAB -->
+  <section id="tab-help" class="pd-tab-panel">
+    <h2>Quick tips</h2>
+    <ul class="pd-about-list">
+      <li>Click a header inside any scanned email to expand/collapse its details.</li>
+      <li>Use "Rescan" in the email header for a fresh check without leaving Gmail.</li>
+      <li>Check the Zones tab for a consolidated view of every flagged sender.</li>
+      <li>"Trust this sender" on a quarantined email adds them to your whitelist.</li>
+      <li>OTP-style emails are checked on a faster path and may show fewer domain-age details by design.</li>
+    </ul>
+  </section>
 
   <script src="popup.js"></script>
 </body>

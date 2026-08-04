@@ -8,6 +8,7 @@ const OUTCOME_LABELS = {
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
 
 const contentEl = document.getElementById("content");
 const scanBtn = document.getElementById("scanBtn");
@@ -15,17 +16,41 @@ const consentPanel = document.getElementById("consentPanel");
 const consentEmailEl = document.getElementById("consentEmail");
 const historySection = document.getElementById("historySection");
 const historyList = document.getElementById("historyList");
-const settingsToggle = document.getElementById("settingsToggle");
-const settingsPanel = document.getElementById("settingsPanel");
 const autoScanCheckbox = document.getElementById("autoScanCheckbox");
+const autoScanListCheckbox = document.getElementById("autoScanListCheckbox");
+const zoneList = document.getElementById("zoneList");
+const zoneEmpty = document.getElementById("zoneEmpty");
+const dangerCountEl = document.getElementById("dangerCount");
+const moderateCountEl = document.getElementById("moderateCount");
 
 let activeTabId = null;
 let currentEmail = null;
+let currentZone = "danger";
+
+// ---------- Tab navigation ----------
+
+document.querySelectorAll(".pd-tab").forEach(tabBtn => {
+  tabBtn.addEventListener("click", () => {
+    document.querySelectorAll(".pd-tab").forEach(b => b.classList.remove("pd-tab-active"));
+    document.querySelectorAll(".pd-tab-panel").forEach(p => p.classList.remove("pd-tab-panel-active"));
+    tabBtn.classList.add("pd-tab-active");
+    document.getElementById(`tab-${tabBtn.dataset.tab}`).classList.add("pd-tab-panel-active");
+    if (tabBtn.dataset.tab === "zones") renderZoneList();
+  });
+});
+
+document.querySelectorAll(".pd-zone-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".pd-zone-btn").forEach(b => b.classList.remove("pd-zone-btn-active"));
+    btn.classList.add("pd-zone-btn-active");
+    currentZone = btn.dataset.zone;
+    renderZoneList();
+  });
+});
 
 // ---------- Gauge (speedometer) ----------
 
 function buildGaugeSVG(score) {
-  // Semicircle gauge, 0-100 mapped to 180deg-0deg (left to right)
   const angle = 180 - (score / 100) * 180;
   const rad = (angle * Math.PI) / 180;
   const cx = 90, cy = 90, r = 72;
@@ -54,9 +79,7 @@ function buildGaugeSVG(score) {
   `;
 }
 
-// ---------- Rendering ----------
-
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+// ---------- Home tab rendering ----------
 
 function renderSummaryRows(summary) {
   if (!summary) return "";
@@ -68,6 +91,21 @@ function renderSummaryRows(summary) {
         <ul class="pd-summary-items">${items.map(i => `<li>${i.label}</li>`).join("")}</ul>
       </div>
     `).join("");
+}
+
+function renderStats(stats) {
+  if (!stats) return "";
+  return `
+    <div class="pd-summary-row">
+      <span class="pd-summary-label">Stats</span>
+      <ul class="pd-summary-items">
+        <li>Links scanned: ${stats.linksScanned} · flagged: ${stats.linksFlagged}</li>
+        <li>Sender domain age: ${typeof stats.senderDomainAgeDays === "number" ? stats.senderDomainAgeDays + " days" : "Unknown"}</li>
+        <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
+        <li>Severity: ${stats.severity}</li>
+      </ul>
+    </div>
+  `;
 }
 
 function renderResult(result) {
@@ -100,7 +138,7 @@ function renderResult(result) {
       <span class="pd-verdict-icon">${v.icon || ""}</span>
       <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
     </div>
-    <div class="pd-summary-rows">${renderSummaryRows(result.summary)}</div>
+    <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(result.stats)}</div>
     ${linksHtml}
   `;
   scanBtn.textContent = "Rescan this email";
@@ -111,8 +149,8 @@ function renderEmpty(msg) {
 }
 
 async function renderHistory(email) {
-  const { quarantineLog = [] } = await chrome.storage.local.get("quarantineLog");
-  const past = quarantineLog.filter(h => h.email === email);
+  const { quarantineLog = [], dangerZoneLog = [] } = await chrome.storage.local.get(["quarantineLog", "dangerZoneLog"]);
+  const past = [...quarantineLog, ...dangerZoneLog].filter(h => h.email === email);
   if (past.length === 0) {
     historySection.classList.add("pd-hidden");
     return;
@@ -124,11 +162,38 @@ async function renderHistory(email) {
     .join("");
 }
 
+// ---------- Zones tab rendering ----------
+
+async function renderZoneList() {
+  const { dangerZoneLog = [], moderateZoneLog = [] } = await chrome.storage.local.get(["dangerZoneLog", "moderateZoneLog"]);
+  dangerCountEl.textContent = dangerZoneLog.length;
+  moderateCountEl.textContent = moderateZoneLog.length;
+
+  const items = currentZone === "danger" ? dangerZoneLog : moderateZoneLog;
+  if (items.length === 0) {
+    zoneList.innerHTML = "";
+    zoneEmpty.classList.remove("pd-hidden");
+    return;
+  }
+  zoneEmpty.classList.add("pd-hidden");
+  zoneList.innerHTML = items.map(item => `
+    <li class="pd-zone-item ${currentZone === "moderate" ? "pd-zone-item-moderate" : ""}">
+      <div class="pd-zone-item-email">${item.email}</div>
+      <div class="pd-zone-item-subject">${item.subject || "(no subject captured)"}</div>
+      <div class="pd-zone-item-meta">
+        <span>Score: ${item.score}/100</span>
+        <span>${new Date(item.ts).toLocaleString()}</span>
+      </div>
+    </li>
+  `).join("");
+}
+
 // ---------- Init ----------
 
 async function init() {
-  const { autoScanEnabled = true } = await chrome.storage.local.get("autoScanEnabled");
+  const { autoScanEnabled = true, autoScanListEnabled = true } = await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
   autoScanCheckbox.checked = autoScanEnabled;
+  autoScanListCheckbox.checked = autoScanListEnabled;
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return renderEmpty("Open Gmail or Outlook Web to get started.");
@@ -147,10 +212,12 @@ async function init() {
     } else if (autoScanEnabled) {
       renderEmpty("Scanning…");
     } else {
-      renderEmpty("Auto-scan is off. Press Scan below to check this email.");
+      renderEmpty("Auto-scan is off. Go to the Scan tab to check this email.");
     }
     renderHistory(currentEmail);
   });
+
+  renderZoneList();
 }
 
 // ---------- Scan + consent flow ----------
@@ -173,6 +240,7 @@ document.getElementById("consentAllow").addEventListener("click", () => {
     if (lastScan && lastScan.email === currentEmail) {
       renderResult(lastScan);
       renderHistory(currentEmail);
+      renderZoneList();
     } else {
       renderEmpty("Scan didn't return a result — try again.");
     }
@@ -181,12 +249,12 @@ document.getElementById("consentAllow").addEventListener("click", () => {
 
 // ---------- Settings ----------
 
-settingsToggle.addEventListener("click", () => {
-  settingsPanel.classList.toggle("pd-hidden");
-});
-
 autoScanCheckbox.addEventListener("change", () => {
   chrome.storage.local.set({ autoScanEnabled: autoScanCheckbox.checked });
+});
+
+autoScanListCheckbox.addEventListener("change", () => {
+  chrome.storage.local.set({ autoScanListEnabled: autoScanListCheckbox.checked });
 });
 
 init();

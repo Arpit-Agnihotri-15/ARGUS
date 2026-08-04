@@ -1,5 +1,68 @@
 # Zero-Trust Client-Side Phishing Defense — Prototype
 
+## v0.6 changelog — issues #1, #3, #4, #5, #6 from testing round 3
+
+**#1 — Testing without real fake/genuine mail, + OTP fast-lane**
+- New `test-console.html`: open it directly in any browser (not part of the extension —
+  a standalone dev tool). Lets you type/paste a sender, subject, body, and links, and run
+  the real scoring pipeline against it — including live network calls — without needing to
+  send yourself real phishing content through Gmail. Includes 4 presets (genuine, OTP,
+  phishing, newsletter).
+- OTP fast-lane: `content.js` detects OTP-style subjects/content (`isLikelyOtpContent()`)
+  and flags the scan payload. `background.js` and `lib/linkAnalysis.js` then skip the RDAP
+  domain-age lookup entirely for that scan (the slowest, most failure-prone call in the
+  pipeline) — SPF is still checked since it's fast. See `computeTrustScore`'s `provisional`
+  flag, which prevents the "unverifiable sender" penalty from firing just because RDAP was
+  intentionally skipped, not because it failed.
+
+**#2 — Danger Zone / Moderate Zone without Gmail API OAuth**
+Per discussion: real Gmail folders need OAuth (`gmail.modify`) and Google's app-verification
+process, which is a real timing risk for a hackathon deadline. Implemented the agreed
+alternative instead — zero setup, ships today:
+- Every WARNING_BANNER/QUARANTINE result (from the open message *or* an inbox list row) is
+  logged to `chrome.storage.local.moderateZoneLog` / `dangerZoneLog`, deduplicated by
+  sender+subject.
+- The popup's new **Zones** tab shows both lists with sender, subject, score, and timestamp —
+  a consolidated view without leaving the extension.
+
+**#3 — Always-populated scan details**
+`computeTrustScore()` now always returns a `stats` block (links scanned/flagged, sender
+domain age, content-phrase match count, severity label) regardless of outcome — previously
+a clean scan showed nothing at all. Rendered as a "Stats" row in both the in-page header and
+the popup.
+
+**#4 — Bigger in-mail header + popup navigation**
+- `content.js`'s `buildHeader()` replaces the old small numeric badge with a full-width,
+  Gmail-style header bar (modeled on Gmail's own "why is this in spam" banner) — visible on
+  every scanned email, with an inline **Rescan** button and a click-to-expand details panel.
+  Safe mail stays collapsed by default; anything flagged auto-expands.
+- The popup now has a full tab bar: **Home** (current email's score) · **Zones** (Danger/
+  Moderate) · **Scan** (manual scan + consent) · **Settings** · **About** · **Help** —
+  replacing the old single gear-icon settings toggle.
+
+**#5 — Inbox list tags + Zones view (best-effort implementation of the user's proposal)**
+- New `extractInboxRowsGmail()` scans visible inbox rows (`tr.zA`) — the same fragility
+  caveat as the Outlook selector elsewhere applies here: Gmail's list markup can change
+  without notice. Each row gets a small colored score tag next to the sender name.
+  Only newly-visible rows are processed (dataset-flag dedupe), so scrolling or clicking
+  "load more/older" naturally tags the new batch without re-scanning everything.
+- Combined with #2's Zones tab, this delivers both viewing paths requested: tags visible
+  directly in the inbox list, or a consolidated Danger/Moderate view via the toolbar icon.
+- A new Settings toggle ("Auto-scan inbox list") lets this be turned off independently of
+  open-message scanning, since it runs the pipeline against more senders at once.
+
+**#6 — Reduced delay + reduced over-generous scoring**
+- Two-phase scoring: `computeQuickScore()` (new, in `lib/trustScore.js`) runs synchronously
+  using only network-free signals (typosquat + content keywords) and renders instantly.
+  The authoritative result from `computeTrustScore()` (with SPF/RDAP/link checks) replaces
+  it once those resolve — perceived delay drops to near-zero even though the real lookup
+  still takes up to ~2.5s.
+- Accuracy: `SCORE_WEIGHTS.UNVERIFIABLE_SENDER = -10` — when both SPF and domain-age come
+  back `null` (genuinely unverifiable, not confirmed-clean), a small penalty now applies
+  instead of full neutrality, which is what let too many ambiguous senders sit at 95-100 in
+  v0.5 testing. `RISK_PHRASES` expanded from 15 to ~30 patterns; `PROTECTED_BRAND_DOMAINS`
+  expanded from ~10 to ~35 brands.
+
 ## v0.5 changelog — link scanning + verdict summary
 
 Still the same 4 membranes — this extends Membrane 2's visual-similarity concept to link

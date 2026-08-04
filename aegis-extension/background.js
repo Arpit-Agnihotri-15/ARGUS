@@ -1,11 +1,12 @@
 /**
  * Background service worker (Manifest V3).
  *
- * MV3 workers are non-persistent and idle-terminate after ~30s, so this
- * file avoids relying on any long-lived in-memory state. All lookups are
- * cached in chrome.storage.local (IndexedDB-backed) so a re-triggered
- * worker doesn't repeat a DoH/RDAP call for the same domain within the
- * cache window.
+ * v0.6: OTP fast-lane (issue #1) — when content.js detects likely OTP/
+ * verification-code content, it sets isLikelyOtp=true in the payload. This
+ * skips the RDAP domain-age lookup (the slowest, most failure-prone call in
+ * the whole pipeline) entirely, since a time-sensitive code shouldn't sit
+ * waiting on a slow WHOIS-style lookup. SPF is still checked (Cloudflare's
+ * DoH is fast and cheap) so OTP mail isn't scored blind on authenticity.
  */
 importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js");
 
@@ -23,7 +24,7 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
@@ -40,6 +41,14 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   let dkimSpfPass, domainAgeDays, typosquat;
   if (cached) {
     ({ dkimSpfPass, domainAgeDays, typosquat } = cached);
+  } else if (isLikelyOtp) {
+    // OTP fast-lane: skip the RDAP call (typically the slowest lookup in the
+    // pipeline) entirely. Still check SPF (fast) and typosquat (local/instant).
+    dkimSpfPass = await checkSpfRecord(domain);
+    domainAgeDays = null; // intentionally unknown, not "unavailable due to failure"
+    typosquat = checkTyposquat(domain);
+    // Deliberately not cached under the normal key — a full (non-OTP) scan of
+    // this same domain later should still get a real domain-age lookup.
   } else {
     [dkimSpfPass, domainAgeDays] = await Promise.all([
       checkSpfRecord(domain),
@@ -49,10 +58,15 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
     await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
   }
 
-  const linkSignals = await analyzeLinks(links, { getCached, setCached });
+  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
+  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
+  const linkSignals = await analyzeLinks(links, isLikelyOtp
+    ? { skipDomainAge: true }
+    : { getCached, setCached });
 
   return computeTrustScore({
-    isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals
+    isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals,
+    provisional: isLikelyOtp && domainAgeDays === null
   });
 }
 

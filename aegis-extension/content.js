@@ -1,16 +1,48 @@
 /**
  * Content script — runs inside Gmail / Outlook Web.
  *
- * v0.5: links are now extracted as {href, text} pairs (not just href) so
- * the background pipeline can run the full link-reputation check (Membrane
- * 2 extended to link destinations). The in-page banner/quarantine overlay
- * now render the categorized Sender/Content/Links/Platform summary plus a
- * synthesized plain-English verdict line, instead of one flat bullet list.
+ * v0.6 — addresses issues #1, #3, #4, #5, #6 from testing feedback:
+ *
+ * #1 OTP fast-lane: subject/body is checked for OTP-style phrasing BEFORE
+ *    scoring. If matched, the background pipeline skips RDAP entirely
+ *    (see background.js) so time-sensitive codes resolve in a fraction of
+ *    the normal wait.
+ * #3 Always-populated stats: every scan now shows link/content/sender stats
+ *    even when nothing was flagged — see the "stats footer" in the header.
+ * #4 Full-width header: replaces the old small badge with a Gmail-style
+ *    header bar (modeled on Gmail's own "why is this in spam" banner),
+ *    visible on every scanned email, with an inline Rescan button and an
+ *    expandable details panel — no need to open the toolbar popup for
+ *    routine checks.
+ * #5 Inbox list tagging: a second extraction pass scans visible inbox rows
+ *    (list view, not just the open message) and adds a small colored tag
+ *    per row. Only newly-visible, not-yet-tagged rows are processed, so
+ *    scrolling/paginating to load older mail naturally tags the new batch
+ *    without re-processing what's already tagged.
+ * #6 Two-phase scoring: a synchronous, network-free "quick score" renders
+ *    instantly (typosquat + content keywords only), then is replaced by
+ *    the authoritative result once SPF/RDAP resolve — cuts perceived delay
+ *    to near zero even though the real lookup still takes up to ~2.5s.
+ *
+ * Danger Zone / Moderate Zone (issue #2's chosen alternative to real Gmail
+ * folders): every QUARANTINE/WARNING_BANNER result — from either the open
+ * message or a list row — is logged to chrome.storage.local so the popup
+ * can show a consolidated "Danger Zone" / "Moderate Zone" view without
+ * requiring Gmail API OAuth.
  */
 
 const DEBOUNCE_MS = 400;
 const isGmail = location.hostname === "mail.google.com";
 const isOutlook = location.hostname.startsWith("outlook.");
+
+const OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
+const OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
+
+function isLikelyOtpContent(subject, snippet) {
+  const text = `${subject || ""} ${snippet || ""}`;
+  if (OTP_SUBJECT_REGEX.test(text)) return true;
+  return OTP_BARE_CODE_REGEX.test((subject || "").slice(0, 60));
+}
 
 // ---------- Native spam-flag detection ----------
 
@@ -25,7 +57,7 @@ function isOutlookJunkContext() {
   return /junk|spam/i.test(location.hash) || /junk\s*email/i.test(document.title);
 }
 
-// ---------- Sender + content + link extraction ----------
+// ---------- Open-message extraction ----------
 
 function extractLinksFrom(bodyEl) {
   if (!bodyEl) return [];
@@ -40,14 +72,18 @@ function extractSendersGmail() {
     const containerEl = el.closest(".adn, .gs, .gE") || el.parentElement;
     const bodyEl = containerEl?.querySelector(".a3s, .ii.gt");
     const subjectEl = document.querySelector("h2.hP");
+    const subject = subjectEl?.textContent || "";
+    const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
     return {
       email: el.getAttribute("email"),
+      subject,
       containerEl,
       bodyEl,
       keyEl: el,
-      contentText: `${subjectEl?.textContent || ""} ${bodyEl?.textContent?.slice(0, 2000) || ""}`,
+      contentText: `${subject} ${bodyText}`,
       links: extractLinksFrom(bodyEl),
-      nativeSpamFlag: isGmailSpamContext()
+      nativeSpamFlag: isGmailSpamContext(),
+      isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
     };
   });
 }
@@ -64,14 +100,17 @@ function extractSendersOutlook() {
       if (!match) return null;
       const containerEl = el.closest('[role="listitem"], [role="region"]') || el.parentElement;
       const bodyEl = containerEl?.querySelector('[role="document"], .allowTextSelection');
+      const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
       return {
         email: match[0],
+        subject: "",
         containerEl,
         bodyEl,
         keyEl: el,
-        contentText: bodyEl?.textContent?.slice(0, 2000) || "",
+        contentText: bodyText,
         links: extractLinksFrom(bodyEl),
-        nativeSpamFlag: isOutlookJunkContext()
+        nativeSpamFlag: isOutlookJunkContext(),
+        isLikelyOtp: isLikelyOtpContent("", bodyText.slice(0, 200))
       };
     })
     .filter(Boolean);
@@ -87,11 +126,43 @@ function findSenderByEmail(email) {
   return extractSenders().find(s => s.email.toLowerCase() === email.toLowerCase());
 }
 
+// ---------- Inbox LIST-VIEW extraction (issue #5) ----------
+// NOTE (documented, not hidden): Gmail's list-row markup is less stable
+// than the open-message view and these class names (tr.zA, span[email])
+// can change without notice — same caveat as the Outlook selector
+// elsewhere in this file. Only visible rows are processed (Gmail already
+// virtualizes/paginates the list), and each row is tagged once via a
+// dataset flag so scrolling or clicking "load more/older" only processes
+// the newly-revealed rows, not the whole inbox again.
+function extractInboxRowsGmail() {
+  return Array.from(document.querySelectorAll("tr.zA")).map(row => {
+    const senderEl = row.querySelector("span[email]");
+    if (!senderEl) return null;
+    const subjectEl = row.querySelector(".bog, .y6 span[id]");
+    const snippet = row.textContent?.slice(0, 300) || "";
+    return {
+      email: senderEl.getAttribute("email"),
+      subject: subjectEl?.textContent || "",
+      rowEl: row,
+      keyEl: row,
+      contentText: snippet,
+      links: [],
+      nativeSpamFlag: isGmailSpamContext(),
+      isLikelyOtp: isLikelyOtpContent(subjectEl?.textContent, snippet.slice(0, 200))
+    };
+  }).filter(Boolean);
+}
+
+function extractInboxRows() {
+  if (isGmail) return extractInboxRowsGmail();
+  return [];
+}
+
 // ---------- Settings & whitelist ----------
 
 async function getSettings() {
-  const { autoScanEnabled = true } = await chrome.storage.local.get("autoScanEnabled");
-  return { autoScanEnabled };
+  const { autoScanEnabled = true, autoScanListEnabled = true } = await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
+  return { autoScanEnabled, autoScanListEnabled };
 }
 
 async function getContactWhitelist() {
@@ -99,10 +170,17 @@ async function getContactWhitelist() {
   return new Set(contactWhitelist.map(e => e.toLowerCase()));
 }
 
-async function logQuarantineEvent(email, result) {
-  const { quarantineLog = [] } = await chrome.storage.local.get("quarantineLog");
-  quarantineLog.unshift({ email, score: result.score, ts: Date.now(), breakdown: result.breakdown });
-  await chrome.storage.local.set({ quarantineLog: quarantineLog.slice(0, 100) });
+async function logToZone(email, subject, result) {
+  if (result.outcome !== "QUARANTINE" && result.outcome !== "WARNING_BANNER") return;
+  const key = result.outcome === "QUARANTINE" ? "dangerZoneLog" : "moderateZoneLog";
+  const store = await chrome.storage.local.get(key);
+  const log = store[key] || [];
+  const dedupeKey = `${email}|${subject}`;
+  const existingIdx = log.findIndex(item => item.dedupeKey === dedupeKey);
+  const entry = { dedupeKey, email, subject, score: result.score, verdict: result.verdict, ts: Date.now() };
+  if (existingIdx >= 0) log[existingIdx] = entry;
+  else log.unshift(entry);
+  await chrome.storage.local.set({ [key]: log.slice(0, 50) });
 }
 
 // ---------- UI: segmented score bar ----------
@@ -122,31 +200,14 @@ function buildScoreBar(score) {
   return wrap;
 }
 
-// ---------- UI: badge ----------
-
-const OUTCOME_COLORS = {
-  SAFE_INBOX: "#1e7d4b",
-  WARNING_BANNER: "#c9962c",
-  QUARANTINE: "#c0392b"
-};
-
-function buildBadge(result) {
-  const badge = document.createElement("span");
-  badge.className = "pd-badge";
-  badge.style.background = OUTCOME_COLORS[result.outcome] || "#8a93a3";
-  badge.textContent = result.score;
-  badge.title = `Trust score: ${result.score}/100 — ${result.verdict?.message || ""}`;
-  return badge;
-}
-
-// ---------- UI: categorized summary (shared by banner + quarantine overlay) ----------
+// ---------- UI: categorized summary + stats footer ----------
 
 const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
 
 function buildSummaryRows(summary) {
   const rows = document.createElement("div");
   rows.className = "pd-summary-rows";
-  Object.entries(summary).forEach(([key, items]) => {
+  Object.entries(summary || {}).forEach(([key, items]) => {
     if (!items || items.length === 0) return;
     const row = document.createElement("div");
     row.className = "pd-summary-row";
@@ -159,26 +220,73 @@ function buildSummaryRows(summary) {
   return rows;
 }
 
-function buildVerdictBlock(result) {
-  const v = result.verdict || {};
-  const block = document.createElement("div");
-  block.className = `pd-verdict pd-verdict-${result.outcome.toLowerCase()}`;
-  block.innerHTML = `
-    <span class="pd-verdict-icon">${v.icon || ""}</span>
-    <span class="pd-verdict-text"><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
+function buildStatsFooter(stats) {
+  if (!stats) return document.createElement("div");
+  const footer = document.createElement("div");
+  footer.className = "pd-stats-footer";
+  footer.innerHTML = `
+    <span>Links scanned: <strong>${stats.linksScanned}</strong></span>
+    <span>Links flagged: <strong>${stats.linksFlagged}</strong></span>
+    <span>Sender domain age: <strong>${typeof stats.senderDomainAgeDays === "number" ? stats.senderDomainAgeDays + "d" : "Unknown"}</strong></span>
+    <span>Risk phrases: <strong>${stats.contentPhraseCount}</strong></span>
+    <span>Severity: <strong>${stats.severity}</strong></span>
   `;
-  return block;
+  return footer;
 }
 
-// ---------- UI: warning banner ----------
+// ---------- UI: full-width Gmail-style header (issue #4) ----------
 
-function buildBanner(result) {
-  const banner = document.createElement("div");
-  banner.className = `pd-banner pd-${result.outcome.toLowerCase()}`;
-  banner.appendChild(buildVerdictBlock(result));
-  banner.appendChild(buildScoreBar(result.score));
-  banner.appendChild(buildSummaryRows(result.summary));
-  return banner;
+const OUTCOME_COLORS = {
+  SAFE_INBOX: "#1e7d4b",
+  WARNING_BANNER: "#c9962c",
+  QUARANTINE: "#c0392b"
+};
+
+function buildHeader(result, onRescan) {
+  const outcomeClass = result.outcome.toLowerCase();
+  const header = document.createElement("div");
+  header.className = `pd-header-bar pd-header-${outcomeClass}${result.provisional ? " pd-provisional" : ""}`;
+
+  const v = result.verdict || {};
+  const summaryRow = document.createElement("div");
+  summaryRow.className = "pd-header-summary";
+  summaryRow.innerHTML = `
+    <span class="pd-header-icon">${v.icon || ""}</span>
+    <span class="pd-header-title">${v.title || ""}${result.provisional ? " (checking…)" : ""}</span>
+    <span class="pd-header-message">${v.message || ""}</span>
+    <span class="pd-header-score-pill" style="background:${OUTCOME_COLORS[result.outcome] || "#8a93a3"}">${result.score}</span>
+    <button class="pd-header-scan-btn" type="button">Rescan</button>
+    <span class="pd-header-chevron">▾</span>
+  `;
+
+  const details = document.createElement("div");
+  details.className = "pd-header-details";
+  if (!result.provisional) {
+    details.appendChild(buildScoreBar(result.score));
+    details.appendChild(buildSummaryRows(result.summary));
+    details.appendChild(buildStatsFooter(result.stats));
+  } else {
+    details.innerHTML = `<p class="pd-provisional-note">Preliminary check only — waiting on sender authentication and domain checks to finish.</p>`;
+  }
+  const expanded = result.outcome !== "SAFE_INBOX";
+  details.style.display = expanded ? "block" : "none";
+  summaryRow.querySelector(".pd-header-chevron").textContent = expanded ? "▴" : "▾";
+
+  summaryRow.addEventListener("click", (e) => {
+    if (e.target.closest(".pd-header-scan-btn")) return;
+    const isOpen = details.style.display === "block";
+    details.style.display = isOpen ? "none" : "block";
+    summaryRow.querySelector(".pd-header-chevron").textContent = isOpen ? "▾" : "▴";
+  });
+
+  summaryRow.querySelector(".pd-header-scan-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    onRescan();
+  });
+
+  header.appendChild(summaryRow);
+  header.appendChild(details);
+  return header;
 }
 
 // ---------- UI: soft quarantine overlay ----------
@@ -186,10 +294,7 @@ function buildBanner(result) {
 function buildQuarantineOverlay(result, onReveal) {
   const overlay = document.createElement("div");
   overlay.className = "pd-quarantine-overlay";
-
-  overlay.appendChild(buildVerdictBlock(result));
-  overlay.appendChild(buildScoreBar(result.score));
-  overlay.appendChild(buildSummaryRows(result.summary));
+  overlay.innerHTML = `<p class="pd-q-note">Message content is hidden because this sender was flagged high-risk. See the header above for details.</p>`;
 
   const actions = document.createElement("div");
   actions.className = "pd-q-actions";
@@ -205,11 +310,21 @@ function buildQuarantineOverlay(result, onReveal) {
     onReveal(true);
   });
   overlay.appendChild(actions);
-
   return overlay;
 }
 
-// ---------- Scoring pipeline ----------
+// ---------- UI: inbox list-row tag (issue #5) ----------
+
+function buildRowTag(outcome, score) {
+  const tag = document.createElement("span");
+  tag.className = `pd-row-tag pd-row-tag-${outcome.toLowerCase()}`;
+  tag.style.background = OUTCOME_COLORS[outcome] || "#8a93a3";
+  tag.textContent = score;
+  tag.title = `Trust score: ${score}/100`;
+  return tag;
+}
+
+// ---------- Scoring pipeline (two-phase, issue #6) ----------
 
 function scoreSenderAsync(payload) {
   return new Promise(resolve => {
@@ -219,8 +334,8 @@ function scoreSenderAsync(payload) {
   });
 }
 
-async function processSender(sender, force = false) {
-  const { email, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag } = sender;
+async function processOpenMessage(sender, force = false) {
+  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp } = sender;
   if (!email || !containerEl) return;
 
   if (!force) {
@@ -233,39 +348,72 @@ async function processSender(sender, force = false) {
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
 
-  const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links });
+  const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
+  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, contentText });
+  quick.email = email;
+
+  const quickHeader = buildHeader(quick, () => rescan());
+  const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
+  if (existingHeader) existingHeader.replaceWith(quickHeader); else containerEl.prepend(quickHeader);
+
+  async function rescan() {
+    keyEl.dataset.pdScanned = email;
+    const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp });
+    if (!result) return;
+    result.email = email;
+    result.links = links;
+
+    const newHeader = buildHeader(result, rescan);
+    const current = containerEl.querySelector(":scope > .pd-header-bar");
+    if (current) current.replaceWith(newHeader); else containerEl.prepend(newHeader);
+
+    if (result.outcome === "QUARANTINE" && bodyEl && !bodyEl.dataset.pdQuarantined) {
+      bodyEl.dataset.pdQuarantined = "true";
+      bodyEl.style.display = "none";
+      const overlay = buildQuarantineOverlay(result, () => {
+        bodyEl.style.display = "";
+        overlay.remove();
+      });
+      bodyEl.parentElement.insertBefore(overlay, bodyEl);
+    }
+
+    await logToZone(email, subject, result);
+    chrome.storage.local.set({ lastScan: { email, ...result, ts: Date.now() } });
+  }
+
+  await rescan();
+}
+
+async function processListRow(row, force = false) {
+  const { email, subject, rowEl, keyEl, contentText, nativeSpamFlag, isLikelyOtp } = row;
+  if (!email || !rowEl) return;
+  if (!force) {
+    if (keyEl.dataset.pdRowScanned === email) return;
+    const { autoScanListEnabled } = await getSettings();
+    if (!autoScanListEnabled) return;
+  }
+  keyEl.dataset.pdRowScanned = email;
+
+  const whitelist = await getContactWhitelist();
+  const isKnownContact = whitelist.has(email.toLowerCase());
+
+  const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links: [], isLikelyOtp });
   if (!result) return;
-  result.email = email;
-  result.links = links;
 
-  if (!containerEl.querySelector(":scope > .pd-badge-wrap")) {
-    const wrap = document.createElement("span");
-    wrap.className = "pd-badge-wrap";
-    wrap.appendChild(buildBadge(result));
-    containerEl.prepend(wrap);
+  if (!rowEl.querySelector(":scope .pd-row-tag")) {
+    const senderEl = rowEl.querySelector("span[email]");
+    if (senderEl) senderEl.parentElement.prepend(buildRowTag(result.outcome, result.score));
   }
 
-  const looksLikeOtp = /\b\d{4,8}\b/.test((containerEl.textContent || "").slice(0, 400));
-
-  if (result.outcome === "QUARANTINE" && bodyEl && !bodyEl.dataset.pdQuarantined) {
-    bodyEl.dataset.pdQuarantined = "true";
-    bodyEl.style.display = "none";
-    const overlay = buildQuarantineOverlay(result, () => {
-      bodyEl.style.display = "";
-      overlay.remove();
-    });
-    bodyEl.parentElement.insertBefore(overlay, bodyEl);
-    await logQuarantineEvent(email, result);
-  } else if (result.outcome === "WARNING_BANNER" && !(looksLikeOtp && result.score >= 70)) {
-    containerEl.prepend(buildBanner(result));
-  }
-
-  chrome.storage.local.set({ lastScan: { email, ...result, ts: Date.now() } });
+  await logToZone(email, subject, result);
 }
 
 async function scanAll() {
   const senders = extractSenders();
-  for (const s of senders) processSender(s);
+  for (const s of senders) processOpenMessage(s);
+
+  const rows = extractInboxRows();
+  for (const r of rows) processListRow(r);
 }
 
 // ---------- Messages from popup ----------
@@ -278,8 +426,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "MANUAL_SCAN") {
     const target = findSenderByEmail(message.email);
     if (target) {
-      delete target.keyEl.dataset.pdScanned;
-      processSender(target, true).then(() => sendResponse({ ok: true }));
+      processOpenMessage(target, true).then(() => sendResponse({ ok: true }));
       return true;
     }
     sendResponse({ ok: false });
