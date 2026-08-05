@@ -1,5 +1,18 @@
 /**
- * Cumulative Trust Score Engine — v0.6
+ * Cumulative Trust Score Engine — v0.9
+ *
+ * Changes from v0.8 (round-6 fix):
+ * - Gmail/Outlook's native spam classification is no longer a hard override.
+ *   Previously, `nativeSpamFlag` short-circuited the entire pipeline (SPF,
+ *   domain age, typosquat, content, links never even ran) and forced a fixed
+ *   score of 5 / QUARANTINE — i.e. the whole verdict was really just Gmail's
+ *   own Spam/Not-Spam bit relabeled. That's backwards for a tool whose job is
+ *   to give an *independent* evidence-based read on a sender. The platform
+ *   flag is now folded into the same weighted pipeline as every other signal,
+ *   with a deliberately small weight (`PLATFORM_SPAM_FLAG`, -5) — a minor
+ *   contributing note, not the deciding factor. The final score/outcome is
+ *   now always driven by the combined evidence: sender auth (SPF), domain
+ *   age, typosquat/homograph match, content phrases, and link analysis.
  *
  * Changes from v0.5:
  * - "Unverifiable" penalty: if BOTH SPF and domain-age come back null (we
@@ -32,7 +45,12 @@ const SCORE_WEIGHTS = {
   LINK_ANCHOR_MISMATCH: -25,
   LINK_TYPOSQUAT: -40,
   LINK_YOUNG_DOMAIN: -30,
-  LINK_RISK_CAP: -50
+  LINK_RISK_CAP: -50,
+  // Deliberately the smallest penalty in the whole table. Gmail/Outlook's
+  // own spam classification is a useful hint but not something we take on
+  // faith — it contributes a minor nudge to the evidence-based score
+  // instead of dictating the outcome by itself.
+  PLATFORM_SPAM_FLAG: -5
 };
 
 const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
@@ -65,12 +83,9 @@ function severityLabel(score) {
   return "High";
 }
 
-function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
+function buildVerdict(outcome, summary, isKnownContact) {
   if (isKnownContact) {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
-  }
-  if (nativeSpamFlag) {
-    return { icon: "🚫", title: "Platform-flagged spam", message: "Already classified as spam by the mail platform. Content hidden for your safety." };
   }
 
   const active = Object.keys(summary).filter(k => summary[k].length > 0);
@@ -119,19 +134,24 @@ function computeTrustScore(signals) {
   };
 
   if (signals.isKnownContact) {
-    const verdict = buildVerdict("SAFE_INBOX", summary, true, false);
+    const verdict = buildVerdict("SAFE_INBOX", summary, true);
     stats.severity = "Low";
     return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict, stats };
   }
 
-  if (signals.nativeSpamFlag) {
-    summary.platform.push({ label: "Already classified as spam by the mail platform", delta: -95 });
-    const verdict = buildVerdict("QUARANTINE", summary, false, true);
-    stats.severity = "High";
-    return { score: 5, outcome: "QUARANTINE", breakdown: summary.platform, summary, verdict, stats };
-  }
-
   let score = SCORE_WEIGHTS.BASE_SCORE;
+
+  // Gmail/Outlook's own spam classification is one signal among many, not a
+  // verdict we inherit wholesale — see the header comment. It contributes
+  // the smallest penalty on the table and never bypasses the rest of the
+  // evidence-based checks below (SPF, domain age, typosquat, content, links).
+  if (signals.nativeSpamFlag) {
+    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
+    summary.platform.push({
+      label: "Mail platform previously flagged this sender as spam (minor factor, not the deciding signal)",
+      delta: SCORE_WEIGHTS.PLATFORM_SPAM_FLAG
+    });
+  }
 
   if (signals.dkimSpfPass === false) {
     score += SCORE_WEIGHTS.NO_SPF_RECORD;
@@ -220,7 +240,7 @@ function computeTrustScore(signals) {
   const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, false, false);
+  const verdict = buildVerdict(outcome, summary, false);
 
   return { score, outcome, breakdown, summary, verdict, stats };
 }
@@ -240,12 +260,16 @@ function computeQuickScore(signals) {
   if (signals.isKnownContact) {
     return { score: 100, outcome: "SAFE_INBOX", provisional: true, verdict: { icon: "✅", title: "Trusted contact", message: "Checking further details…" } };
   }
-  if (signals.nativeSpamFlag) {
-    return { score: 5, outcome: "QUARANTINE", provisional: true, verdict: { icon: "🚫", title: "Platform-flagged spam", message: "Already classified as spam." } };
-  }
 
   let score = SCORE_WEIGHTS.BASE_SCORE;
   const notes = [];
+
+  // Same minimal-weight treatment as the full scorer — a platform spam flag
+  // nudges the preliminary score but never decides it on its own.
+  if (signals.nativeSpamFlag) {
+    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
+    notes.push("platform previously flagged as spam (minor factor)");
+  }
 
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;

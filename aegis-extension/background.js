@@ -1,6 +1,20 @@
 /**
  * Background service worker (Manifest V3).
  *
+ * v0.9 (round-6 fix): two changes to scoreSender():
+ *
+ * 1. Gmail/Outlook's native spam flag no longer short-circuits the pipeline.
+ *    Previously `nativeSpamFlag` returned immediately with a fixed score of 5
+ *    and skipped SPF, domain age, typosquat, content, and link analysis
+ *    entirely — the "trust score" was really just relabeling the platform's
+ *    own Spam/Not-Spam bit. It's now passed through to computeTrustScore()
+ *    like every other signal, where it carries a deliberately small weight
+ *    (see lib/trustScore.js). The full evidence-based pipeline always runs.
+ * 2. Email analysis (SPF + domain age) and URL/link analysis now run
+ *    concurrently via a single Promise.all instead of link analysis waiting
+ *    for the sender-domain checks to finish first — same total signals,
+ *    lower latency, satisfying the "run together, in parallel" requirement.
+ *
  * v0.6: OTP fast-lane (issue #1) — when content.js detects likely OTP/
  * verification-code content, it sets isLikelyOtp=true in the payload. This
  * skips the RDAP domain-age lookup (the slowest, most failure-prone call in
@@ -31,10 +45,6 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
     return computeTrustScore({ isKnownContact: true });
   }
 
-  if (nativeSpamFlag) {
-    return computeTrustScore({ isKnownContact: false, nativeSpamFlag: true });
-  }
-
   const cacheKey = `domain:${domain}`;
   // Issue #1 fix: explicit user-triggered scans (button click, popup Scan
   // tab) set forceFresh=true, which skips the cache read entirely so a
@@ -42,34 +52,44 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   // possibly-hours-old cached result with no visible difference.
   let cached = forceFresh ? null : await getCached(cacheKey);
 
-  let dkimSpfPass, domainAgeDays, typosquat;
+  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
+  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
+  // forceFresh also bypasses the per-link domain-age cache for the same reason.
+  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
+
+  let dkimSpfPass, domainAgeDays, typosquat, linkSignals;
+
   if (cached) {
     ({ dkimSpfPass, domainAgeDays, typosquat } = cached);
+    linkSignals = await analyzeLinks(links, linkDeps);
   } else if (isLikelyOtp) {
     // OTP fast-lane: skip the RDAP call (typically the slowest lookup in the
-    // pipeline) entirely. Still check SPF (fast) and typosquat (local/instant).
-    dkimSpfPass = await checkSpfRecord(domain);
+    // pipeline) entirely. Still check SPF (fast, run alongside URL/link
+    // analysis) and typosquat (local/instant).
+    [dkimSpfPass, linkSignals] = await Promise.all([
+      checkSpfRecord(domain),
+      analyzeLinks(links, linkDeps)
+    ]);
     domainAgeDays = null; // intentionally unknown, not "unavailable due to failure"
     typosquat = checkTyposquat(domain);
     // Deliberately not cached under the normal key — a full (non-OTP) scan of
     // this same domain later should still get a real domain-age lookup.
   } else {
-    [dkimSpfPass, domainAgeDays] = await Promise.all([
+    // Email analysis (SPF + sender domain age) and URL analysis (link
+    // reputation/age) run concurrently — they're independent lookups, so
+    // there's no reason for one to wait on the other.
+    [dkimSpfPass, domainAgeDays, linkSignals] = await Promise.all([
       checkSpfRecord(domain),
-      checkDomainAge(domain)
+      checkDomainAge(domain),
+      analyzeLinks(links, linkDeps)
     ]);
     typosquat = checkTyposquat(domain);
     await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
   }
 
-  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
-  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
-  // forceFresh also bypasses the per-link domain-age cache for the same reason.
-  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
-  const linkSignals = await analyzeLinks(links, linkDeps);
-
   return computeTrustScore({
     isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals,
+    nativeSpamFlag,
     provisional: isLikelyOtp && domainAgeDays === null
   });
 }

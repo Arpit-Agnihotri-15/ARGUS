@@ -33,6 +33,25 @@
  *    resulting date, before returning an age. See lib/rdap.js for details.
  * #8 Stats footer now reads "Unknown" (not "Unable to verify (lookup
  *    unavailable)") when domain age genuinely can't be determined.
+ *
+ * v0.9 — round-6 fixes:
+ * #9 "Links scanned: 0" until the user clicked the sender's "to me ▾"
+ *    dropdown. Root cause: the very first automatic scan of a just-opened
+ *    email sometimes ran a beat before Gmail finished laying out the
+ *    message body, so link extraction legitimately found 0 links at that
+ *    moment — and the scan was then marked "done" for that DOM element, so
+ *    it never ran again unless something else (like Gmail replacing the
+ *    sender node when its hover-card is opened) happened to trigger a fresh
+ *    scan. Fixed by having the automatic scan itself re-sample the live DOM
+ *    a few times, milliseconds apart, whenever the first pass finds 0 links
+ *    but the message body element exists — see extractFreshLinksAndText().
+ *    This makes URL scanning complete automatically as part of opening the
+ *    email, with no dropdown click or other interaction required.
+ * #10 Auto-scanning the open message (email + URL analysis together)
+ *    now defaults ON. v0.7 made this consent-gated/off-by-default; the
+ *    updated requirement is for both to start automatically the moment an
+ *    email is opened. The setting is still available in Settings for anyone
+ *    who wants to go back to click-to-scan.
  */
 
 const DEBOUNCE_MS = 400;
@@ -152,6 +171,44 @@ function findSenderByEmail(email) {
   return extractSenders().find(s => s.email.toLowerCase() === email.toLowerCase());
 }
 
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Issue #9 fix: re-samples the live DOM a few times, close together, when
+// the first extraction pass finds 0 links but a body element exists — Gmail
+// can finish painting the sender/subject chrome slightly before the message
+// body (and its links) are actually laid out. This lets URL scanning finish
+// as part of the automatic scan instead of silently staying at "0 links"
+// until an unrelated DOM mutation (e.g. opening the sender's "to me ▾"
+// hover-card) happens to trigger a rescan. Bails out immediately (no delay
+// at all) if links were already found on the first pass.
+async function extractFreshLinksAndText(sender) {
+  let { bodyEl, containerEl, links, contentText, subject } = sender;
+  const MAX_ATTEMPTS = 4;
+  const WAIT_MS = 300;
+
+  for (let attempt = 0; links.length === 0 && bodyEl && attempt < MAX_ATTEMPTS; attempt++) {
+    await delay(WAIT_MS);
+    const freshBodyEl = findMessageBodyEl(containerEl) || bodyEl;
+    const freshLinks = extractLinksFrom(freshBodyEl, containerEl);
+    if (freshLinks.length > 0) {
+      bodyEl = freshBodyEl;
+      links = freshLinks;
+      contentText = `${subject || ""} ${(freshBodyEl?.textContent || "").slice(0, 2000)}`;
+      break;
+    }
+    // Even with no links, later passes may have picked up more body text
+    // (e.g. a slow-loading quoted section) — keep that if it grew.
+    if (freshBodyEl && (freshBodyEl.textContent || "").length > (bodyEl?.textContent || "").length) {
+      bodyEl = freshBodyEl;
+      contentText = `${subject || ""} ${(freshBodyEl.textContent || "").slice(0, 2000)}`;
+    }
+  }
+
+  return { bodyEl, links, contentText };
+}
+
 // ---------- Inbox LIST-VIEW extraction ----------
 // NOTE (documented, not hidden): Gmail's list-row markup is less stable
 // than the open-message view. Primary detection tries span[email]; if that
@@ -198,12 +255,13 @@ function extractInboxRows() {
 }
 
 // ---------- Settings & whitelist ----------
-// Issue #5: auto-scanning the OPEN message (full body + links) now
-// defaults to OFF — consent-first. List-row tagging (sender + subject/
-// snippet only, no body/link access) is lighter-weight and still
-// defaults ON, per explicit request.
+// Issue #10 (v0.9): auto-scanning the OPEN message — email analysis *and*
+// URL/link analysis together — now defaults ON, so both start the moment an
+// email is opened with no click required. List-row tagging (sender +
+// subject/snippet only, no body/link access) stays default ON as before.
+// Anyone who prefers click-to-scan can still flip this off in Settings.
 async function getSettings() {
-  const { autoScanEnabled = false, autoScanListEnabled = true } =
+  const { autoScanEnabled = true, autoScanListEnabled = true } =
     await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
   return { autoScanEnabled, autoScanListEnabled };
 }
@@ -458,15 +516,22 @@ async function processOpenMessage(sender, force = false) {
   // Issue #1 fix: every explicit run of this function (button click, forced
   // rescan, popup-initiated scan) bypasses the domain-level cache so a
   // "Rescan" always does a real fresh check, not a cache replay.
+  //
+  // Issue #9 fix: re-samples the DOM for links/body text a few times before
+  // sending the scan payload, so email analysis and URL analysis complete
+  // together on the automatic pass instead of URL scanning silently coming
+  // back empty because the body hadn't finished rendering yet.
   async function runFullScan() {
     keyEl.dataset.pdScanned = email;
+    const fresh = await extractFreshLinksAndText({ bodyEl, containerEl, links, contentText, subject });
     const result = await scoreSenderAsync({
-      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp,
+      senderEmail: email, isKnownContact, contentText: fresh.contentText, nativeSpamFlag,
+      links: fresh.links, isLikelyOtp,
       forceFresh: true
     });
     if (!result) return;
     result.email = email;
-    result.links = links;
+    result.links = fresh.links;
 
     const newHeader = buildHeader(result, runFullScan);
     const current = containerEl.querySelector(":scope > .pd-header-bar");
