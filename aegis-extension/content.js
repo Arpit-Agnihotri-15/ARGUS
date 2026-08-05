@@ -35,31 +35,27 @@
  *    unavailable)") when domain age genuinely can't be determined.
  *
  * v0.9 — round-6 fixes:
- * #9 "Links scanned: 0" until the user clicked the sender's "to me ▾"
- *    dropdown. Root cause: the very first automatic scan of a just-opened
- *    email sometimes ran a beat before Gmail finished laying out the
- *    message body, so link extraction legitimately found 0 links at that
- *    moment — and the scan was then marked "done" for that DOM element, so
- *    it never ran again unless something else (like Gmail replacing the
- *    sender node when its hover-card is opened) happened to trigger a fresh
- *    scan. Fixed by having the automatic scan itself re-sample the live DOM
- *    a few times, milliseconds apart, whenever the first pass finds 0 links
- *    but the message body element exists — see extractFreshLinksAndText().
- *    This makes URL scanning complete automatically as part of opening the
- *    email, with no dropdown click or other interaction required.
- * #10 Auto-scanning the open message (email + URL analysis together)
- *    now defaults ON. v0.7 made this consent-gated/off-by-default; the
- *    updated requirement is for both to start automatically the moment an
- *    email is opened. The setting is still available in Settings for anyone
- *    who wants to go back to click-to-scan.
+ * #9 Two scans / a second header appearing only after clicking the "to me"
+ *    dropdown: caused by Gmail rendering more than one span.gD[email] for
+ *    the same open message, which could resolve to two different container
+ *    ancestors. extractSendersGmail() now groups by the outer per-message
+ *    wrapper and keeps only one entry per message; processOpenMessage()
+ *    gates on that same stable container instead of the individual sender
+ *    element. Result: exactly one scan and one header per message, and it
+ *    no longer depends on any DOM Gmail only creates once that dropdown is
+ *    opened.
+ * #10 Auto-scan of the open message (including URL/link scanning) now
+ *    defaults ON, so it starts the moment the email is opened rather than
+ *    waiting on a Scan click. Risk scoring itself moved to lib/trustScore.js
+ *    — Gmail/Outlook's native spam flag is no longer a hard override there.
  */
 
-var DEBOUNCE_MS = 400;
-var isGmail = location.hostname === "mail.google.com";
-var isOutlook = location.hostname.startsWith("outlook.");
+const DEBOUNCE_MS = 400;
+const isGmail = location.hostname === "mail.google.com";
+const isOutlook = location.hostname.startsWith("outlook.");
 
-var OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
-var OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
+const OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
+const OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
 
 function isLikelyOtpContent(subject, snippet) {
   const text = `${subject || ""} ${snippet || ""}`;
@@ -112,14 +108,35 @@ function extractLinksFrom(bodyEl, containerEl) {
   return fromEl(containerEl);
 }
 
+// Issue #9 fix: Gmail renders more than one span.gD[email] for the same open
+// message — e.g. the compact header line plus the fuller recipient/sender
+// detail panel that Gmail lazily populates when the "to me ▾" expander is
+// opened. Resolving containerEl per-element (old behaviour) meant that
+// second element could resolve to a *different*, more-nested ancestor,
+// producing a second, separate header/scan that only appeared once that
+// panel existed in the DOM — i.e. only after the user clicked "to me". Since
+// that panel isn't required to read the message body or its links, we now
+// group by the outermost per-message wrapper (".adn", Gmail's standard
+// single-message container) first, and only fall back to a narrower ancestor
+// when ".adn" isn't present. Any additional sender element that resolves to
+// an outer container we've already seen is skipped, so exactly one entry
+// (and therefore one scan, one header) exists per open message regardless of
+// how many sender-address nodes Gmail renders for it or when they appear.
 function extractSendersGmail() {
-  return Array.from(document.querySelectorAll("span.gD[email], span[email].gD")).map(el => {
-    const containerEl = el.closest(".adn, .gs, .gE") || el.parentElement;
+  const seenContainers = new Set();
+  const results = [];
+  const nodes = document.querySelectorAll("span.gD[email], span[email].gD");
+
+  for (const el of nodes) {
+    const containerEl = el.closest(".adn") || el.closest(".gs, .gE") || el.parentElement;
+    if (!containerEl || seenContainers.has(containerEl)) continue;
+    seenContainers.add(containerEl);
+
     const bodyEl = findMessageBodyEl(containerEl);
     const subjectEl = document.querySelector("h2.hP");
     const subject = subjectEl?.textContent || "";
     const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
-    return {
+    results.push({
       email: el.getAttribute("email"),
       subject,
       containerEl,
@@ -129,8 +146,9 @@ function extractSendersGmail() {
       links: extractLinksFrom(bodyEl, containerEl),
       nativeSpamFlag: isGmailSpamContext(),
       isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
-    };
-  });
+    });
+  }
+  return results;
 }
 
 function extractSendersOutlook() {
@@ -169,44 +187,6 @@ function extractSenders() {
 
 function findSenderByEmail(email) {
   return extractSenders().find(s => s.email.toLowerCase() === email.toLowerCase());
-}
-
-function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-// Issue #9 fix: re-samples the live DOM a few times, close together, when
-// the first extraction pass finds 0 links but a body element exists — Gmail
-// can finish painting the sender/subject chrome slightly before the message
-// body (and its links) are actually laid out. This lets URL scanning finish
-// as part of the automatic scan instead of silently staying at "0 links"
-// until an unrelated DOM mutation (e.g. opening the sender's "to me ▾"
-// hover-card) happens to trigger a rescan. Bails out immediately (no delay
-// at all) if links were already found on the first pass.
-async function extractFreshLinksAndText(sender) {
-  let { bodyEl, containerEl, links, contentText, subject } = sender;
-  const MAX_ATTEMPTS = 4;
-  const WAIT_MS = 300;
-
-  for (let attempt = 0; links.length === 0 && bodyEl && attempt < MAX_ATTEMPTS; attempt++) {
-    await delay(WAIT_MS);
-    const freshBodyEl = findMessageBodyEl(containerEl) || bodyEl;
-    const freshLinks = extractLinksFrom(freshBodyEl, containerEl);
-    if (freshLinks.length > 0) {
-      bodyEl = freshBodyEl;
-      links = freshLinks;
-      contentText = `${subject || ""} ${(freshBodyEl?.textContent || "").slice(0, 2000)}`;
-      break;
-    }
-    // Even with no links, later passes may have picked up more body text
-    // (e.g. a slow-loading quoted section) — keep that if it grew.
-    if (freshBodyEl && (freshBodyEl.textContent || "").length > (bodyEl?.textContent || "").length) {
-      bodyEl = freshBodyEl;
-      contentText = `${subject || ""} ${(freshBodyEl.textContent || "").slice(0, 2000)}`;
-    }
-  }
-
-  return { bodyEl, links, contentText };
 }
 
 // ---------- Inbox LIST-VIEW extraction ----------
@@ -255,11 +235,16 @@ function extractInboxRows() {
 }
 
 // ---------- Settings & whitelist ----------
-// Issue #10 (v0.9): auto-scanning the OPEN message — email analysis *and*
-// URL/link analysis together — now defaults ON, so both start the moment an
-// email is opened with no click required. List-row tagging (sender +
-// subject/snippet only, no body/link access) stays default ON as before.
-// Anyone who prefers click-to-scan can still flip this off in Settings.
+// Issue #10 fix: auto-scanning the OPEN message (full body + links,
+// including URL scanning) now defaults to ON, so a single scan — sender
+// authenticity, content, and links together — runs and renders the moment
+// an email is opened, with no click required first. This also removes the
+// double-scan feeling from issue #9: previously the consent-gated flow
+// meant the list-row tag scanned automatically while the open message
+// waited for a click, which read as "two separate scans". Both now run
+// automatically and land in the same single header (see buildHeader).
+// The setting is still exposed in the popup for anyone who wants to opt
+// back into consent-first scanning.
 async function getSettings() {
   const { autoScanEnabled = true, autoScanListEnabled = true } =
     await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
@@ -317,7 +302,7 @@ function buildScoreBar(score) {
 
 // ---------- UI: categorized summary + stats footer ----------
 
-var CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
 
 function buildSummaryRows(summary) {
   const rows = document.createElement("div");
@@ -354,7 +339,7 @@ function buildStatsFooter(stats) {
 
 // ---------- UI: full-width Gmail-style header ----------
 
-var OUTCOME_COLORS = {
+const OUTCOME_COLORS = {
   SAFE_INBOX: "#1e7d4b",
   WARNING_BANNER: "#c9962c",
   QUARANTINE: "#c0392b"
@@ -368,34 +353,18 @@ function buildHeader(result, onRescan) {
   const v = result.verdict || {};
   const summaryRow = document.createElement("div");
   summaryRow.className = "pd-header-summary";
+  // Per-request: the in-page header no longer surfaces the numeric Spam
+  // Score or the detailed breakdown (score bar / category summary / stats
+  // footer) — those still exist and are fully computed exactly as before,
+  // they're just shown in the popup now instead of inline. The risk-colored
+  // banner (via outcomeClass), verdict icon/title, and Rescan button are
+  // preserved as-is.
   summaryRow.innerHTML = `
     <span class="pd-header-icon">${v.icon || ""}</span>
     <span class="pd-header-title">${v.title || ""}${result.provisional ? " (checking…)" : ""}</span>
-    <span class="pd-header-message">${v.message || ""}</span>
-    <span class="pd-header-score-pill" style="background:${OUTCOME_COLORS[result.outcome] || "#8a93a3"}">${result.score}</span>
+    <span class="pd-header-message">Click the extension icon to view the Spam Score and complete email analysis.</span>
     <button class="pd-header-scan-btn" type="button">Rescan</button>
-    <span class="pd-header-chevron">▾</span>
   `;
-
-  const details = document.createElement("div");
-  details.className = "pd-header-details";
-  if (!result.provisional) {
-    details.appendChild(buildScoreBar(result.score));
-    details.appendChild(buildSummaryRows(result.summary));
-    details.appendChild(buildStatsFooter(result.stats));
-  } else {
-    details.innerHTML = `<p class="pd-provisional-note">Preliminary check only — waiting on sender authentication and domain checks to finish.</p>`;
-  }
-  const expanded = result.outcome !== "SAFE_INBOX";
-  details.style.display = expanded ? "block" : "none";
-  summaryRow.querySelector(".pd-header-chevron").textContent = expanded ? "▴" : "▾";
-
-  summaryRow.addEventListener("click", (e) => {
-    if (e.target.closest(".pd-header-scan-btn")) return;
-    const isOpen = details.style.display === "block";
-    details.style.display = isOpen ? "none" : "block";
-    summaryRow.querySelector(".pd-header-chevron").textContent = isOpen ? "▾" : "▴";
-  });
 
   summaryRow.querySelector(".pd-header-scan-btn").addEventListener("click", (e) => {
     e.stopPropagation();
@@ -409,7 +378,6 @@ function buildHeader(result, onRescan) {
   });
 
   header.appendChild(summaryRow);
-  header.appendChild(details);
   return header;
 }
 
@@ -508,7 +476,12 @@ async function processOpenMessage(sender, force = false) {
   const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp } = sender;
   if (!email || !containerEl) return;
 
-  if (keyEl.dataset.pdScanned === email && !force) return; // already has a header, don't rebuild on every mutation
+  // Issue #9 fix: gate on containerEl (the stable, per-message wrapper —
+  // see extractSendersGmail) rather than keyEl. keyEl can be one of several
+  // sender-address nodes Gmail renders for the same message at different
+  // times; gating on it could let a later-appearing node slip past this
+  // check and trigger a second scan/header for what is really one message.
+  if (containerEl.dataset.pdScanned === email && !force) return;
 
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
@@ -516,22 +489,15 @@ async function processOpenMessage(sender, force = false) {
   // Issue #1 fix: every explicit run of this function (button click, forced
   // rescan, popup-initiated scan) bypasses the domain-level cache so a
   // "Rescan" always does a real fresh check, not a cache replay.
-  //
-  // Issue #9 fix: re-samples the DOM for links/body text a few times before
-  // sending the scan payload, so email analysis and URL analysis complete
-  // together on the automatic pass instead of URL scanning silently coming
-  // back empty because the body hadn't finished rendering yet.
   async function runFullScan() {
-    keyEl.dataset.pdScanned = email;
-    const fresh = await extractFreshLinksAndText({ bodyEl, containerEl, links, contentText, subject });
+    containerEl.dataset.pdScanned = email;
     const result = await scoreSenderAsync({
-      senderEmail: email, isKnownContact, contentText: fresh.contentText, nativeSpamFlag,
-      links: fresh.links, isLikelyOtp,
+      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp,
       forceFresh: true
     });
     if (!result) return;
     result.email = email;
-    result.links = fresh.links;
+    result.links = links;
 
     const newHeader = buildHeader(result, runFullScan);
     const current = containerEl.querySelector(":scope > .pd-header-bar");
@@ -552,13 +518,13 @@ async function processOpenMessage(sender, force = false) {
   }
 
   if (force) {
-    keyEl.dataset.pdScanned = email;
+    containerEl.dataset.pdScanned = email;
     await runFullScan();
     return;
   }
 
   const { autoScanEnabled } = await getSettings();
-  keyEl.dataset.pdScanned = email;
+  containerEl.dataset.pdScanned = email;
 
   if (!autoScanEnabled) {
     const header = buildNotScannedHeader(runFullScan);
@@ -593,10 +559,11 @@ async function processListRow(row, force = false) {
   const result = await scoreSenderAsync({ senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links: [], isLikelyOtp });
   if (!result) return;
 
-  if (!rowEl.querySelector(":scope .pd-row-tag")) {
-    const targetCell = senderEl?.closest("td") || rowEl.querySelector("td");
-    if (targetCell) targetCell.prepend(buildRowTag(result.outcome, result.score));
-  }
+  // Per-request: the Spam Score tag is no longer shown in the Gmail inbox/
+  // list view. Scoring still runs (needed for zone logging / the popup) and
+  // nothing is inserted into the row, so no placeholder or empty space is
+  // left behind. buildRowTag() is intentionally left defined but unused in
+  // case it's needed again.
 
   await logToZone(email, subject, result);
 }
@@ -610,44 +577,29 @@ async function scanAll() {
 }
 
 // ---------- Messages from popup ----------
-//
-// Guarded against double-injection (round-8 fix, see confusables.js header
-// note for the root cause): without this guard, a second injection of this
-// content script into the same already-open Gmail/Outlook tab would
-// register a second chrome.runtime.onMessage listener and a second
-// MutationObserver, causing duplicate scans, duplicate network lookups, and
-// unpredictable double responses to popup messages. The `var`-vs-`const`
-// fix above stops the SyntaxError crash; this stops the followed-on
-// duplicate-initialization bug that would otherwise still occur once the
-// crash was fixed.
-if (window.__aegisContentScriptActive) {
-  console.warn("[AEGIS] Content script already active on this page — skipping duplicate initialization.");
-} else {
-  window.__aegisContentScriptActive = true;
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === "GET_OPEN_EMAILS") {
-      sendResponse({ emails: extractSenders().map(s => s.email) });
-      return;
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === "GET_OPEN_EMAILS") {
+    sendResponse({ emails: extractSenders().map(s => s.email) });
+    return;
+  }
+  if (message.type === "MANUAL_SCAN") {
+    const target = findSenderByEmail(message.email);
+    if (target) {
+      processOpenMessage(target, true).then(() => sendResponse({ ok: true }));
+      return true;
     }
-    if (message.type === "MANUAL_SCAN") {
-      const target = findSenderByEmail(message.email);
-      if (target) {
-        processOpenMessage(target, true).then(() => sendResponse({ ok: true }));
-        return true;
-      }
-      sendResponse({ ok: false });
-    }
-  });
+    sendResponse({ ok: false });
+  }
+});
 
-  // ---------- Debounced observer ----------
+// ---------- Debounced observer ----------
 
-  let debounceTimer = null;
-  const observer = new MutationObserver(() => {
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(scanAll, DEBOUNCE_MS);
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
+let debounceTimer = null;
+const observer = new MutationObserver(() => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(scanAll, DEBOUNCE_MS);
+});
+observer.observe(document.body, { childList: true, subtree: true });
 
-  scanAll();
-}
+scanAll();

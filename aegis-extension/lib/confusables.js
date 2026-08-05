@@ -8,27 +8,12 @@
  * CONFUSABLES_MAP for the official confusablesSummary.txt table
  * (https://www.unicode.org/Public/security/latest/confusables.txt) post-hackathon
  * for full coverage.
- *
- * NOTE ON `var` (round-8 fix): this file is loaded directly as a page
- * content script (see manifest.json), sharing one global scope with
- * levenshtein.js/trustScore.js/content.js. If the content script bundle is
- * ever injected twice into the same page — e.g. reloading the unpacked
- * extension in chrome://extensions without refreshing the already-open
- * Gmail/Outlook tab — a `const`/`let` at this top level throws
- * "Identifier has already been declared" on the second injection, because
- * those bindings live in the page's shared global lexical scope across
- * <script> tags and can't be redeclared. `var` (and function declarations)
- * don't have that restriction — redeclaring is a no-op reassignment, not an
- * error — so every top-level binding in this file uses `var` specifically
- * so a duplicate injection degrades gracefully instead of crashing the
- * whole content script (which was breaking URL/typosquat/domain-age
- * detection entirely until a full page reload).
  */
 if (typeof module !== "undefined" && typeof similarity === "undefined") {
   var { similarity } = require("./levenshtein.js");
 }
 
-var CONFUSABLES_MAP = {
+const CONFUSABLES_MAP = {
   "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
   "rn": "m", "vv": "w", "cl": "d",
   "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", // Cyrillic look-alikes
@@ -37,7 +22,7 @@ var CONFUSABLES_MAP = {
 };
 
 // Multi-character sequences must be checked before single characters
-var MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
+const MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
 
 function toSkeleton(domain) {
   let s = domain.toLowerCase();
@@ -52,7 +37,7 @@ function toSkeleton(domain) {
 
 // Expanded seed list of commonly-impersonated brands. Still not exhaustive —
 // add whatever's relevant to your judges/demo, or swap in a larger public list.
-var PROTECTED_BRAND_DOMAINS = [
+const PROTECTED_BRAND_DOMAINS = [
   "google.com", "amazon.com", "paypal.com", "microsoft.com",
   "apple.com", "netflix.com", "facebook.com", "chase.com",
   "bankofamerica.com", "wellsfargo.com",
