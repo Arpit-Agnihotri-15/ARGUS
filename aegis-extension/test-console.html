@@ -154,17 +154,20 @@
       const domain = senderEmail.split("@")[1] || "";
 
       if (isKnownContact) return output(computeTrustScore({ isKnownContact: true }));
-      if (nativeSpamFlag) return output(computeTrustScore({ isKnownContact: false, nativeSpamFlag: true }));
 
-      const [dkimSpfPass, domainAgeDays] = await Promise.all([
+      // v0.9: nativeSpamFlag is no longer a short-circuit — it's passed
+      // through to computeTrustScore() as a minimal-weight signal alongside
+      // everything else. Email (SPF/domain age) and URL (link) analysis run
+      // in parallel, same as background.js's real scoreSender().
+      const [dkimSpfPass, domainAgeDays, linkSignals] = await Promise.all([
         checkSpfRecord(domain),
-        checkDomainAge(domain)
+        checkDomainAge(domain),
+        analyzeLinks(links, {}) // no cache deps needed for a one-off test run
       ]);
       const typosquat = checkTyposquat(domain);
-      const linkSignals = await analyzeLinks(links, {}); // no cache deps needed for a one-off test run
 
       const result = computeTrustScore({
-        isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat,
+        isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, nativeSpamFlag,
         contentText: `${subject} ${bodyText}`, linkSignals
       });
       output(result);
@@ -176,14 +179,15 @@
       const domain = senderEmail.split("@")[1] || "";
 
       if (isKnownContact) return output(computeTrustScore({ isKnownContact: true }));
-      if (nativeSpamFlag) return output(computeTrustScore({ isKnownContact: false, nativeSpamFlag: true }));
 
-      const dkimSpfPass = await checkSpfRecord(domain);
+      const [dkimSpfPass, linkSignals] = await Promise.all([
+        checkSpfRecord(domain),
+        analyzeLinks(links, { skipDomainAge: true })
+      ]);
       const typosquat = checkTyposquat(domain);
-      const linkSignals = await analyzeLinks(links, { skipDomainAge: true });
 
       const result = computeTrustScore({
-        isKnownContact: false, dkimSpfPass, domainAgeDays: null, typosquat,
+        isKnownContact: false, dkimSpfPass, domainAgeDays: null, typosquat, nativeSpamFlag,
         contentText: `${subject} ${bodyText}`, linkSignals, provisional: true
       });
       output(result);
