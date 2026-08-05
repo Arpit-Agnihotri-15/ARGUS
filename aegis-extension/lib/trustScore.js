@@ -1,20 +1,19 @@
 /**
  * Cumulative Trust Score Engine — v0.9
  *
- * Changes from v0.8 (round-6 fix):
- * - Gmail/Outlook's native spam classification is no longer a hard override.
- *   Previously, `nativeSpamFlag` short-circuited the entire pipeline (SPF,
- *   domain age, typosquat, content, links never even ran) and forced a fixed
- *   score of 5 / QUARANTINE — i.e. the whole verdict was really just Gmail's
- *   own Spam/Not-Spam bit relabeled. That's backwards for a tool whose job is
- *   to give an *independent* evidence-based read on a sender. The platform
- *   flag is now folded into the same weighted pipeline as every other signal,
- *   with a deliberately small weight (`PLATFORM_SPAM_FLAG`, -5) — a minor
- *   contributing note, not the deciding factor. The final score/outcome is
- *   now always driven by the combined evidence: sender auth (SPF), domain
- *   age, typosquat/homograph match, content phrases, and link analysis.
+ * Changes from v0.8:
+ * - Gmail/Outlook's own spam classification is no longer a hard override.
+ *   Previously `nativeSpamFlag` short-circuited the whole engine straight to
+ *   a score of 5, which meant the "AEGIS score" was really just relaying the
+ *   platform's own verdict — and, just as bad, a platform false-positive
+ *   (spam-foldered but otherwise clean) had no way to show up as anything
+ *   but maximum risk. The platform flag is now folded in as one minor,
+ *   evidence-weighted signal (SCORE_WEIGHTS.NATIVE_SPAM_FLAG) alongside SPF,
+ *   domain age, typosquat, content, and link analysis — all membranes run
+ *   every time, and the score reflects the combined evidence rather than a
+ *   single upstream label.
  *
- * Changes from v0.5:
+ * Changes from v0.5 (carried forward):
  * - "Unverifiable" penalty: if BOTH SPF and domain-age come back null (we
  *   genuinely couldn't check anything), that's now a small -10 rather than
  *   fully neutral. Pure neutrality let too many unverifiable senders sit at
@@ -46,11 +45,11 @@ const SCORE_WEIGHTS = {
   LINK_TYPOSQUAT: -40,
   LINK_YOUNG_DOMAIN: -30,
   LINK_RISK_CAP: -50,
-  // Deliberately the smallest penalty in the whole table. Gmail/Outlook's
-  // own spam classification is a useful hint but not something we take on
-  // faith — it contributes a minor nudge to the evidence-based score
-  // instead of dictating the outcome by itself.
-  PLATFORM_SPAM_FLAG: -5
+  // Deliberately small: the platform's spam/not-spam label is one input, not
+  // the verdict. A clean sender that Gmail happens to have foldered as spam
+  // (or vice versa) should still be scored primarily on the evidence the
+  // other membranes gather.
+  NATIVE_SPAM_FLAG: -8
 };
 
 const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
@@ -83,11 +82,15 @@ function severityLabel(score) {
   return "High";
 }
 
-function buildVerdict(outcome, summary, isKnownContact) {
+function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
   if (isKnownContact) {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
   }
 
+  // nativeSpamFlag is no longer a decisive, verdict-overriding signal — it's
+  // folded into `summary.platform` as a minor-weight item (see
+  // SCORE_WEIGHTS.NATIVE_SPAM_FLAG) and shows up below through `active`
+  // like any other membrane, instead of short-circuiting the message here.
   const active = Object.keys(summary).filter(k => summary[k].length > 0);
 
   if (outcome === "SAFE_INBOX") {
@@ -134,23 +137,22 @@ function computeTrustScore(signals) {
   };
 
   if (signals.isKnownContact) {
-    const verdict = buildVerdict("SAFE_INBOX", summary, true);
+    const verdict = buildVerdict("SAFE_INBOX", summary, true, false);
     stats.severity = "Low";
     return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict, stats };
   }
 
   let score = SCORE_WEIGHTS.BASE_SCORE;
 
-  // Gmail/Outlook's own spam classification is one signal among many, not a
-  // verdict we inherit wholesale — see the header comment. It contributes
-  // the smallest penalty on the table and never bypasses the rest of the
-  // evidence-based checks below (SPF, domain age, typosquat, content, links).
+  // Evidence-based, not platform-deferred: the mail platform's own spam flag
+  // contributes a small penalty alongside every other membrane below, rather
+  // than deciding the outcome by itself. A message can still land in
+  // QUARANTINE with this flag set — but only if the combined evidence (SPF,
+  // domain age, typosquat, content, links) actually supports that, same as
+  // any other sender.
   if (signals.nativeSpamFlag) {
-    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
-    summary.platform.push({
-      label: "Mail platform previously flagged this sender as spam (minor factor, not the deciding signal)",
-      delta: SCORE_WEIGHTS.PLATFORM_SPAM_FLAG
-    });
+    score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
+    summary.platform.push({ label: "Also flagged as spam by the mail platform (minor signal, not decisive on its own)", delta: SCORE_WEIGHTS.NATIVE_SPAM_FLAG });
   }
 
   if (signals.dkimSpfPass === false) {
@@ -240,7 +242,7 @@ function computeTrustScore(signals) {
   const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, false);
+  const verdict = buildVerdict(outcome, summary, false, false);
 
   return { score, outcome, breakdown, summary, verdict, stats };
 }
@@ -264,11 +266,12 @@ function computeQuickScore(signals) {
   let score = SCORE_WEIGHTS.BASE_SCORE;
   const notes = [];
 
-  // Same minimal-weight treatment as the full scorer — a platform spam flag
-  // nudges the preliminary score but never decides it on its own.
+  // Same minor, non-decisive weight as the full engine — see
+  // SCORE_WEIGHTS.NATIVE_SPAM_FLAG. The quick pass still runs the other
+  // local-only checks below instead of stopping here.
   if (signals.nativeSpamFlag) {
-    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
-    notes.push("platform previously flagged as spam (minor factor)");
+    score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
+    notes.push("Also platform-flagged as spam");
   }
 
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {

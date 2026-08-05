@@ -5,35 +5,37 @@ Formerly "Zero-Trust Phishing Defense."
 
 ## v0.9 changelog — round-6 fixes
 
-**#9 — Gmail/Outlook's Spam/Not-Spam status was overriding the entire score**
-Root cause: `background.js`'s `scoreSender()` returned immediately with a fixed score of 5 and
-outcome `QUARANTINE` the moment `nativeSpamFlag` was true — SPF, domain age, typosquat, content,
-and link analysis never ran at all. The "trust score" for any platform-flagged sender was really
-just Gmail's own Spam/Not-Spam bit wearing a different label. Fixed:
-- `background.js` no longer short-circuits on `nativeSpamFlag` — the full evidence-based pipeline
-  (SPF, domain age, typosquat/homograph, content, links) always runs.
-- `lib/trustScore.js` now folds the platform flag into the same weighted pipeline as every other
-  signal, with a new `PLATFORM_SPAM_FLAG` weight of **-5** — deliberately the smallest penalty on
-  the table, so it nudges the score instead of deciding it. Applies to both `computeTrustScore()`
-  and the instant `computeQuickScore()` provisional pass.
-- `test-console.html`'s manual test harness updated to match (no more `nativeSpamFlag` shortcut).
+**#9 — Two scans / a second header appearing only after clicking the "to me" dropdown**
+Root cause: Gmail renders more than one `span.gD[email]` for the same open message — the
+compact header line, and a fuller sender/recipient detail node inside the panel that Gmail
+lazily populates when "to me ▾" is expanded. `extractSendersGmail()` resolved a container
+per element it found, so that second element could resolve to a different, more deeply
+nested ancestor than the first — producing a second, separate scan and header that only
+existed once that panel was in the DOM, i.e. only after the click. Fixed by grouping sender
+elements by the outer per-message wrapper (`.adn`) first and keeping only one entry per
+message, and by gating `processOpenMessage()`'s "already scanned" check on that same stable
+container instead of the individual sender element. There is now exactly one scan and one
+`.pd-header-bar` per open message, and detecting it no longer depends on any DOM Gmail only
+creates once the dropdown is opened.
 
-**#10 — URL scanning required clicking the sender's "to me ▾" dropdown to show up**
-Root cause: the very first automatic scan of a just-opened email sometimes ran a beat before
-Gmail finished laying out the message body, so link extraction legitimately found 0 links at
-that moment. That result then got marked "scanned" for the element, so it never ran again unless
-some unrelated DOM mutation (like opening the sender's hover-card) happened to cause Gmail to
-replace the node and trigger a fresh scan. Fixed:
-- `content.js` adds `extractFreshLinksAndText()` — when the first pass finds 0 links but a body
-  element exists, the automatic scan itself re-samples the live DOM a few times (up to ~1.2s,
-  300ms apart) before finalizing. No delay at all if links were already found on the first try.
-- `autoScanEnabled` now defaults to **true** in both `content.js` and `popup/popup.js` — email
-  analysis (sender/SPF/domain age) and URL/link analysis both start automatically the instant an
-  email is opened, with results shown together in the single A.E.G.I.S. header. The setting is
-  still available in Settings for anyone who wants click-to-scan instead.
-- `background.js`'s `scoreSender()` now runs SPF, domain age, and link analysis concurrently via
-  one `Promise.all` (previously link analysis waited for the sender-domain checks to finish
-  first) — same total work, lower latency, matches the "run together, in parallel" requirement.
+**#10 — URL/link scanning required a click before it started**
+Auto-scanning the open message (sender authenticity, content, *and* link/URL analysis
+together) now defaults to **on**, so it runs the moment a message is opened instead of
+waiting on the consent-gated Scan button introduced in v0.7. Combined with the #9 fix above,
+email and URL scanning now run together as a single pass and land in one header — the popup
+and content script's stored default were updated together (`autoScanEnabled: true`). The
+setting is still exposed in the popup for anyone who wants to opt back into consent-first
+scanning per-message.
+
+**#11 — Risk score deferred too heavily to Gmail/Outlook's own spam label**
+`nativeSpamFlag` used to short-circuit the entire scoring pipeline straight to a fixed
+score of 5 ("QUARANTINE"), in both `background.js` (skipping SPF, domain-age, and link
+checks entirely) and `lib/trustScore.js`. That made the AEGIS score, in that case, just a
+relabeling of the platform's own classification, with no way for a platform false-positive
+to be evidenced as otherwise. The platform flag is now one minor, weighted signal
+(`SCORE_WEIGHTS.NATIVE_SPAM_FLAG = -8`) folded in alongside every other membrane — SPF,
+domain age, typosquat, content-phrase matching, and link analysis all run and contribute to
+the score regardless of the platform's own spam/not-spam label.
 
 ## v0.8 changelog — round-5 fixes
 
