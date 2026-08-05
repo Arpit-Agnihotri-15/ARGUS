@@ -218,8 +218,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // ---------- Init ----------
 
 async function init() {
-  // Issue #10: auto-scan (including URL scanning) now defaults ON, matching
-  // content.js, so the open message scans itself without a click.
+  // Issue #10 (v0.9): auto-scan defaults ON now, matching content.js — email
+  // and URL analysis both start automatically as soon as an email is opened.
   const { autoScanEnabled = true, autoScanListEnabled = true } =
     await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
   autoScanCheckbox.checked = autoScanEnabled;

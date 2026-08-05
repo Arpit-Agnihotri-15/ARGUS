@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "A.E.G.I.S.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A.E.G.I.S. \u2013 Anti-Phishing Email Gateway & Intelligence System. Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
