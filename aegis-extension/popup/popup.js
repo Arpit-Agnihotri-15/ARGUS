@@ -97,7 +97,7 @@ function renderStats(stats) {
   if (!stats) return "";
   const ageText = typeof stats.senderDomainAgeDays === "number"
     ? stats.senderDomainAgeDays + " days"
-    : "Unable to verify (lookup unavailable)";
+    : "Unknown";
   return `
     <div class="pd-summary-row">
       <span class="pd-summary-label">Stats</span>

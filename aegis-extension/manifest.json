@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Zero-Trust Phishing Defense",
-  "version": "0.7.0",
-  "description": "Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.",
+  "name": "A.E.G.I.S.",
+  "version": "0.8.0",
+  "description": "A.E.G.I.S. \u2013 Anti-Phishing Email Gateway & Intelligence System. Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
     "https://mail.google.com/*",
@@ -28,7 +28,7 @@
   ],
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "Phishing Defense"
+    "default_title": "A.E.G.I.S."
   },
   "icons": {
     "128": "icons/icon128.png"

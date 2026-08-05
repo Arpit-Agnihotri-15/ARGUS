@@ -24,6 +24,15 @@
  *    chrome.storage.local.scanResultsByEmail, so the popup looks up the
  *    specific email it's viewing instead of a single last-write-wins key
  *    that could be overwritten by a different message in the same thread.
+ *
+ * v0.8 (A.E.G.I.S. rename) — round-5 fixes:
+ * #7 Domain age was wildly wrong for brand-new domains (11,000+ days shown).
+ *    lib/rdap.js no longer trusts any "registration" event it finds in the
+ *    RDAP response — it now confirms the response is actually a domain
+ *    object whose name matches the domain queried, and sanity-checks the
+ *    resulting date, before returning an age. See lib/rdap.js for details.
+ * #8 Stats footer now reads "Unknown" (not "Unable to verify (lookup
+ *    unavailable)") when domain age genuinely can't be determined.
  */
 
 const DEBOUNCE_MS = 400;
@@ -274,7 +283,7 @@ function buildStatsFooter(stats) {
   footer.className = "pd-stats-footer";
   const ageText = typeof stats.senderDomainAgeDays === "number"
     ? `${stats.senderDomainAgeDays}d`
-    : "Unable to verify (lookup unavailable)";
+    : "Unknown";
   footer.innerHTML = `
     <span>Links scanned: <strong>${stats.linksScanned}</strong></span>
     <span>Links flagged: <strong>${stats.linksFlagged}</strong></span>

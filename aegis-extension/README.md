@@ -1,4 +1,27 @@
-# Zero-Trust Client-Side Phishing Defense — Prototype
+# A.E.G.I.S. — Anti-Phishing Email Gateway & Intelligence System
+
+Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
+Formerly "Zero-Trust Phishing Defense."
+
+## v0.8 changelog — round-5 fixes
+
+**#7 — Domain age wildly wrong for brand-new domains (showing 11,000+ days)**
+Root cause: `checkDomainAge()` in `lib/rdap.js` trusted *any* `"registration"` event it found
+in the RDAP JSON response, without checking whose record it actually belonged to. When
+rdap.org's bootstrap couldn't resolve the specific domain, it could still return HTTP 200
+with a parent/TLD-level object instead of a 404 — and that object's decades-old registration
+date got reported as if it were the sender or link domain's age. Fixed by requiring the
+response to be an `objectClassName: "domain"` object whose `ldhName`/`unicodeName` matches the
+domain we actually queried before trusting any date in it, plus sanity-checking the parsed
+date (rejects `NaN` and future-dated registrations). Anything that fails these checks now
+returns `null` ("Unknown") instead of a fabricated age.
+
+**#8 — Wording: "Unable to verify (lookup unavailable)" → "Unknown"**
+Both the in-page stats footer (`content.js`) and the popup (`popup/popup.js`) now show
+"Unknown" for sender domain age when RDAP genuinely can't resolve it.
+
+**Renamed to A.E.G.I.S.** (Anti-Phishing Email Gateway & Intelligence System) — manifest name,
+popup title/header, and About tab updated. No functional behavior changed by the rename.
 
 ## v0.7 changelog — round-4 testing fixes
 

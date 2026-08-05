@@ -25,7 +25,7 @@ async function checkSpfRecord(domain, timeoutMs = 2500) {
     const hasSpf = records.some(r => r.includes("v=spf1"));
     return hasSpf; // true = SPF published, false = no SPF record found
   } catch (err) {
-    console.warn("[PhishingDefense] DoH lookup failed/timed out for", domain, err.name);
+    console.warn("[AEGIS] DoH lookup failed/timed out for", domain, err.name);
     return null; // network failure or timeout — score as neutral, never as a false positive
   } finally {
     clearTimeout(timer);
