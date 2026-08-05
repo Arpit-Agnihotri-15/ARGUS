@@ -54,12 +54,12 @@
  *    who wants to go back to click-to-scan.
  */
 
-const DEBOUNCE_MS = 400;
-const isGmail = location.hostname === "mail.google.com";
-const isOutlook = location.hostname.startsWith("outlook.");
+var DEBOUNCE_MS = 400;
+var isGmail = location.hostname === "mail.google.com";
+var isOutlook = location.hostname.startsWith("outlook.");
 
-const OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
-const OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
+var OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
+var OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
 
 function isLikelyOtpContent(subject, snippet) {
   const text = `${subject || ""} ${snippet || ""}`;
@@ -317,7 +317,7 @@ function buildScoreBar(score) {
 
 // ---------- UI: categorized summary + stats footer ----------
 
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+var CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
 
 function buildSummaryRows(summary) {
   const rows = document.createElement("div");
@@ -354,7 +354,7 @@ function buildStatsFooter(stats) {
 
 // ---------- UI: full-width Gmail-style header ----------
 
-const OUTCOME_COLORS = {
+var OUTCOME_COLORS = {
   SAFE_INBOX: "#1e7d4b",
   WARNING_BANNER: "#c9962c",
   QUARANTINE: "#c0392b"
@@ -610,29 +610,44 @@ async function scanAll() {
 }
 
 // ---------- Messages from popup ----------
+//
+// Guarded against double-injection (round-8 fix, see confusables.js header
+// note for the root cause): without this guard, a second injection of this
+// content script into the same already-open Gmail/Outlook tab would
+// register a second chrome.runtime.onMessage listener and a second
+// MutationObserver, causing duplicate scans, duplicate network lookups, and
+// unpredictable double responses to popup messages. The `var`-vs-`const`
+// fix above stops the SyntaxError crash; this stops the followed-on
+// duplicate-initialization bug that would otherwise still occur once the
+// crash was fixed.
+if (window.__aegisContentScriptActive) {
+  console.warn("[AEGIS] Content script already active on this page — skipping duplicate initialization.");
+} else {
+  window.__aegisContentScriptActive = true;
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "GET_OPEN_EMAILS") {
-    sendResponse({ emails: extractSenders().map(s => s.email) });
-    return;
-  }
-  if (message.type === "MANUAL_SCAN") {
-    const target = findSenderByEmail(message.email);
-    if (target) {
-      processOpenMessage(target, true).then(() => sendResponse({ ok: true }));
-      return true;
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === "GET_OPEN_EMAILS") {
+      sendResponse({ emails: extractSenders().map(s => s.email) });
+      return;
     }
-    sendResponse({ ok: false });
-  }
-});
+    if (message.type === "MANUAL_SCAN") {
+      const target = findSenderByEmail(message.email);
+      if (target) {
+        processOpenMessage(target, true).then(() => sendResponse({ ok: true }));
+        return true;
+      }
+      sendResponse({ ok: false });
+    }
+  });
 
-// ---------- Debounced observer ----------
+  // ---------- Debounced observer ----------
 
-let debounceTimer = null;
-const observer = new MutationObserver(() => {
-  clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(scanAll, DEBOUNCE_MS);
-});
-observer.observe(document.body, { childList: true, subtree: true });
+  let debounceTimer = null;
+  const observer = new MutationObserver(() => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(scanAll, DEBOUNCE_MS);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
 
-scanAll();
+  scanAll();
+}

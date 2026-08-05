@@ -43,7 +43,7 @@
  *   avoids incorrectly penalizing a provisional score for lookups that
  *   simply haven't happened yet.
  */
-const SCORE_WEIGHTS = {
+var SCORE_WEIGHTS = {
   BASE_SCORE: 100,
   NO_SPF_RECORD: -20,
   TYPOSQUAT_MATCH: -40,
@@ -71,9 +71,9 @@ const SCORE_WEIGHTS = {
   PLATFORM_SPAM_FLAG: -5
 };
 
-const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
+var TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
 
-const RISK_PHRASES = [
+var RISK_PHRASES = [
   /free\s+credits?/i, /no\s+purchase\s+necessary/i, /act\s+now/i, /limited\s+time/i,
   /verify\s+your\s+account/i, /account\s+(will be\s+)?suspend/i, /wire\s+transfer/i,
   /gift\s?card/i, /click\s+here\s+(immediately|now)/i, /urgent\s+action\s+required/i,
