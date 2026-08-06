@@ -78,23 +78,6 @@
 .pd-header-bar.pd-header-unscanned { background: #f4f6fa; border-color: #dbe2ee; }
 .pd-header-bar.pd-provisional { opacity: 0.85; }
 
-/* ---------- Open-email instruction banner (round-9) ----------
-   Neutral by design — this banner intentionally does not vary by outcome
-   (safe/warning/quarantine) since it never surfaces the score or verdict
-   inline. It only points the user to the extension icon; the full,
-   outcome-colored breakdown still lives in the popup. */
-.pd-header-bar.pd-header-instruction {
-  background: #f4f6fa;
-  border-color: #dbe2ee;
-}
-.pd-header-bar.pd-header-instruction .pd-header-summary {
-  cursor: default;
-}
-.pd-header-bar.pd-header-instruction .pd-header-message {
-  color: #3c4a63;
-  font-size: 12.5px;
-}
-
 .pd-provisional-note {
   font-size: 11.5px;
   color: #8a6a2a;

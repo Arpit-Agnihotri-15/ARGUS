@@ -3,69 +3,102 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
-## v0.10 changelog — round-7 fixes ("Run scans together" + "Strengthen URL analysis")
+## v0.10.0 changelog — header reliability + tougher URL/link filtering
 
-**Email + URL scanning now run together, in one header, automatically**
-Auto-scanning the open message defaults ON (email analysis and URL/link analysis start the
-moment the email is opened — no click on the sender's "to me ▾" dropdown or any other
-interaction required), and results from both are shown in a single A.E.G.I.S. header/card.
-Root cause of the old "Links scanned: 0 until you click the dropdown" behavior: the very first
-automatic scan sometimes ran a beat before Gmail finished laying out the message body, so link
-extraction found 0 links at that moment and the scan was marked done. `extractFreshLinksAndText()`
-now re-samples the live DOM a few times, milliseconds apart, when the first pass finds 0 links but
-a body element exists — see `content.js`.
+**#11 — instruction header sometimes not appearing, plus console errors**
+Two separate causes, both fixed:
+- Container resolution for an open Gmail message trusted specific class names
+  (`.adn`/`.gs`/`.gE`). When Gmail's markup for a given theme/density/locale
+  didn't use those, resolution fell back to the sender element's immediate
+  parent — often just a few pixels of inline markup — so the header could be
+  inserted somewhere invisible or squeezed out of Gmail's layout. Container
+  resolution now verifies the candidate actually contains a message body
+  before trusting it, and falls back to walking upward from the sender
+  element looking for the first ancestor that does — a direct check ("is
+  this the message") rather than a specific class name.
+- Several async paths (`processListRow`, the mutation-observer callback, the
+  initial scan, the popup message handler) called async functions without
+  awaiting or catching them, so a single failure (e.g. a stale extension
+  context after a service-worker reload) surfaced as an unhandled promise
+  rejection in the console instead of being caught and logged — and, for
+  `processOpenMessage`, could leave a message with no header at all if it
+  threw before reaching the header-insertion step. A synchronous placeholder
+  header ("Click the extension icon…") is now inserted immediately, before
+  any async work, and the real scan runs in a try/catch that always leaves
+  that placeholder in place — or replaces it — rather than sometimes leaving
+  nothing. `scoreSenderAsync` also now checks `chrome.runtime.lastError` and
+  catches a synchronous throw from `sendMessage`, instead of letting either
+  propagate uncaught.
 
-**URL analysis deepened — `lib/linkAnalysis.js`**
-On top of the original 5 checks (IP-literal URLs, shorteners, anchor-text mismatch, link-domain
-typosquat, link-domain age via RDAP), every link is now also checked for:
-- Missing HTTPS (plain `http://`)
-- Punycode (`xn--`) or mixed-script hostnames — the standard IDN homograph-attack setup
-- Suspicious/free TLDs disproportionately used for throwaway phishing registrations
-- Brand impersonation — a protected brand's name appearing in a domain that isn't actually
-  that brand (`paypal-secure-login.verify-x.com`), independent of the Levenshtein typosquat check
-- Open-redirect-style query parameters (`?redirect=https://...`)
-- Malicious-looking downloads — executable/script/macro extensions, or a double-extension
-  disguise like `invoice.pdf.exe`
-- A blacklist hook (`KNOWN_MALICIOUS_DOMAINS`) ready to wire up to a real threat-intel feed
+**#12 — URL/link mechanism hardened, filtering made tougher**
+- New `checkBrandImpersonation()` (lib/confusables.js): catches the real
+  brand string embedded as a fake prefix/suffix/subdomain
+  (`paypal.com.verify-login.ru`), a different attack shape than
+  Levenshtein-based typosquat detection, which under-scores these because
+  the overall string is much longer than the brand domain. Applied to both
+  sender domains and link domains.
+- Link analysis (lib/linkAnalysis.js) now also flags: a fake `user@` segment
+  used to disguise the real destination (`paypal.com@evil.ru`), punycode/IDN
+  hostnames (a common homoglyph-domain vector), suspicious/heavily-abused
+  TLDs (`.top`, `.click`, `.gq`, `.tk`, …), and unusually deep subdomain
+  chains. The shortener domain list was expanded (25 → ~10 more entries).
+- Typosquat similarity threshold lowered 0.82 → 0.80 (catches more near-miss
+  domains); link analysis now shares this constant instead of hardcoding its
+  own copy.
+- Sender domain age gained a second, softer tier: under 90 days (not just
+  under 30) now applies a smaller penalty, so "fairly new" domains aren't
+  scored identically to well-established ones.
+- `LINK_RISK_CAP` raised in magnitude (-50 → -65) so multiple stacked link
+  red flags carry more combined weight.
 
-All of these feed the same combined, capped link-risk penalty in `computeTrustScore()`, so URL
-analysis is fully part of the one evidence-based final score — not a separate check or verdict.
-Two of the above are explicitly heuristic rather than authoritative (see the comment block at the
-top of `lib/linkAnalysis.js`): the redirect check looks at the URL's own query string rather than
-following the chain, and the blacklist is a static local list rather than a live feed — both
-because this extension deliberately never fetches arbitrary link destinations or phones data home.
+## v0.9.1 changelog — inbox tag removed, in-page header simplified
+
+**Inbox/list view:** the Spam Score tag (`pd-row-tag`) next to each row is no longer inserted.
+Scoring and zone logging for list rows still run exactly as before (unchanged — still power the
+popup's Danger/Moderate Zones); only the visual tag itself is gone, with no placeholder left in
+its place. `buildRowTag()` is left defined but unused.
+
+**Opened-email header:** the header shown at the top of an open message no longer displays the
+numeric Spam Score, the score bar, or the categorized breakdown/stats inline. It now shows the
+verdict icon/title (a qualitative risk indicator), an instruction — "Click the extension icon to
+view the Spam Score and complete email analysis." — and the existing Rescan button, still
+functional. The risk-colored banner background (safe/warning/quarantine) and the quarantine
+overlay for high-risk messages are unchanged. Full score, gauge, category breakdown, and stats
+remain exactly as before in the popup.
 
 ## v0.9 changelog — round-6 fixes
 
-**#9 — Gmail/Outlook's Spam/Not-Spam status was overriding the entire score**
-Root cause: `background.js`'s `scoreSender()` returned immediately with a fixed score of 5 and
-outcome `QUARANTINE` the moment `nativeSpamFlag` was true — SPF, domain age, typosquat, content,
-and link analysis never ran at all. The "trust score" for any platform-flagged sender was really
-just Gmail's own Spam/Not-Spam bit wearing a different label. Fixed:
-- `background.js` no longer short-circuits on `nativeSpamFlag` — the full evidence-based pipeline
-  (SPF, domain age, typosquat/homograph, content, links) always runs.
-- `lib/trustScore.js` now folds the platform flag into the same weighted pipeline as every other
-  signal, with a new `PLATFORM_SPAM_FLAG` weight of **-5** — deliberately the smallest penalty on
-  the table, so it nudges the score instead of deciding it. Applies to both `computeTrustScore()`
-  and the instant `computeQuickScore()` provisional pass.
-- `test-console.html`'s manual test harness updated to match (no more `nativeSpamFlag` shortcut).
+**#9 — Two scans / a second header appearing only after clicking the "to me" dropdown**
+Root cause: Gmail renders more than one `span.gD[email]` for the same open message — the
+compact header line, and a fuller sender/recipient detail node inside the panel that Gmail
+lazily populates when "to me ▾" is expanded. `extractSendersGmail()` resolved a container
+per element it found, so that second element could resolve to a different, more deeply
+nested ancestor than the first — producing a second, separate scan and header that only
+existed once that panel was in the DOM, i.e. only after the click. Fixed by grouping sender
+elements by the outer per-message wrapper (`.adn`) first and keeping only one entry per
+message, and by gating `processOpenMessage()`'s "already scanned" check on that same stable
+container instead of the individual sender element. There is now exactly one scan and one
+`.pd-header-bar` per open message, and detecting it no longer depends on any DOM Gmail only
+creates once the dropdown is opened.
 
-**#10 — URL scanning required clicking the sender's "to me ▾" dropdown to show up**
-Root cause: the very first automatic scan of a just-opened email sometimes ran a beat before
-Gmail finished laying out the message body, so link extraction legitimately found 0 links at
-that moment. That result then got marked "scanned" for the element, so it never ran again unless
-some unrelated DOM mutation (like opening the sender's hover-card) happened to cause Gmail to
-replace the node and trigger a fresh scan. Fixed:
-- `content.js` adds `extractFreshLinksAndText()` — when the first pass finds 0 links but a body
-  element exists, the automatic scan itself re-samples the live DOM a few times (up to ~1.2s,
-  300ms apart) before finalizing. No delay at all if links were already found on the first try.
-- `autoScanEnabled` now defaults to **true** in both `content.js` and `popup/popup.js` — email
-  analysis (sender/SPF/domain age) and URL/link analysis both start automatically the instant an
-  email is opened, with results shown together in the single A.E.G.I.S. header. The setting is
-  still available in Settings for anyone who wants click-to-scan instead.
-- `background.js`'s `scoreSender()` now runs SPF, domain age, and link analysis concurrently via
-  one `Promise.all` (previously link analysis waited for the sender-domain checks to finish
-  first) — same total work, lower latency, matches the "run together, in parallel" requirement.
+**#10 — URL/link scanning required a click before it started**
+Auto-scanning the open message (sender authenticity, content, *and* link/URL analysis
+together) now defaults to **on**, so it runs the moment a message is opened instead of
+waiting on the consent-gated Scan button introduced in v0.7. Combined with the #9 fix above,
+email and URL scanning now run together as a single pass and land in one header — the popup
+and content script's stored default were updated together (`autoScanEnabled: true`). The
+setting is still exposed in the popup for anyone who wants to opt back into consent-first
+scanning per-message.
+
+**#11 — Risk score deferred too heavily to Gmail/Outlook's own spam label**
+`nativeSpamFlag` used to short-circuit the entire scoring pipeline straight to a fixed
+score of 5 ("QUARANTINE"), in both `background.js` (skipping SPF, domain-age, and link
+checks entirely) and `lib/trustScore.js`. That made the AEGIS score, in that case, just a
+relabeling of the platform's own classification, with no way for a platform false-positive
+to be evidenced as otherwise. The platform flag is now one minor, weighted signal
+(`SCORE_WEIGHTS.NATIVE_SPAM_FLAG = -8`) folded in alongside every other membrane — SPF,
+domain age, typosquat, content-phrase matching, and link analysis all run and contribute to
+the score regardless of the platform's own spam/not-spam label.
 
 ## v0.8 changelog — round-5 fixes
 

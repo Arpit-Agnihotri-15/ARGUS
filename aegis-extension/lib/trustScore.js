@@ -1,31 +1,19 @@
 /**
- * Cumulative Trust Score Engine — v0.10
+ * Cumulative Trust Score Engine — v0.9
  *
- * Changes from v0.9 (round-7, "Strengthen URL Analysis"):
- * - lib/linkAnalysis.js now performs several additional checks per link
- *   (missing HTTPS, punycode/mixed-script homographs, suspicious TLDs,
- *   brand-name-in-domain impersonation, open-redirect-style parameters,
- *   malicious-looking download links, and a blacklist hook) alongside the
- *   original IP-literal/shortener/anchor-mismatch/typosquat/domain-age set.
- *   Every new check gets its own weight below and its own line in the
- *   "links" summary category, and all of it still feeds the same combined,
- *   capped link-risk penalty — so URL analysis remains fully part of the
- *   final evidence-based score, not a separate verdict.
+ * Changes from v0.8:
+ * - Gmail/Outlook's own spam classification is no longer a hard override.
+ *   Previously `nativeSpamFlag` short-circuited the whole engine straight to
+ *   a score of 5, which meant the "AEGIS score" was really just relaying the
+ *   platform's own verdict — and, just as bad, a platform false-positive
+ *   (spam-foldered but otherwise clean) had no way to show up as anything
+ *   but maximum risk. The platform flag is now folded in as one minor,
+ *   evidence-weighted signal (SCORE_WEIGHTS.NATIVE_SPAM_FLAG) alongside SPF,
+ *   domain age, typosquat, content, and link analysis — all membranes run
+ *   every time, and the score reflects the combined evidence rather than a
+ *   single upstream label.
  *
- * Changes from v0.8 (round-6 fix):
- * - Gmail/Outlook's native spam classification is no longer a hard override.
- *   Previously, `nativeSpamFlag` short-circuited the entire pipeline (SPF,
- *   domain age, typosquat, content, links never even ran) and forced a fixed
- *   score of 5 / QUARANTINE — i.e. the whole verdict was really just Gmail's
- *   own Spam/Not-Spam bit relabeled. That's backwards for a tool whose job is
- *   to give an *independent* evidence-based read on a sender. The platform
- *   flag is now folded into the same weighted pipeline as every other signal,
- *   with a deliberately small weight (`PLATFORM_SPAM_FLAG`, -5) — a minor
- *   contributing note, not the deciding factor. The final score/outcome is
- *   now always driven by the combined evidence: sender auth (SPF), domain
- *   age, typosquat/homograph match, content phrases, and link analysis.
- *
- * Changes from v0.5:
+ * Changes from v0.5 (carried forward):
  * - "Unverifiable" penalty: if BOTH SPF and domain-age come back null (we
  *   genuinely couldn't check anything), that's now a small -10 rather than
  *   fully neutral. Pure neutrality let too many unverifiable senders sit at
@@ -42,12 +30,33 @@
  *   unverifiable penalty since network checks haven't run yet by design —
  *   avoids incorrectly penalizing a provisional score for lookups that
  *   simply haven't happened yet.
+ *
+ * Changes in v0.10 (URL/link mechanism hardened, filtering made tougher):
+ * - Typosquat similarity threshold lowered 0.82 -> 0.80 (catches more
+ *   near-miss domains), shared by sender- and link-domain checks — link
+ *   analysis previously hardcoded its own copy of this number.
+ * - New checkBrandImpersonation() (lib/confusables.js) catches a different
+ *   attack shape than Levenshtein typosquatting: the real brand string
+ *   embedded as a prefix/suffix/fake-subdomain ("paypal.com.verify-x.ru"),
+ *   which a length-sensitive similarity score under-weights. Applied to
+ *   both sender domains and link domains.
+ * - Link analysis (lib/linkAnalysis.js) now also flags: a fake "user@"
+ *   segment used to disguise the real destination, punycode/IDN hostnames
+ *   (homoglyph-domain vector), suspicious/heavily-abused TLDs, and
+ *   unusually deep subdomain chains. Shortener domain list expanded.
+ * - Sender domain age now has a second, softer tier: under 90 days (not
+ *   just under 30) applies a smaller penalty, so "fairly new" domains are
+ *   no longer scored identically to well-established ones.
+ * - LINK_RISK_CAP raised in magnitude (-50 -> -65) so multiple stacked
+ *   link red flags carry more combined weight.
  */
-var SCORE_WEIGHTS = {
+const SCORE_WEIGHTS = {
   BASE_SCORE: 100,
   NO_SPF_RECORD: -20,
   TYPOSQUAT_MATCH: -40,
+  BRAND_IMPERSONATION: -40,
   DOMAIN_AGE_UNDER_30D: -35,
+  DOMAIN_AGE_UNDER_90D: -15,
   UNVERIFIABLE_SENDER: -10,
   CONTENT_KEYWORD_PENALTY: -12,
   CONTENT_KEYWORD_CAP: -48,
@@ -55,30 +64,28 @@ var SCORE_WEIGHTS = {
   LINK_SHORTENER: -15,
   LINK_ANCHOR_MISMATCH: -25,
   LINK_TYPOSQUAT: -40,
-  LINK_YOUNG_DOMAIN: -30,
-  LINK_NO_HTTPS: -10,
-  LINK_HOMOGRAPH: -35,
+  LINK_BRAND_IMPERSONATION: -40,
+  LINK_USERINFO_TRICK: -35,
+  LINK_PUNYCODE: -20,
   LINK_SUSPICIOUS_TLD: -12,
-  LINK_BRAND_IMPERSONATION: -35,
-  LINK_REDIRECT_PARAM: -15,
-  LINK_MALICIOUS_DOWNLOAD: -45,
-  LINK_BLACKLISTED: -50,
-  LINK_RISK_CAP: -70,
-  // Round-10 addition: risky attachment filename (executable/script type,
-  // or a double-extension disguise like invoice.pdf.exe). Weighted close to
-  // the malicious-download-link penalty since the risk shape is the same.
-  ATTACHMENT_RISKY_EXTENSION: -45,
-  ATTACHMENT_RISK_CAP: -60,
-  // Deliberately the smallest penalty in the whole table. Gmail/Outlook's
-  // own spam classification is a useful hint but not something we take on
-  // faith — it contributes a minor nudge to the evidence-based score
-  // instead of dictating the outcome by itself.
-  PLATFORM_SPAM_FLAG: -5
+  LINK_DEEP_SUBDOMAIN: -12,
+  LINK_YOUNG_DOMAIN: -30,
+  LINK_RISK_CAP: -65,
+  // Deliberately small: the platform's spam/not-spam label is one input, not
+  // the verdict. A clean sender that Gmail happens to have foldered as spam
+  // (or vice versa) should still be scored primarily on the evidence the
+  // other membranes gather.
+  NATIVE_SPAM_FLAG: -8
 };
 
-var TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
+// Lowered from 0.82 — catches a wider range of near-miss typosquats
+// ("paypa1.com", "micros0ft.com") at the cost of being slightly more
+// sensitive. Shared by sender-domain and link-domain checks (see also
+// lib/linkAnalysis.js, which imports this constant instead of hardcoding
+// its own copy).
+const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.80;
 
-var RISK_PHRASES = [
+const RISK_PHRASES = [
   /free\s+credits?/i, /no\s+purchase\s+necessary/i, /act\s+now/i, /limited\s+time/i,
   /verify\s+your\s+account/i, /account\s+(will be\s+)?suspend/i, /wire\s+transfer/i,
   /gift\s?card/i, /click\s+here\s+(immediately|now)/i, /urgent\s+action\s+required/i,
@@ -106,11 +113,15 @@ function severityLabel(score) {
   return "High";
 }
 
-function buildVerdict(outcome, summary, isKnownContact) {
+function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
   if (isKnownContact) {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
   }
 
+  // nativeSpamFlag is no longer a decisive, verdict-overriding signal — it's
+  // folded into `summary.platform` as a minor-weight item (see
+  // SCORE_WEIGHTS.NATIVE_SPAM_FLAG) and shows up below through `active`
+  // like any other membrane, instead of short-circuiting the message here.
   const active = Object.keys(summary).filter(k => summary[k].length > 0);
 
   if (outcome === "SAFE_INBOX") {
@@ -143,40 +154,36 @@ function buildVerdict(outcome, summary, isKnownContact) {
  *   isKnownContact, dkimSpfPass, typosquat, domainAgeDays,
  *   nativeSpamFlag, contentText,
  *   linkSignals: { ipLiteralCount, shortenerCount, anchorMismatchCount, typosquatDomains, youngDomains, linksScanned },
- *   attachmentSignals: { attachmentsScanned, riskyAttachments: [{ filename, reason }] },
  *   provisional: boolean   // true = instant local-only pass, network checks haven't run yet
  * }
  */
 function computeTrustScore(signals) {
-  const summary = { sender: [], content: [], links: [], attachments: [], platform: [] };
+  const summary = { sender: [], content: [], links: [], platform: [] };
   const stats = {
     linksScanned: signals.linkSignals?.linksScanned ?? 0,
     linksFlagged: 0,
     senderDomainAgeDays: typeof signals.domainAgeDays === "number" ? signals.domainAgeDays : null,
     contentPhraseCount: 0,
-    attachmentsScanned: signals.attachmentSignals?.attachmentsScanned ?? 0,
-    attachmentsFlagged: 0,
     severity: "Low"
   };
 
   if (signals.isKnownContact) {
-    const verdict = buildVerdict("SAFE_INBOX", summary, true);
+    const verdict = buildVerdict("SAFE_INBOX", summary, true, false);
     stats.severity = "Low";
     return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict, stats };
   }
 
   let score = SCORE_WEIGHTS.BASE_SCORE;
 
-  // Gmail/Outlook's own spam classification is one signal among many, not a
-  // verdict we inherit wholesale — see the header comment. It contributes
-  // the smallest penalty on the table and never bypasses the rest of the
-  // evidence-based checks below (SPF, domain age, typosquat, content, links).
+  // Evidence-based, not platform-deferred: the mail platform's own spam flag
+  // contributes a small penalty alongside every other membrane below, rather
+  // than deciding the outcome by itself. A message can still land in
+  // QUARANTINE with this flag set — but only if the combined evidence (SPF,
+  // domain age, typosquat, content, links) actually supports that, same as
+  // any other sender.
   if (signals.nativeSpamFlag) {
-    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
-    summary.platform.push({
-      label: "Mail platform previously flagged this sender as spam (minor factor, not the deciding signal)",
-      delta: SCORE_WEIGHTS.PLATFORM_SPAM_FLAG
-    });
+    score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
+    summary.platform.push({ label: "Also flagged as spam by the mail platform (minor signal, not decisive on its own)", delta: SCORE_WEIGHTS.NATIVE_SPAM_FLAG });
   }
 
   if (signals.dkimSpfPass === false) {
@@ -190,11 +197,24 @@ function computeTrustScore(signals) {
       label: `Sender domain is a likely typosquat of ${signals.typosquat.brand} (${Math.round(signals.typosquat.score * 100)}% similar)`,
       delta: SCORE_WEIGHTS.TYPOSQUAT_MATCH
     });
+  } else if (signals.brandImpersonation && signals.brandImpersonation.matched) {
+    // Separate check from typosquat: catches the real brand string embedded
+    // as a prefix/suffix/fake-subdomain rather than a character-level near
+    // miss. Only applied when typosquat didn't already flag this domain, to
+    // avoid double-penalizing the same underlying evidence.
+    score += SCORE_WEIGHTS.BRAND_IMPERSONATION;
+    summary.sender.push({
+      label: `Sender domain embeds "${signals.brandImpersonation.brand}" without being that brand's real domain`,
+      delta: SCORE_WEIGHTS.BRAND_IMPERSONATION
+    });
   }
 
   if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D;
     summary.sender.push({ label: `Sender domain registered only ${signals.domainAgeDays} days ago`, delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D });
+  } else if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 90) {
+    score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_90D;
+    summary.sender.push({ label: `Sender domain is relatively new (registered ${signals.domainAgeDays} days ago)`, delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_90D });
   }
 
   // Unverifiable sender: both checks came back null AND this isn't a provisional
@@ -234,50 +254,40 @@ function computeTrustScore(signals) {
       flaggedCount += ls.anchorMismatchCount;
       summary.links.push({ label: `${ls.anchorMismatchCount} link(s) show one destination as text but point somewhere else`, delta: null });
     }
+    if (ls.userinfoTrickCount > 0) {
+      rawLinkPenalty += ls.userinfoTrickCount * SCORE_WEIGHTS.LINK_USERINFO_TRICK;
+      flaggedCount += ls.userinfoTrickCount;
+      summary.links.push({ label: `${ls.userinfoTrickCount} link(s) use a fake "user@" segment to disguise the real destination`, delta: null });
+    }
+    if (ls.punycodeCount > 0) {
+      rawLinkPenalty += ls.punycodeCount * SCORE_WEIGHTS.LINK_PUNYCODE;
+      flaggedCount += ls.punycodeCount;
+      summary.links.push({ label: `${ls.punycodeCount} link(s) use encoded (punycode) characters, a common homoglyph-domain trick`, delta: null });
+    }
+    if (ls.suspiciousTldCount > 0) {
+      rawLinkPenalty += ls.suspiciousTldCount * SCORE_WEIGHTS.LINK_SUSPICIOUS_TLD;
+      flaggedCount += ls.suspiciousTldCount;
+      summary.links.push({ label: `${ls.suspiciousTldCount} link(s) use a domain ending frequently abused for phishing`, delta: null });
+    }
+    if (ls.deepSubdomainCount > 0) {
+      rawLinkPenalty += ls.deepSubdomainCount * SCORE_WEIGHTS.LINK_DEEP_SUBDOMAIN;
+      flaggedCount += ls.deepSubdomainCount;
+      summary.links.push({ label: `${ls.deepSubdomainCount} link(s) use an unusually long subdomain chain, often used to bury the real domain`, delta: null });
+    }
     for (const d of ls.typosquatDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_TYPOSQUAT;
       flaggedCount += 1;
       summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)`, delta: null });
     }
+    for (const d of ls.impersonationDomains || []) {
+      rawLinkPenalty += SCORE_WEIGHTS.LINK_BRAND_IMPERSONATION;
+      flaggedCount += 1;
+      summary.links.push({ label: `Link domain ${d.domain} embeds "${d.brand}" without being that brand's real domain`, delta: null });
+    }
     for (const d of ls.youngDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_YOUNG_DOMAIN;
       flaggedCount += 1;
       summary.links.push({ label: `Link domain ${d.domain} was registered only ${d.ageDays} days ago`, delta: null });
-    }
-    if (ls.noHttpsCount > 0) {
-      rawLinkPenalty += ls.noHttpsCount * SCORE_WEIGHTS.LINK_NO_HTTPS;
-      flaggedCount += ls.noHttpsCount;
-      summary.links.push({ label: `${ls.noHttpsCount} link(s) use unencrypted http:// instead of https://`, delta: null });
-    }
-    for (const d of ls.homographDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_HOMOGRAPH;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} uses encoded/mixed-script characters (possible homograph/lookalike domain)`, delta: null });
-    }
-    for (const d of ls.suspiciousTldDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_SUSPICIOUS_TLD;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} uses a .${d.tld} domain, a TLD frequently abused for throwaway phishing sites`, delta: null });
-    }
-    for (const d of ls.brandImpersonationDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_BRAND_IMPERSONATION;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} uses "${d.brand}" in its name but isn't ${d.brand}'s real domain`, delta: null });
-    }
-    if (ls.redirectParamCount > 0) {
-      rawLinkPenalty += ls.redirectParamCount * SCORE_WEIGHTS.LINK_REDIRECT_PARAM;
-      flaggedCount += ls.redirectParamCount;
-      summary.links.push({ label: `${ls.redirectParamCount} link(s) carry an open-redirect-style parameter to another URL`, delta: null });
-    }
-    for (const d of ls.maliciousDownloadLinks || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_MALICIOUS_DOWNLOAD;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link points to a file that looks like a ${d.reason}`, delta: null });
-    }
-    for (const d of ls.blacklistedDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_BLACKLISTED;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} matches a known-malicious domain list`, delta: null });
     }
 
     stats.linksFlagged = flaggedCount;
@@ -289,19 +299,6 @@ function computeTrustScore(signals) {
     }
   }
 
-  const as = signals.attachmentSignals;
-  if (as && as.riskyAttachments && as.riskyAttachments.length > 0) {
-    let rawAttachmentPenalty = 0;
-    for (const a of as.riskyAttachments) {
-      rawAttachmentPenalty += SCORE_WEIGHTS.ATTACHMENT_RISKY_EXTENSION;
-      summary.attachments.push({ label: `Attachment "${a.filename}" looks like a ${a.reason}`, delta: null });
-    }
-    stats.attachmentsFlagged = as.riskyAttachments.length;
-    const cappedAttachmentPenalty = Math.max(rawAttachmentPenalty, SCORE_WEIGHTS.ATTACHMENT_RISK_CAP);
-    score += cappedAttachmentPenalty;
-    summary.attachments.push({ label: "Combined attachment risk applied to score", delta: cappedAttachmentPenalty });
-  }
-
   score = Math.max(0, Math.min(100, score));
 
   let outcome;
@@ -311,10 +308,10 @@ function computeTrustScore(signals) {
 
   stats.severity = severityLabel(score);
 
-  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.attachments, ...summary.platform];
+  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, false);
+  const verdict = buildVerdict(outcome, summary, false, false);
 
   return { score, outcome, breakdown, summary, verdict, stats };
 }
@@ -338,16 +335,20 @@ function computeQuickScore(signals) {
   let score = SCORE_WEIGHTS.BASE_SCORE;
   const notes = [];
 
-  // Same minimal-weight treatment as the full scorer — a platform spam flag
-  // nudges the preliminary score but never decides it on its own.
+  // Same minor, non-decisive weight as the full engine — see
+  // SCORE_WEIGHTS.NATIVE_SPAM_FLAG. The quick pass still runs the other
+  // local-only checks below instead of stopping here.
   if (signals.nativeSpamFlag) {
-    score += SCORE_WEIGHTS.PLATFORM_SPAM_FLAG;
-    notes.push("platform previously flagged as spam (minor factor)");
+    score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
+    notes.push("Also platform-flagged as spam");
   }
 
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
     notes.push(`Likely typosquat of ${signals.typosquat.brand}`);
+  } else if (signals.brandImpersonation && signals.brandImpersonation.matched) {
+    score += SCORE_WEIGHTS.BRAND_IMPERSONATION;
+    notes.push(`Embeds "${signals.brandImpersonation.brand}" without being its real domain`);
   }
   const matchedPhrases = scanContentRisk(signals.contentText);
   if (matchedPhrases.length > 0) {

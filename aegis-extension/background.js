@@ -1,36 +1,6 @@
 /**
  * Background service worker (Manifest V3).
  *
- * v0.12 (round-10): scoreSender() now also accepts `attachments` (filenames
- * extracted from Gmail's download_url DOM attribute by content.js) and runs
- * them through analyzeAttachments() from lib/linkAnalysis.js, feeding an
- * `attachmentSignals` object into computeTrustScore() alongside the
- * existing linkSignals — same evidence-based-scoring pattern, one more
- * membrane. See lib/linkAnalysis.js and lib/trustScore.js for the actual
- * risk logic; this file just wires the new field through.
- *
- * v0.10 (round-7 fix): no changes to scoreSender()'s own logic — it already
- * ran email analysis (SPF/domain age) and URL/link analysis concurrently as
- * of v0.9 (see below). This round's work is entirely inside
- * analyzeLinks()/lib/linkAnalysis.js, which now performs a broader set of
- * URL checks (HTTPS, homograph/punycode, suspicious TLDs, brand
- * impersonation, redirect params, malicious downloads, blacklist hook) that
- * flow into the same computeTrustScore() call below, unchanged.
- *
- * v0.9 (round-6 fix): two changes to scoreSender():
- *
- * 1. Gmail/Outlook's native spam flag no longer short-circuits the pipeline.
- *    Previously `nativeSpamFlag` returned immediately with a fixed score of 5
- *    and skipped SPF, domain age, typosquat, content, and link analysis
- *    entirely — the "trust score" was really just relabeling the platform's
- *    own Spam/Not-Spam bit. It's now passed through to computeTrustScore()
- *    like every other signal, where it carries a deliberately small weight
- *    (see lib/trustScore.js). The full evidence-based pipeline always runs.
- * 2. Email analysis (SPF + domain age) and URL/link analysis now run
- *    concurrently via a single Promise.all instead of link analysis waiting
- *    for the sender-domain checks to finish first — same total signals,
- *    lower latency, satisfying the "run together, in parallel" requirement.
- *
  * v0.6: OTP fast-lane (issue #1) — when content.js detects likely OTP/
  * verification-code content, it sets isLikelyOtp=true in the payload. This
  * skips the RDAP domain-age lookup (the slowest, most failure-prone call in
@@ -54,13 +24,19 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp, forceFresh }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
     return computeTrustScore({ isKnownContact: true });
   }
 
+  // nativeSpamFlag intentionally no longer short-circuits here — Gmail/
+  // Outlook's own spam label is folded into computeTrustScore() as one
+  // minor-weight signal (SCORE_WEIGHTS.NATIVE_SPAM_FLAG) so every membrane
+  // below (SPF, domain age, typosquat, link analysis) still runs and the
+  // final score is evidence-based rather than a pass-through of the
+  // platform's own classification.
   const cacheKey = `domain:${domain}`;
   // Issue #1 fix: explicit user-triggered scans (button click, popup Scan
   // tab) set forceFresh=true, which skips the cache read entirely so a
@@ -68,51 +44,40 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   // possibly-hours-old cached result with no visible difference.
   let cached = forceFresh ? null : await getCached(cacheKey);
 
-  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
-  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
-  // forceFresh also bypasses the per-link domain-age cache for the same reason.
-  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
-
-  let dkimSpfPass, domainAgeDays, typosquat, linkSignals;
-
+  let dkimSpfPass, domainAgeDays, typosquat, brandImpersonation;
   if (cached) {
-    ({ dkimSpfPass, domainAgeDays, typosquat } = cached);
-    linkSignals = await analyzeLinks(links, linkDeps);
+    ({ dkimSpfPass, domainAgeDays, typosquat, brandImpersonation } = cached);
+    // Older cache entries (written before this field existed) won't have
+    // brandImpersonation — compute it fresh rather than treating it as "no match".
+    if (!brandImpersonation) brandImpersonation = checkBrandImpersonation(domain);
   } else if (isLikelyOtp) {
     // OTP fast-lane: skip the RDAP call (typically the slowest lookup in the
-    // pipeline) entirely. Still check SPF (fast, run alongside URL/link
-    // analysis) and typosquat (local/instant).
-    [dkimSpfPass, linkSignals] = await Promise.all([
-      checkSpfRecord(domain),
-      analyzeLinks(links, linkDeps)
-    ]);
+    // pipeline) entirely. Still check SPF (fast) and typosquat/impersonation (local/instant).
+    dkimSpfPass = await checkSpfRecord(domain);
     domainAgeDays = null; // intentionally unknown, not "unavailable due to failure"
     typosquat = checkTyposquat(domain);
+    brandImpersonation = checkBrandImpersonation(domain);
     // Deliberately not cached under the normal key — a full (non-OTP) scan of
     // this same domain later should still get a real domain-age lookup.
   } else {
-    // Email analysis (SPF + sender domain age) and URL analysis (link
-    // reputation/age) run concurrently — they're independent lookups, so
-    // there's no reason for one to wait on the other.
-    [dkimSpfPass, domainAgeDays, linkSignals] = await Promise.all([
+    [dkimSpfPass, domainAgeDays] = await Promise.all([
       checkSpfRecord(domain),
-      checkDomainAge(domain),
-      analyzeLinks(links, linkDeps)
+      checkDomainAge(domain)
     ]);
     typosquat = checkTyposquat(domain);
-    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
+    brandImpersonation = checkBrandImpersonation(domain);
+    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat, brandImpersonation });
   }
 
-  // Round-10 addition: attachment filename risk check — see
-  // lib/linkAnalysis.js's analyzeAttachments() for what this actually
-  // checks (extension/double-extension heuristics on the filename, not a
-  // scan of the attachment's actual bytes).
-  const attachmentSignals = analyzeAttachments(attachments);
+  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
+  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat,
+  // impersonation, userinfo trick, punycode, suspicious TLD, subdomain depth).
+  // forceFresh also bypasses the per-link domain-age cache for the same reason.
+  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
+  const linkSignals = await analyzeLinks(links, linkDeps);
 
   return computeTrustScore({
-    isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals,
-    attachmentSignals,
-    nativeSpamFlag,
+    isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, contentText, linkSignals, nativeSpamFlag,
     provisional: isLikelyOtp && domainAgeDays === null
   });
 }
