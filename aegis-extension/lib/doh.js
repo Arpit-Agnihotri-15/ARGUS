@@ -32,4 +32,38 @@ async function checkSpfRecord(domain, timeoutMs = 2500) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { checkSpfRecord };
+/**
+ * Membrane 1b: DMARC Policy Filter
+ *
+ * Same DNS-over-HTTPS approach as SPF, checking `_dmarc.<domain>` for a
+ * `v=DMARC1` TXT record. Like the SPF check, this confirms the domain
+ * *publishes* a DMARC policy — it cannot confirm the specific message
+ * actually passed DKIM/SPF alignment under that policy (that requires the
+ * raw Authentication-Results header, which a webmail DOM never exposes;
+ * see the note at the top of checkSpfRecord). Presence/absence of a
+ * published policy is still a meaningful, evidence-based authentication
+ * signal on its own.
+ */
+async function checkDmarcRecord(domain, timeoutMs = 2500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent("_dmarc." + domain)}&type=TXT`,
+      { headers: { Accept: "application/dns-json" }, signal: controller.signal }
+    );
+    if (!res.ok) return null; // neutral/unavailable, not a fail
+
+    const data = await res.json();
+    const records = (data.Answer || []).map(a => a.data || "");
+    const hasDmarc = records.some(r => r.includes("v=DMARC1"));
+    return hasDmarc;
+  } catch (err) {
+    console.warn("[AEGIS] DMARC DoH lookup failed/timed out for", domain, err.name);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+if (typeof module !== "undefined") module.exports = { checkSpfRecord, checkDmarcRecord };

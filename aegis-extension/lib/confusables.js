@@ -8,26 +8,20 @@
  * CONFUSABLES_MAP for the official confusablesSummary.txt table
  * (https://www.unicode.org/Public/security/latest/confusables.txt) post-hackathon
  * for full coverage.
- *
- * NOTE ON `var` (round-8 fix): this file is loaded directly as a page
- * content script (see manifest.json), sharing one global scope with
- * levenshtein.js/trustScore.js/content.js. If the content script bundle is
- * ever injected twice into the same page — e.g. reloading the unpacked
- * extension in chrome://extensions without refreshing the already-open
- * Gmail/Outlook tab — a `const`/`let` at this top level throws
- * "Identifier has already been declared" on the second injection, because
- * those bindings live in the page's shared global lexical scope across
- * <script> tags and can't be redeclared. `var` (and function declarations)
- * don't have that restriction — redeclaring is a no-op reassignment, not an
- * error — so every top-level binding in this file uses `var` specifically
- * so a duplicate injection degrades gracefully instead of crashing the
- * whole content script (which was breaking URL/typosquat/domain-age
- * detection entirely until a full page reload).
  */
 if (typeof module !== "undefined" && typeof similarity === "undefined") {
   var { similarity } = require("./levenshtein.js");
 }
 
+// NOTE: `var`, not `const`, is deliberate here. These files are loaded via
+// importScripts() into the background service worker's single shared global
+// scope. If the worker's script evaluation ever re-runs on top of an
+// existing realm (a known Chrome MV3 dev-reload quirk), a top-level `const`
+// throws "Identifier has already been declared" and kills the whole
+// service worker registration (surfaces as "Service worker registration
+// failed. Status code: 15" in chrome://extensions). `var` re-declares
+// silently instead of throwing, so a stray re-evaluation can't take the
+// extension down.
 var CONFUSABLES_MAP = {
   "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
   "rn": "m", "vv": "w", "cl": "d",
