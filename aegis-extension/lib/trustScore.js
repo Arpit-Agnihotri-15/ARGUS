@@ -1,5 +1,16 @@
 /**
- * Cumulative Trust Score Engine — v0.9
+ * Cumulative Trust Score Engine — v0.10
+ *
+ * Changes from v0.9 (round-7, "Strengthen URL Analysis"):
+ * - lib/linkAnalysis.js now performs several additional checks per link
+ *   (missing HTTPS, punycode/mixed-script homographs, suspicious TLDs,
+ *   brand-name-in-domain impersonation, open-redirect-style parameters,
+ *   malicious-looking download links, and a blacklist hook) alongside the
+ *   original IP-literal/shortener/anchor-mismatch/typosquat/domain-age set.
+ *   Every new check gets its own weight below and its own line in the
+ *   "links" summary category, and all of it still feeds the same combined,
+ *   capped link-risk penalty — so URL analysis remains fully part of the
+ *   final evidence-based score, not a separate verdict.
  *
  * Changes from v0.8 (round-6 fix):
  * - Gmail/Outlook's native spam classification is no longer a hard override.
@@ -32,7 +43,7 @@
  *   avoids incorrectly penalizing a provisional score for lookups that
  *   simply haven't happened yet.
  */
-const SCORE_WEIGHTS = {
+var SCORE_WEIGHTS = {
   BASE_SCORE: 100,
   NO_SPF_RECORD: -20,
   TYPOSQUAT_MATCH: -40,
@@ -45,18 +56,19 @@ const SCORE_WEIGHTS = {
   LINK_ANCHOR_MISMATCH: -25,
   LINK_TYPOSQUAT: -40,
   LINK_YOUNG_DOMAIN: -30,
-  // v0.10 "strengthen URL analysis" additions:
-  LINK_INSECURE_SCHEME: -8,       // plain http:// instead of https://
-  LINK_MIXED_SCRIPT: -30,         // homograph: Latin mixed with Cyrillic/Greek in the hostname
-  LINK_PUNYCODE: -15,             // xn-- encoded hostname label
-  LINK_BRAND_IMPERSONATION: -40,  // a protected brand name literally present in a subdomain of a non-brand domain
-  LINK_SUSPICIOUS_STRUCTURE: -12, // embedded userinfo, deep subdomain chains, open-redirect params (per finding)
-  LINK_MALICIOUS_EXTENSION: -45,  // link path ends in a risky executable/script extension
-  LINK_BLACKLISTED: -60,          // resolves NXDOMAIN on a threat-intel DNS resolver but not the standard one
-  LINK_UNREACHABLE: -10,          // live HEAD check failed outright (DNS/connection/TLS error)
-  LINK_REDIRECTED_HOST: -15,      // live check found a redirect to a different host than the link shown
-  LINK_LIVE_DOWNLOAD: -45,        // live check's response headers indicate a direct file download
+  LINK_NO_HTTPS: -10,
+  LINK_HOMOGRAPH: -35,
+  LINK_SUSPICIOUS_TLD: -12,
+  LINK_BRAND_IMPERSONATION: -35,
+  LINK_REDIRECT_PARAM: -15,
+  LINK_MALICIOUS_DOWNLOAD: -45,
+  LINK_BLACKLISTED: -50,
   LINK_RISK_CAP: -70,
+  // Round-10 addition: risky attachment filename (executable/script type,
+  // or a double-extension disguise like invoice.pdf.exe). Weighted close to
+  // the malicious-download-link penalty since the risk shape is the same.
+  ATTACHMENT_RISKY_EXTENSION: -45,
+  ATTACHMENT_RISK_CAP: -60,
   // Deliberately the smallest penalty in the whole table. Gmail/Outlook's
   // own spam classification is a useful hint but not something we take on
   // faith — it contributes a minor nudge to the evidence-based score
@@ -64,9 +76,9 @@ const SCORE_WEIGHTS = {
   PLATFORM_SPAM_FLAG: -5
 };
 
-const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
+var TYPOSQUAT_SIMILARITY_THRESHOLD = 0.82;
 
-const RISK_PHRASES = [
+var RISK_PHRASES = [
   /free\s+credits?/i, /no\s+purchase\s+necessary/i, /act\s+now/i, /limited\s+time/i,
   /verify\s+your\s+account/i, /account\s+(will be\s+)?suspend/i, /wire\s+transfer/i,
   /gift\s?card/i, /click\s+here\s+(immediately|now)/i, /urgent\s+action\s+required/i,
@@ -131,16 +143,19 @@ function buildVerdict(outcome, summary, isKnownContact) {
  *   isKnownContact, dkimSpfPass, typosquat, domainAgeDays,
  *   nativeSpamFlag, contentText,
  *   linkSignals: { ipLiteralCount, shortenerCount, anchorMismatchCount, typosquatDomains, youngDomains, linksScanned },
+ *   attachmentSignals: { attachmentsScanned, riskyAttachments: [{ filename, reason }] },
  *   provisional: boolean   // true = instant local-only pass, network checks haven't run yet
  * }
  */
 function computeTrustScore(signals) {
-  const summary = { sender: [], content: [], links: [], platform: [] };
+  const summary = { sender: [], content: [], links: [], attachments: [], platform: [] };
   const stats = {
     linksScanned: signals.linkSignals?.linksScanned ?? 0,
     linksFlagged: 0,
     senderDomainAgeDays: typeof signals.domainAgeDays === "number" ? signals.domainAgeDays : null,
     contentPhraseCount: 0,
+    attachmentsScanned: signals.attachmentSignals?.attachmentsScanned ?? 0,
+    attachmentsFlagged: 0,
     severity: "Low"
   };
 
@@ -229,55 +244,40 @@ function computeTrustScore(signals) {
       flaggedCount += 1;
       summary.links.push({ label: `Link domain ${d.domain} was registered only ${d.ageDays} days ago`, delta: null });
     }
-    if (ls.insecureSchemeCount > 0) {
-      rawLinkPenalty += ls.insecureSchemeCount * SCORE_WEIGHTS.LINK_INSECURE_SCHEME;
-      flaggedCount += ls.insecureSchemeCount;
-      summary.links.push({ label: `${ls.insecureSchemeCount} link(s) use plain http:// instead of https://`, delta: null });
+    if (ls.noHttpsCount > 0) {
+      rawLinkPenalty += ls.noHttpsCount * SCORE_WEIGHTS.LINK_NO_HTTPS;
+      flaggedCount += ls.noHttpsCount;
+      summary.links.push({ label: `${ls.noHttpsCount} link(s) use unencrypted http:// instead of https://`, delta: null });
     }
-    for (const domain of ls.mixedScriptDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_MIXED_SCRIPT;
+    for (const d of ls.homographDomains || []) {
+      rawLinkPenalty += SCORE_WEIGHTS.LINK_HOMOGRAPH;
       flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${domain} mixes Latin with another alphabet (Cyrillic/Greek) — a common homograph trick`, delta: null });
+      summary.links.push({ label: `Link domain ${d.domain} uses encoded/mixed-script characters (possible homograph/lookalike domain)`, delta: null });
     }
-    for (const domain of ls.punycodeDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_PUNYCODE;
+    for (const d of ls.suspiciousTldDomains || []) {
+      rawLinkPenalty += SCORE_WEIGHTS.LINK_SUSPICIOUS_TLD;
       flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${domain} uses punycode (xn--) encoding`, delta: null });
+      summary.links.push({ label: `Link domain ${d.domain} uses a .${d.tld} domain, a TLD frequently abused for throwaway phishing sites`, delta: null });
     }
     for (const d of ls.brandImpersonationDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_BRAND_IMPERSONATION;
       flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} contains "${d.brand}" but isn't actually that domain`, delta: null });
+      summary.links.push({ label: `Link domain ${d.domain} uses "${d.brand}" in its name but isn't ${d.brand}'s real domain`, delta: null });
     }
-    for (const f of ls.suspiciousStructureFindings || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_SUSPICIOUS_STRUCTURE;
+    if (ls.redirectParamCount > 0) {
+      rawLinkPenalty += ls.redirectParamCount * SCORE_WEIGHTS.LINK_REDIRECT_PARAM;
+      flaggedCount += ls.redirectParamCount;
+      summary.links.push({ label: `${ls.redirectParamCount} link(s) carry an open-redirect-style parameter to another URL`, delta: null });
+    }
+    for (const d of ls.maliciousDownloadLinks || []) {
+      rawLinkPenalty += SCORE_WEIGHTS.LINK_MALICIOUS_DOWNLOAD;
       flaggedCount += 1;
-      summary.links.push({ label: `Suspicious link structure: ${f.flag}`, delta: null });
+      summary.links.push({ label: `Link points to a file that looks like a ${d.reason}`, delta: null });
     }
-    for (const f of ls.maliciousExtensionLinks || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_MALICIOUS_EXTENSION;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link points to a downloadable .${f.extension} file — a common malware delivery pattern`, delta: null });
-    }
-    for (const domain of ls.blacklistedDomains || []) {
+    for (const d of ls.blacklistedDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_BLACKLISTED;
       flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${domain} is flagged on a threat-intelligence blocklist`, delta: null });
-    }
-    for (const u of ls.unreachableOrInvalidTls || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_UNREACHABLE;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${u.domain} could not be reached securely (${u.error})`, delta: null });
-    }
-    for (const r of ls.redirectedDomains || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_REDIRECTED_HOST;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${r.domain} redirects to a different domain (${r.finalUrl})`, delta: null });
-    }
-    for (const d of ls.liveDownloadLinks || []) {
-      rawLinkPenalty += SCORE_WEIGHTS.LINK_LIVE_DOWNLOAD;
-      flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} serves a direct file download (${d.contentType})`, delta: null });
+      summary.links.push({ label: `Link domain ${d.domain} matches a known-malicious domain list`, delta: null });
     }
 
     stats.linksFlagged = flaggedCount;
@@ -289,6 +289,19 @@ function computeTrustScore(signals) {
     }
   }
 
+  const as = signals.attachmentSignals;
+  if (as && as.riskyAttachments && as.riskyAttachments.length > 0) {
+    let rawAttachmentPenalty = 0;
+    for (const a of as.riskyAttachments) {
+      rawAttachmentPenalty += SCORE_WEIGHTS.ATTACHMENT_RISKY_EXTENSION;
+      summary.attachments.push({ label: `Attachment "${a.filename}" looks like a ${a.reason}`, delta: null });
+    }
+    stats.attachmentsFlagged = as.riskyAttachments.length;
+    const cappedAttachmentPenalty = Math.max(rawAttachmentPenalty, SCORE_WEIGHTS.ATTACHMENT_RISK_CAP);
+    score += cappedAttachmentPenalty;
+    summary.attachments.push({ label: "Combined attachment risk applied to score", delta: cappedAttachmentPenalty });
+  }
+
   score = Math.max(0, Math.min(100, score));
 
   let outcome;
@@ -298,7 +311,7 @@ function computeTrustScore(signals) {
 
   stats.severity = severityLabel(score);
 
-  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
+  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.attachments, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
   const verdict = buildVerdict(outcome, summary, false);

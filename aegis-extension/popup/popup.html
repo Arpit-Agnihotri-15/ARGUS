@@ -90,18 +90,15 @@
       <li><strong>Membrane 1 — Authentication:</strong> SPF record check via DNS-over-HTTPS.</li>
       <li><strong>Membrane 2 — Visual similarity:</strong> typosquat detection on sender domain and links.</li>
       <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
-      <li><strong>Content &amp; link scan:</strong> keyword and deep link-reputation checks (homograph/
-        punycode, brand impersonation, suspicious structure, malicious downloads, blacklist,
-        live HTTPS/redirect check) layered on top, run in parallel with the sender checks and
-        shown in the same header as soon as the email opens — never a second, separate banner.</li>
+      <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top, run
+        in parallel with the sender checks and shown in the same header as soon as the email opens.</li>
     </ul>
     <p class="small">
       Gmail/Outlook's own Spam/Not-Spam classification is treated as one minor signal among many —
-      never the deciding factor. If A.E.G.I.S.'s own checks find something wrong, the header says
-      so directly (e.g. "Dangerous links" or "High-risk sender"), independent of how the mail
-      platform classified the message.
+      never the deciding factor. The score you see is always evidence-based, combining sender
+      authentication, domain age, typosquat/homograph checks, content, and link analysis.
     </p>
-    <p class="muted small">Version 0.10.0</p>
+    <p class="muted small">Version 0.9.0</p>
   </section>
 
   <!-- HELP TAB -->

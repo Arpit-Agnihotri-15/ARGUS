@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "A.E.G.I.S.",
-  "version": "0.10.0",
+  "version": "0.12.0",
   "description": "A.E.G.I.S. \u2013 Anti-Phishing Email Gateway & Intelligence System. Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
@@ -9,10 +9,7 @@
     "https://outlook.live.com/*",
     "https://outlook.office.com/*",
     "https://cloudflare-dns.com/*",
-    "https://family.cloudflare-dns.com/*",
-    "https://rdap.org/*",
-    "http://*/*",
-    "https://*/*"
+    "https://rdap.org/*"
   ],
   "background": {
     "service_worker": "background.js"

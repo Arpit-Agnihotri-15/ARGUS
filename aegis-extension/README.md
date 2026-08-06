@@ -3,52 +3,37 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
-## v0.10 changelog — round-7 fixes
+## v0.10 changelog — round-7 fixes ("Run scans together" + "Strengthen URL analysis")
 
-**#11 — Two conflicting headers shown on the same message**
-Reported as: a message showed one banner ("Verified sender — 100 — Safe Inbox, 0 links scanned")
-immediately, then a second, contradictory banner ("Unfamiliar links — 40 — Inbox + Warning, 3
-links scanned/4 flagged") appeared stacked above it for the *same* email — different scores,
-different link counts, both visible at once. Root cause: Gmail occasionally swaps out the open
-message's DOM subtree a moment after it first renders (most visibly when the "AI Overview" panel
-or smart-reply suggestions finish loading), replacing our sender `<span>` with a fresh element
-that carried none of the "already scanned" bookkeeping. The scan pipeline re-ran from scratch, and
-because its new `containerEl` reference didn't match the one the first header was inserted into,
-the code that looked for "the existing header to replace" came up empty — so the new result got
-**prepended as a second header** instead of replacing the first one. Fixed:
-- `content.js` now derives a stable, content-based identity for each open message
-  (`getMessageKey()` — Gmail's own `data-message-id`/`data-legacy-message-id` when present,
-  otherwise a hash of sender+subject+opening body text) instead of relying on DOM node identity.
-- Header insertion (`insertHeader()`) is now idempotent: it always removes *any* existing header
-  tagged with that message's key anywhere in the document before inserting the new one — so there
-  is exactly one header per message, always showing the single latest, complete result (sender +
-  URL analysis together), never two conflicting banners.
-- While a scan is in flight the single header shows a "(scanning…)" state and is then updated in
-  place with the full result — never a separate "loading" banner alongside a "done" one.
+**Email + URL scanning now run together, in one header, automatically**
+Auto-scanning the open message defaults ON (email analysis and URL/link analysis start the
+moment the email is opened — no click on the sender's "to me ▾" dropdown or any other
+interaction required), and results from both are shown in a single A.E.G.I.S. header/card.
+Root cause of the old "Links scanned: 0 until you click the dropdown" behavior: the very first
+automatic scan sometimes ran a beat before Gmail finished laying out the message body, so link
+extraction found 0 links at that moment and the scan was marked done. `extractFreshLinksAndText()`
+now re-samples the live DOM a few times, milliseconds apart, when the first pass finds 0 links but
+a body element exists — see `content.js`.
 
-**#12 — Strengthened URL analysis, wired into the score**
-`lib/linkAnalysis.js` now runs a much deeper set of checks per link, all feeding the same combined
-score (see `lib/trustScore.js` for the new weights):
-- **Local, free, every scan** (`lib/urlDeepScan.js`): non-HTTPS scheme, IPv4 *and* IPv6 literal
-  hosts, homograph/mixed-script domains (Latin mixed with Cyrillic/Greek), punycode (`xn--`)
-  domains, brand impersonation via literal substring in a subdomain (e.g.
-  `paypal.com.verify-access.net`, distinct from the existing fuzzy typosquat check), suspicious
-  URL structure (embedded userinfo/credential spoofing, open-redirect-style parameters,
-  unusually deep subdomain chains), and risky download extensions (`.exe`, `.scr`, `.js`, `.apk`,
-  etc.) at the end of the path.
-- **Network, capped + cached, up to 5 unique link domains per email** (`lib/threatIntel.js`):
-  a blacklist/threat-intelligence check via Cloudflare's malware-blocking DNS-over-HTTPS resolver,
-  and a live HEAD-only, no-cookie reachability check against the link's own destination — the one
-  check in the pipeline that confirms HTTPS/TLS is genuinely valid (not just that the string starts
-  with "https://"), follows redirects to see the real final destination, and flags direct-download
-  responses before the link is ever clicked. See `lib/threatIntel.js`'s header comment for the full
-  privacy/permission notes on this specific check.
-- `manifest.json` now requests `http://*/*` / `https://*/*` (needed for the live-reachability check
-  to read cross-origin responses) and `family.cloudflare-dns.com` (the blacklist resolver).
-- Sender vs. Gmail's own spam flag: unchanged from v0.9 — the platform's classification still
-  carries only a small, fixed weight and never overrides the evidence-based pipeline. If
-  A.E.G.I.S.'s *own* checks find something wrong, the header says so directly, independent of how
-  Gmail classified the message.
+**URL analysis deepened — `lib/linkAnalysis.js`**
+On top of the original 5 checks (IP-literal URLs, shorteners, anchor-text mismatch, link-domain
+typosquat, link-domain age via RDAP), every link is now also checked for:
+- Missing HTTPS (plain `http://`)
+- Punycode (`xn--`) or mixed-script hostnames — the standard IDN homograph-attack setup
+- Suspicious/free TLDs disproportionately used for throwaway phishing registrations
+- Brand impersonation — a protected brand's name appearing in a domain that isn't actually
+  that brand (`paypal-secure-login.verify-x.com`), independent of the Levenshtein typosquat check
+- Open-redirect-style query parameters (`?redirect=https://...`)
+- Malicious-looking downloads — executable/script/macro extensions, or a double-extension
+  disguise like `invoice.pdf.exe`
+- A blacklist hook (`KNOWN_MALICIOUS_DOMAINS`) ready to wire up to a real threat-intel feed
+
+All of these feed the same combined, capped link-risk penalty in `computeTrustScore()`, so URL
+analysis is fully part of the one evidence-based final score — not a separate check or verdict.
+Two of the above are explicitly heuristic rather than authoritative (see the comment block at the
+top of `lib/linkAnalysis.js`): the redirect check looks at the URL's own query string rather than
+following the chain, and the blacklist is a static local list rather than a live feed — both
+because this extension deliberately never fetches arbitrary link destinations or phones data home.
 
 ## v0.9 changelog — round-6 fixes
 

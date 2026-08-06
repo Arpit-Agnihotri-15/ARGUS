@@ -1,19 +1,24 @@
 /**
  * Background service worker (Manifest V3).
  *
- * v0.10 (round-7): "strengthen URL analysis" — analyzeLinks() (lib/linkAnalysis.js)
- * now also runs the local structural checks in lib/urlDeepScan.js (homograph/
- * mixed-script, punycode, brand-impersonation substring, suspicious URL
- * structure, risky download extensions) plus two network checks from
- * lib/threatIntel.js: a blacklist/threat-intelligence DNS check and a live
- * HEAD-only reachability/HTTPS-validity/redirect check against the link's
- * own destination. The latter two are injected here as `checkBlacklistFn`/
- * `checkUrlLiveFn` so linkAnalysis.js itself stays network-call-agnostic
- * (same DI pattern as getCached/setCached). See lib/threatIntel.js for the
- * privacy/permission notes on the live-reachability check specifically —
- * it's the one check in the pipeline that contacts the link's own server.
+ * v0.12 (round-10): scoreSender() now also accepts `attachments` (filenames
+ * extracted from Gmail's download_url DOM attribute by content.js) and runs
+ * them through analyzeAttachments() from lib/linkAnalysis.js, feeding an
+ * `attachmentSignals` object into computeTrustScore() alongside the
+ * existing linkSignals — same evidence-based-scoring pattern, one more
+ * membrane. See lib/linkAnalysis.js and lib/trustScore.js for the actual
+ * risk logic; this file just wires the new field through.
+ *
+ * v0.10 (round-7 fix): no changes to scoreSender()'s own logic — it already
+ * ran email analysis (SPF/domain age) and URL/link analysis concurrently as
+ * of v0.9 (see below). This round's work is entirely inside
+ * analyzeLinks()/lib/linkAnalysis.js, which now performs a broader set of
+ * URL checks (HTTPS, homograph/punycode, suspicious TLDs, brand
+ * impersonation, redirect params, malicious downloads, blacklist hook) that
+ * flow into the same computeTrustScore() call below, unchanged.
  *
  * v0.9 (round-6 fix): two changes to scoreSender():
+ *
  * 1. Gmail/Outlook's native spam flag no longer short-circuits the pipeline.
  *    Previously `nativeSpamFlag` returned immediately with a fixed score of 5
  *    and skipped SPF, domain age, typosquat, content, and link analysis
@@ -33,10 +38,7 @@
  * waiting on a slow WHOIS-style lookup. SPF is still checked (Cloudflare's
  * DoH is fast and cheap) so OTP mail isn't scored blind on authenticity.
  */
-importScripts(
-  "lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js",
-  "lib/confusables.js", "lib/urlDeepScan.js", "lib/threatIntel.js", "lib/linkAnalysis.js"
-);
+importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js");
 
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
 
@@ -52,7 +54,7 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp, forceFresh }) {
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
 
   if (isKnownContact) {
@@ -66,22 +68,10 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   // possibly-hours-old cached result with no visible difference.
   let cached = forceFresh ? null : await getCached(cacheKey);
 
-  // OTP fast-lane also skips ALL link-level network checks (domain-age,
-  // blacklist, live-reachability) — a time-sensitive code shouldn't wait on
-  // any of them. Still runs every local/free link check (IP-literal,
-  // shortener, anchor-mismatch, typosquat, homograph, brand impersonation,
-  // suspicious structure, risky extensions).
-  //
-  // forceFresh (explicit rescans) omits getCached/setCached so link-level
-  // domain-age/blacklist/live-reachability results are re-checked fresh too,
-  // same as the sender-domain cache above.
-  const linkDeps = isLikelyOtp
-    ? { skipDomainAge: true }
-    : {
-        ...(forceFresh ? {} : { getCached, setCached }),
-        checkBlacklistFn: checkBlacklist,
-        checkUrlLiveFn: checkUrlLive
-      };
+  // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
+  // free local checks (IP-literal, shortener, anchor-mismatch, typosquat).
+  // forceFresh also bypasses the per-link domain-age cache for the same reason.
+  const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
 
   let dkimSpfPass, domainAgeDays, typosquat, linkSignals;
 
@@ -102,8 +92,8 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
     // this same domain later should still get a real domain-age lookup.
   } else {
     // Email analysis (SPF + sender domain age) and URL analysis (link
-    // reputation/age/blacklist/live-reachability) run concurrently — they're
-    // independent lookups, so there's no reason for one to wait on the other.
+    // reputation/age) run concurrently — they're independent lookups, so
+    // there's no reason for one to wait on the other.
     [dkimSpfPass, domainAgeDays, linkSignals] = await Promise.all([
       checkSpfRecord(domain),
       checkDomainAge(domain),
@@ -113,8 +103,15 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
     await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat });
   }
 
+  // Round-10 addition: attachment filename risk check — see
+  // lib/linkAnalysis.js's analyzeAttachments() for what this actually
+  // checks (extension/double-extension heuristics on the filename, not a
+  // scan of the attachment's actual bytes).
+  const attachmentSignals = analyzeAttachments(attachments);
+
   return computeTrustScore({
     isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, contentText, linkSignals,
+    attachmentSignals,
     nativeSpamFlag,
     provisional: isLikelyOtp && domainAgeDays === null
   });

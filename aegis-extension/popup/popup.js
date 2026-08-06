@@ -8,7 +8,7 @@ const OUTCOME_LABELS = {
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
 
 const contentEl = document.getElementById("content");
 const scanBtn = document.getElementById("scanBtn");
@@ -98,11 +98,15 @@ function renderStats(stats) {
   const ageText = typeof stats.senderDomainAgeDays === "number"
     ? stats.senderDomainAgeDays + " days"
     : "Unknown";
+  const attachmentLine = stats.attachmentsScanned > 0
+    ? `<li>Attachments scanned: ${stats.attachmentsScanned} · flagged: ${stats.attachmentsFlagged}</li>`
+    : "";
   return `
     <div class="pd-summary-row">
       <span class="pd-summary-label">Stats</span>
       <ul class="pd-summary-items">
         <li>Links scanned: ${stats.linksScanned} · flagged: ${stats.linksFlagged}</li>
+        ${attachmentLine}
         <li>Sender domain age: ${ageText}</li>
         <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
         <li>Severity: ${stats.severity}</li>
@@ -130,6 +134,23 @@ function renderResult(result) {
       </div>`
     : "";
 
+  const riskyFilenames = new Set((result.stats?.attachmentsFlagged > 0 && result.summary?.attachments)
+    ? result.summary.attachments
+        .map(item => (item.label.match(/^Attachment "(.+)" looks like/) || [])[1])
+        .filter(Boolean)
+    : []);
+  const attachmentsHtml = (result.attachments && result.attachments.length)
+    ? `<div class="pd-links-section">
+        <h2>Attachments (${result.attachments.length})</h2>
+        <ul class="breakdown">
+          ${result.attachments.slice(0, 10).map(a => {
+            const flagged = riskyFilenames.has(a.filename);
+            return `<li>${flagged ? "⚠️ " : ""}${a.filename}${flagged ? " — flagged" : ""}</li>`;
+          }).join("")}
+        </ul>
+      </div>`
+    : "";
+
   contentEl.innerHTML = `
     <div class="sender">${result.email}</div>
     <div class="pd-gauge-wrap">
@@ -143,6 +164,7 @@ function renderResult(result) {
     </div>
     <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(result.stats)}</div>
     ${linksHtml}
+    ${attachmentsHtml}
   `;
   scanBtn.textContent = "Rescan this email";
 }
