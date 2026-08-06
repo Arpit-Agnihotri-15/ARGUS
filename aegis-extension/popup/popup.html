@@ -8,7 +8,6 @@
 <body>
   <div class="pd-header">
     <h1>A.E.G.I.S.</h1>
-    <p class="pd-header-subtitle">Anti-Phishing Email Gateway &amp; Intelligence System</p>
   </div>
 
   <nav class="pd-tabs">
@@ -43,11 +42,9 @@
     <div id="consentPanel" class="pd-consent-panel pd-hidden">
       <p class="pd-consent-title">Allow this scan?</p>
       <p class="pd-consent-body">
-        This checks <strong id="consentEmail"></strong>'s sending domain against anonymous,
-        content-free lookups (SPF, DMARC, and domain age), scans and analyzes every link
-        (reputation, age, HTTPS, redirects, homograph/brand impersonation, and more), and runs a
-        local content check. No email content is sent anywhere. Access applies only to this email
-        while it stays open.
+        This checks <strong id="consentEmail"></strong>'s sending domain against two anonymous,
+        content-free lookups (SPF record + domain age), scans links, and runs a local typosquat
+        check. No email content is sent anywhere. Access applies only to this email while it stays open.
       </p>
       <div class="pd-consent-actions">
         <button id="consentAllow" class="pd-btn pd-btn-primary">Allow</button>
@@ -67,7 +64,7 @@
       <span>Auto-scan opened emails</span>
       <input type="checkbox" id="autoScanCheckbox" />
     </label>
-    <p class="muted small">On by default. Email and URL scanning start together the moment a message opens — no need to click a "Scan" button or expand any dropdown first. Turn this off if you'd rather confirm consent before each scan; an unscanned email then shows a "Not yet scanned" header with a Scan button.</p>
+    <p class="muted small">On by default. Sender authentication and URL/link analysis both start the moment you open an email — no click required — and their results appear together in one header. Turn this off if you'd rather confirm each scan yourself first ("Not yet scanned" header with a Scan button).</p>
     <label class="pd-toggle-row">
       <span>Auto-scan inbox list (tags on rows)</span>
       <input type="checkbox" id="autoScanListCheckbox" />
@@ -77,29 +74,34 @@
 
   <!-- ABOUT TAB -->
   <section id="tab-about" class="pd-tab-panel">
-    <h2>What this is</h2>
+    <h2>A.E.G.I.S.</h2>
+    <p class="small pd-about-tagline">Anti-Phishing Email Gateway &amp; Intelligence System</p>
     <p class="small">
-      <strong>A.E.G.I.S. — Anti-Phishing Email Gateway &amp; Intelligence System</strong> checks
-      incoming Gmail/Outlook mail for signs of spoofing, scams, and phishing — entirely on your
-      device. Instead of a binary "block or allow," it gives every email a 0–100 trust score with
-      a plain-English explanation, so you can make an informed call on borderline mail instead of
-      just guessing or losing legitimate messages to an overly aggressive filter. Email content
-      and every link in it are scanned together as soon as you open a message, and the results are
-      shown in one combined header — you don't need to expand any dropdown or click through to
-      see link findings separately.
+      A.E.G.I.S. is a browser extension that checks incoming Gmail/Outlook mail for signs of
+      spoofing, scams, and phishing — entirely on your device. Instead of a binary "block or
+      allow," it gives every email a 0–100 trust score with a plain-English explanation, so you
+      can make an informed call on borderline mail instead of just guessing or losing legitimate
+      messages to an overly aggressive filter.
     </p>
-    <h2>How the score is calculated</h2>
-    <p class="small">Every membrane below feeds into one evidence-based score — no single signal decides the outcome by itself. Notably, the mail platform's own Spam/Not-Spam classification is treated as minor supporting evidence, not a verdict: it carries a small, fixed weight alongside everything else, so a platform's spam folder being wrong (in either direction) can't unilaterally decide the result.</p>
+    <h2>How it works</h2>
+    <p class="small">Four membranes, entirely local — no email content is ever sent to a server:</p>
     <ul class="pd-about-list">
-      <li><strong>Whitelist:</strong> known contacts bypass all checks.</li>
-      <li><strong>Authentication:</strong> SPF + DMARC record checks via DNS-over-HTTPS.</li>
-      <li><strong>Visual similarity:</strong> Levenshtein/homoglyph typosquat detection on sender domain and links.</li>
-      <li><strong>Domain age:</strong> RDAP lookup for newly-registered domains, with a name-match check so a failed/ambiguous lookup shows "Unknown" instead of a wrong number.</li>
-      <li><strong>Content check:</strong> local, regex-based scan for urgency/reward/scam phrasing (not a live ML model — see Help for the honest limitation).</li>
-      <li><strong>Deep link analysis:</strong> HTTPS/insecure transport, redirect-following, shortened URLs, IP-literal links, suspicious TLDs and query parameters, malicious download extensions, brand impersonation, and anchor-text mismatches.</li>
-      <li><strong>Platform signal:</strong> Gmail/Outlook's own spam classification, weighted minimally.</li>
+      <li><strong>Membrane 0 — Whitelist:</strong> known contacts bypass all checks.</li>
+      <li><strong>Membrane 1 — Authentication:</strong> SPF record check via DNS-over-HTTPS.</li>
+      <li><strong>Membrane 2 — Visual similarity:</strong> typosquat detection on sender domain and links.</li>
+      <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
+      <li><strong>Content &amp; link scan:</strong> keyword and deep link-reputation checks (homograph/
+        punycode, brand impersonation, suspicious structure, malicious downloads, blacklist,
+        live HTTPS/redirect check) layered on top, run in parallel with the sender checks and
+        shown in the same header as soon as the email opens — never a second, separate banner.</li>
     </ul>
-    <p class="muted small">Version 0.8.0</p>
+    <p class="small">
+      Gmail/Outlook's own Spam/Not-Spam classification is treated as one minor signal among many —
+      never the deciding factor. If A.E.G.I.S.'s own checks find something wrong, the header says
+      so directly (e.g. "Dangerous links" or "High-risk sender"), independent of how the mail
+      platform classified the message.
+    </p>
+    <p class="muted small">Version 0.10.0</p>
   </section>
 
   <!-- HELP TAB -->
@@ -111,7 +113,6 @@
       <li>Check the Zones tab for a consolidated view of every flagged sender.</li>
       <li>"Trust this sender" on a quarantined email adds them to your whitelist.</li>
       <li>OTP-style emails are checked on a faster path and may show fewer domain-age details by design.</li>
-      <li>Content-risk and link-heuristic checks are local pattern/rule-based detection, not a live threat-intelligence feed or a trained AI model — every flag shown has a specific, stated reason.</li>
     </ul>
   </section>
 

@@ -1,39 +1,39 @@
 /**
  * Link Reputation Analysis (feeds the Trust Score Engine's "links" category)
  *
- * Checks performed per email, from the extracted {href, text} pairs the
- * content script already has in the DOM, plus (v0.8) deeper local URL
- * heuristics and an optional live-reachability check:
+ * v0.10 — "strengthen URL analysis" round:
+ * Checks now performed per email, split into two tiers:
  *
- * 1. IP-literal URLs        — href host is a raw IP instead of a domain
- * 2. URL shorteners          — known shortener domains that hide the real target
- * 3. Anchor-text mismatch    — visible link text names one domain, href goes elsewhere
- * 4. Link-domain typosquat/  — reuses the same Levenshtein/homoglyph check as sender
- *    homograph attack          domains (lib/confusables.js)
- * 5. Link-domain age         — reuses RDAP (Membrane 3), capped to a few unique domains
- *    per email so a newsletter with 20 links to the same domain doesn't cost 20 lookups.
- * 6. Insecure transport      — plain http:// instead of https://
- * 7. Suspicious TLD          — TLD disproportionately used in abuse campaigns
- * 8. Suspicious parameters   — open-redirect-style query params (?url=, ?next=, ...)
- * 9. Malicious download ext  — .exe/.scr/.apk/etc. offered directly from the link
- * 10. Brand impersonation    — a protected brand name stuffed into an unrelated domain/path
- * 11. Live redirect check    — background-only: follows the link and reports whether it
- *     lands on http instead of https, or redirects to an entirely different domain
- *     (Membrane 5, lib/urlLive.js) — capped the same way as domain-age lookups.
+ * Local / free (every link, every scan, no network):
+ * 1. IP-literal URLs (IPv4 and IPv6)  — href host is a raw IP instead of a domain
+ * 2. Non-HTTPS scheme                  — plain http:// links
+ * 3. URL shorteners                    — known shortener domains that hide the real target
+ * 4. Anchor-text mismatch              — visible link text names one domain, href goes elsewhere
+ * 5. Link-domain typosquat/homograph   — reuses the Levenshtein/confusables skeleton check
+ * 6. Mixed-script domain               — Latin mixed with Cyrillic/Greek, independent of any
+ *    specific brand match (lib/urlDeepScan.js)
+ * 7. Punycode domain                   — xn-- labels, often paired with #6
+ * 8. Brand impersonation substring     — real brand name literally present in a subdomain/label
+ *    on a domain that isn't actually that brand's (lib/urlDeepScan.js)
+ * 9. Suspicious URL structure          — embedded userinfo/credentials, unusually deep subdomain
+ *    chains, open-redirect-style parameters (lib/urlDeepScan.js)
+ * 10. Risky download extension         — .exe/.scr/.js/.apk/etc. at the end of the path
  *
- * All network-backed checks (5 and 11) are capped and run in parallel with each other
- * and with the sender-level SPF/DMARC/RDAP checks in background.js, so total scan time
- * is bounded by the slowest single lookup rather than the sum of all of them.
+ * Network, capped + cached (a handful of unique link domains per email):
+ * 11. Link-domain age                  — reuses RDAP, same as Membrane 3
+ * 12. Blacklist / threat intelligence  — Cloudflare malware-blocking DoH resolver (lib/threatIntel.js)
+ * 13. Live reachability + HTTPS/TLS validity + redirect destination + malicious-download
+ *     sniffing via Content-Type/Content-Disposition (lib/threatIntel.js)
  */
 
-var SHORTENER_DOMAINS = new Set([
+const SHORTENER_DOMAINS = new Set([
   "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly",
   "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at",
-  "tiny.cc", "rb.gy", "shrtco.de", "s.id", "v.gd", "lnkd.in", "qr.ae"
+  "rb.gy", "tiny.cc", "s.id", "v.gd", "shrtco.de", "chilp.it", "clck.ru"
 ]);
-var IPV4_REGEX = /^(\d{1,3}\.){3}\d{1,3}$/;
-var MAX_DOMAIN_AGE_CHECKS = 5; // cap network calls per email
-var MAX_LIVE_CHECKS = 3; // live redirect/HTTPS follow is the priciest check — cap tighter
+const IPV4_REGEX = /^(\d{1,3}\.){3}\d{1,3}$/;
+const IPV6_LITERAL_REGEX = /^\[[0-9a-f:]+\]$/i;
+const MAX_NETWORK_CHECKS = 5; // shared cap across domain-age / blacklist / live-reachability calls per email
 
 function extractHostname(href) {
   try {
@@ -48,110 +48,143 @@ function extractDomainFromText(text) {
   return match ? match[0].toLowerCase() : null;
 }
 
+function isIpHost(hostname) {
+  return IPV4_REGEX.test(hostname) || IPV6_LITERAL_REGEX.test(hostname);
+}
+
 /**
- * deps = { getCached, setCached, skipDomainAge, skipLiveCheck } —
- * background.js's storage-backed cache helpers, reused here under a
- * separate "linkAge:" key namespace so link-domain lookups never collide
- * with the sender-domain cache entries.
+ * deps = {
+ *   getCached, setCached           — background.js's storage-backed cache helpers,
+ *                                    reused here under a "linkAge:"/"linkIntel:" key
+ *                                    namespace so link lookups never collide with the
+ *                                    sender-domain cache entries.
+ *   skipDomainAge: boolean         — OTP fast-lane: skip *all* network checks entirely
+ *                                    (domain age, blacklist, live-reachability) — a
+ *                                    time-sensitive code shouldn't wait on any of them.
+ *   checkBlacklistFn, checkUrlLiveFn — injected from lib/threatIntel.js via background.js,
+ *                                    so this file stays network-call-agnostic/testable
+ *                                    (same DI pattern already used for getCached/setCached).
+ * }
  */
 async function analyzeLinks(links, deps = {}) {
   const result = {
     ipLiteralCount: 0,
+    insecureSchemeCount: 0,
     shortenerCount: 0,
     anchorMismatchCount: 0,
     typosquatDomains: [],
     youngDomains: [],
-    insecureHttpCount: 0,
-    suspiciousTldCount: 0,
-    suspiciousParamCount: 0,
-    maliciousDownloadCount: 0,
+    mixedScriptDomains: [],
+    punycodeDomains: [],
     brandImpersonationDomains: [],
-    insecureRedirectDomains: [],
-    crossDomainRedirects: [],
+    suspiciousStructureFindings: [],
+    maliciousExtensionLinks: [],
+    blacklistedDomains: [],
+    unreachableOrInvalidTls: [],
+    redirectedDomains: [],
+    liveDownloadLinks: [],
     linksScanned: links ? links.length : 0
   };
   if (!links || links.length === 0) return result;
 
   const uniqueHostnames = new Set();
-  const protectedBrands = (typeof PROTECTED_BRAND_DOMAINS !== "undefined") ? PROTECTED_BRAND_DOMAINS : [];
-  const flaggedBrandDomains = new Set();
 
   for (const link of links) {
     const hostname = extractHostname(link.href);
     if (!hostname) continue;
     uniqueHostnames.add(hostname);
 
-    if (IPV4_REGEX.test(hostname)) result.ipLiteralCount++;
+    if (isIpHost(hostname)) result.ipLiteralCount++;
     if (SHORTENER_DOMAINS.has(hostname)) result.shortenerCount++;
+    if (link.href.toLowerCase().startsWith("http://")) result.insecureSchemeCount++;
 
     const textDomain = extractDomainFromText(link.text);
     if (textDomain && textDomain !== hostname && !hostname.endsWith(`.${textDomain}`) && hostname !== textDomain) {
       result.anchorMismatchCount++;
     }
 
-    // Deeper local URL heuristics (Membrane 4) — HTTPS, suspicious TLD,
-    // open-redirect params, malicious download extensions, brand-in-path.
-    if (typeof analyzeUrlLocal === "function") {
-      const local = analyzeUrlLocal(link, protectedBrands);
-      if (local.isInsecureHttp) result.insecureHttpCount++;
-      if (local.isSuspiciousTld) result.suspiciousTldCount++;
-      if (local.hasRedirectParam) result.suspiciousParamCount++;
-      if (local.hasMaliciousDownloadExt) result.maliciousDownloadCount++;
-      if (local.brandImpersonation && !flaggedBrandDomains.has(hostname)) {
-        flaggedBrandDomains.add(hostname);
-        result.brandImpersonationDomains.push({ domain: hostname, brand: local.brandImpersonation.brand });
+    const structureFlags = checkSuspiciousStructure(link.href);
+    for (const flag of structureFlags) {
+      result.suspiciousStructureFindings.push({ href: link.href, flag });
+    }
+
+    const riskyExt = checkMaliciousDownloadExtension(link.href);
+    if (riskyExt) {
+      result.maliciousExtensionLinks.push({ href: link.href, extension: riskyExt });
+    }
+  }
+
+  // Homograph / punycode / brand-impersonation / typosquat checks are pure/
+  // local — cheap enough to run for every unique hostname, every scan.
+  for (const hostname of uniqueHostnames) {
+    if (hasMixedScript(hostname)) result.mixedScriptDomains.push(hostname);
+    if (isPunycode(hostname)) result.punycodeDomains.push(hostname);
+
+    const impersonated = checkBrandImpersonationSubstring(hostname, PROTECTED_BRAND_DOMAINS);
+    if (impersonated) result.brandImpersonationDomains.push({ domain: hostname, brand: impersonated });
+
+    if (!isIpHost(hostname)) {
+      const match = checkTyposquat(hostname);
+      if (match.score >= 0.82) {
+        result.typosquatDomains.push({ domain: hostname, brand: match.brand, score: match.score });
       }
     }
   }
 
-  // Typosquat/homograph check is pure/local — cheap enough to run for every unique hostname
-  for (const hostname of uniqueHostnames) {
-    const match = checkTyposquat(hostname);
-    if (match.score >= 0.82) {
-      result.typosquatDomains.push({ domain: hostname, brand: match.brand, score: match.score });
-    }
-  }
-
-  // OTP fast-lane (issue #1): skip RDAP/live-check for link domains entirely
-  // — a time-sensitive code shouldn't wait on WHOIS-style lookups. Every
-  // local check above still ran.
+  // OTP fast-lane (issue #1): skip every network check for link domains
+  // entirely — a time-sensitive code shouldn't wait on WHOIS-style lookups,
+  // blacklist DNS, or live reachability checks. All local checks above
+  // still ran.
   if (deps.skipDomainAge) return result;
 
-  // Network calls are capped and run together (domain-age RDAP + live
-  // redirect/HTTPS follow) so total link-scan time is bounded by the
-  // slowest single lookup, not the sum of all of them.
-  const ageCandidates = Array.from(uniqueHostnames)
-    .filter(h => !SHORTENER_DOMAINS.has(h) && !IPV4_REGEX.test(h))
-    .slice(0, MAX_DOMAIN_AGE_CHECKS);
+  const candidates = Array.from(uniqueHostnames)
+    .filter(h => !SHORTENER_DOMAINS.has(h) && !isIpHost(h))
+    .slice(0, MAX_NETWORK_CHECKS);
 
-  const liveCandidates = deps.skipLiveCheck ? [] : links
-    .filter(l => {
-      const h = extractHostname(l.href);
-      return h && !IPV4_REGEX.test(h);
-    })
-    .slice(0, MAX_LIVE_CHECKS);
+  // Domain age, blacklist status, and live reachability/HTTPS/redirect
+  // checks all run together (per domain, and across domains) rather than
+  // waiting on one another — same "run in parallel" principle applied at
+  // this layer as background.js applies to email vs. URL analysis overall.
+  await Promise.all(candidates.map(async (hostname) => {
+    const ageCacheKey = `linkAge:${hostname}`;
+    const intelCacheKey = `linkIntel:${hostname}`;
 
-  await Promise.all([
-    ...ageCandidates.map(async (hostname) => {
-      const cacheKey = `linkAge:${hostname}`;
-      let ageDays = deps.getCached ? await deps.getCached(cacheKey) : null;
+    const agePromise = (async () => {
+      let ageDays = deps.getCached ? await deps.getCached(ageCacheKey) : null;
       if (ageDays === null || ageDays === undefined) {
         ageDays = await checkDomainAge(hostname);
-        if (deps.setCached) await deps.setCached(cacheKey, ageDays);
+        if (deps.setCached) await deps.setCached(ageCacheKey, ageDays);
       }
       if (typeof ageDays === "number" && ageDays < 30) {
         result.youngDomains.push({ domain: hostname, ageDays });
       }
-    }),
-    ...liveCandidates.map(async (link) => {
-      if (typeof checkUrlLive !== "function") return;
-      const live = await checkUrlLive(link.href);
-      if (!live || !live.reachable) return; // unreachable is neutral, never a confirmed fail
-      const hostname = extractHostname(link.href);
-      if (live.finalIsHttp) result.insecureRedirectDomains.push({ domain: hostname, finalUrl: live.finalUrl });
-      if (live.redirectedToDifferentDomain) result.crossDomainRedirects.push({ domain: hostname, finalUrl: live.finalUrl });
-    })
-  ]);
+    })();
+
+    const intelPromise = (async () => {
+      if (!deps.checkBlacklistFn && !deps.checkUrlLiveFn) return;
+      let cached = deps.getCached ? await deps.getCached(intelCacheKey) : null;
+      let blacklisted = cached ? cached.blacklisted : null;
+      let live = cached ? cached.live : null;
+
+      const lookups = [];
+      if (blacklisted === null || blacklisted === undefined) {
+        if (deps.checkBlacklistFn) lookups.push(deps.checkBlacklistFn(hostname).then(v => { blacklisted = v; }));
+      }
+      const linkForHost = links.find(l => extractHostname(l.href) === hostname);
+      if ((live === null || live === undefined) && linkForHost && deps.checkUrlLiveFn) {
+        lookups.push(deps.checkUrlLiveFn(linkForHost.href).then(v => { live = v; }));
+      }
+      if (lookups.length > 0) await Promise.all(lookups);
+      if (deps.setCached) await deps.setCached(intelCacheKey, { blacklisted, live });
+
+      if (blacklisted === true) result.blacklistedDomains.push(hostname);
+      if (live && live.reachable === false) result.unreachableOrInvalidTls.push({ domain: hostname, error: live.error || "unknown" });
+      if (live && live.redirectedToDifferentHost) result.redirectedDomains.push({ domain: hostname, finalUrl: live.finalUrl });
+      if (live && live.downloadContentType) result.liveDownloadLinks.push({ domain: hostname, contentType: live.downloadContentType });
+    })();
+
+    await Promise.all([agePromise, intelPromise]);
+  }));
 
   return result;
 }
@@ -163,11 +196,11 @@ if (typeof module !== "undefined") {
   if (typeof checkDomainAge === "undefined") {
     var { checkDomainAge } = require("./rdap.js");
   }
-  if (typeof analyzeUrlLocal === "undefined") {
-    var { analyzeUrlLocal } = require("./urlAnalysis.js");
+  if (typeof hasMixedScript === "undefined") {
+    var {
+      hasMixedScript, isPunycode, checkBrandImpersonationSubstring,
+      checkSuspiciousStructure, checkMaliciousDownloadExtension
+    } = require("./urlDeepScan.js");
   }
-  if (typeof checkUrlLive === "undefined") {
-    var { checkUrlLive } = require("./urlLive.js");
-  }
-  module.exports = { analyzeLinks, extractHostname, extractDomainFromText, SHORTENER_DOMAINS, IPV4_REGEX };
+  module.exports = { analyzeLinks, extractHostname, extractDomainFromText, SHORTENER_DOMAINS, IPV4_REGEX, IPV6_LITERAL_REGEX };
 }

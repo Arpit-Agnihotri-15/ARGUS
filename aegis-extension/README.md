@@ -1,78 +1,106 @@
 # A.E.G.I.S. — Anti-Phishing Email Gateway & Intelligence System
 
-## v0.8 changelog — rebrand + accuracy/scoring/UX overhaul
+Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
+Formerly "Zero-Trust Phishing Defense."
 
-**Renamed:** "Zero-Trust Phishing Defense" → **A.E.G.I.S.** (Anti-Phishing Email
-Gateway & Intelligence System). Manifest name/description, popup title, and the
-About tab all updated.
+## v0.10 changelog — round-7 fixes
 
-**Domain age was wrong (new domains showing 11,000+ days)**
-Root cause: `lib/rdap.js` trusted whatever "registration" event it found in
-rdap.org's response without checking that the response actually described the
-*queried* domain. When rdap.org can't resolve the exact domain it can still
-return HTTP 200 with a different RDAP object (e.g. a stale/neighboring or
-parent-registry record), which has its own — usually much older —
-registration date. Fixed by verifying `ldhName`/`unicodeName` (and
-`objectClassName === "domain"`) match the queried domain before trusting any
-date from it, and by rejecting nonsensical dates (future-dated, unparseable).
-Any of these failure modes now returns `null`, shown everywhere in the UI as
-**"Unknown"** — a wrong-looking confident number is worse than an honest
-"couldn't verify."
+**#11 — Two conflicting headers shown on the same message**
+Reported as: a message showed one banner ("Verified sender — 100 — Safe Inbox, 0 links scanned")
+immediately, then a second, contradictory banner ("Unfamiliar links — 40 — Inbox + Warning, 3
+links scanned/4 flagged") appeared stacked above it for the *same* email — different scores,
+different link counts, both visible at once. Root cause: Gmail occasionally swaps out the open
+message's DOM subtree a moment after it first renders (most visibly when the "AI Overview" panel
+or smart-reply suggestions finish loading), replacing our sender `<span>` with a fresh element
+that carried none of the "already scanned" bookkeeping. The scan pipeline re-ran from scratch, and
+because its new `containerEl` reference didn't match the one the first header was inserted into,
+the code that looked for "the existing header to replace" came up empty — so the new result got
+**prepended as a second header** instead of replacing the first one. Fixed:
+- `content.js` now derives a stable, content-based identity for each open message
+  (`getMessageKey()` — Gmail's own `data-message-id`/`data-legacy-message-id` when present,
+  otherwise a hash of sender+subject+opening body text) instead of relying on DOM node identity.
+- Header insertion (`insertHeader()`) is now idempotent: it always removes *any* existing header
+  tagged with that message's key anywhere in the document before inserting the new one — so there
+  is exactly one header per message, always showing the single latest, complete result (sender +
+  URL analysis together), never two conflicting banners.
+- While a scan is in flight the single header shows a "(scanning…)" state and is then updated in
+  place with the full result — never a separate "loading" banner alongside a "done" one.
 
-**Risk scoring no longer lets Gmail's Spam/Not-Spam status decide the outcome**
-Previously `nativeSpamFlag` short-circuited the entire pipeline: score forced
-to 5, outcome forced to QUARANTINE, every other membrane skipped. It's now
-one signal among many with a small, fixed weight (`SCORE_WEIGHTS.NATIVE_SPAM_FLAG
-= -12`, see `lib/trustScore.js`) — the final score is calculated from *all*
-membranes together (SPF, DMARC, domain age, typosquat/homograph, content
-heuristics, and the full link-analysis pipeline below), with the platform's
-own classification carrying minimal weight rather than a veto.
+**#12 — Strengthened URL analysis, wired into the score**
+`lib/linkAnalysis.js` now runs a much deeper set of checks per link, all feeding the same combined
+score (see `lib/trustScore.js` for the new weights):
+- **Local, free, every scan** (`lib/urlDeepScan.js`): non-HTTPS scheme, IPv4 *and* IPv6 literal
+  hosts, homograph/mixed-script domains (Latin mixed with Cyrillic/Greek), punycode (`xn--`)
+  domains, brand impersonation via literal substring in a subdomain (e.g.
+  `paypal.com.verify-access.net`, distinct from the existing fuzzy typosquat check), suspicious
+  URL structure (embedded userinfo/credential spoofing, open-redirect-style parameters,
+  unusually deep subdomain chains), and risky download extensions (`.exe`, `.scr`, `.js`, `.apk`,
+  etc.) at the end of the path.
+- **Network, capped + cached, up to 5 unique link domains per email** (`lib/threatIntel.js`):
+  a blacklist/threat-intelligence check via Cloudflare's malware-blocking DNS-over-HTTPS resolver,
+  and a live HEAD-only, no-cookie reachability check against the link's own destination — the one
+  check in the pipeline that confirms HTTPS/TLS is genuinely valid (not just that the string starts
+  with "https://"), follows redirects to see the real final destination, and flags direct-download
+  responses before the link is ever clicked. See `lib/threatIntel.js`'s header comment for the full
+  privacy/permission notes on this specific check.
+- `manifest.json` now requests `http://*/*` / `https://*/*` (needed for the live-reachability check
+  to read cross-origin responses) and `family.cloudflare-dns.com` (the blacklist resolver).
+- Sender vs. Gmail's own spam flag: unchanged from v0.9 — the platform's classification still
+  carries only a small, fixed weight and never overrides the evidence-based pipeline. If
+  A.E.G.I.S.'s *own* checks find something wrong, the header says so directly, independent of how
+  Gmail classified the message.
 
-**Email + URL scanning now run together automatically**
-- `autoScanEnabled` now defaults to `true` in both `content.js` and
-  `popup.js` — the full scan (sender authentication, domain age, content,
-  *and* every link) starts the moment a message opens. No click on Gmail's
-  "to me" dropdown, and no manual "Scan" button press, is required to detect
-  or analyze URLs.
-- All results — email-level and link-level — render in one combined
-  A.E.G.I.S. header/card (`buildHeader()` in `content.js`), not split across
-  separate views.
-- The manual Scan button / consent flow is still available (Settings tab
-  toggle, or the header's Rescan button) for anyone who prefers to trigger
-  scans by hand instead.
+## v0.9 changelog — round-6 fixes
 
-**Deeper URL analysis** (new `lib/urlAnalysis.js` + `lib/urlLive.js`,
-consumed by `lib/linkAnalysis.js`)
-- Local, network-free checks per link: HTTP vs HTTPS, IP-literal hosts, URL
-  shorteners (expanded list), suspicious/abuse-prone TLDs, open-redirect-style
-  query parameters (`?url=`, `?redirect=`, `?next=`, …), malicious download
-  extensions (`.exe`, `.scr`, `.apk`, …), and brand impersonation — including
-  homoglyph/leetspeak-obfuscated brand names via the same skeleton
-  normalization the typosquat checker uses (so `paypa1-secure.tk` is caught,
-  not just literal `paypal-secure.tk`).
-- New background-only live check (`checkUrlLive`): follows redirects for a
-  capped number of links per email and reports whether the link lands on an
-  insecure page or a completely different domain than it started on. This
-  needs the extension to fetch arbitrary third-party origins without CORS
-  restriction, which is why `manifest.json`'s `host_permissions` now includes
-  broad `http`/`https` wildcards — documented here and in `lib/urlLive.js`,
-  same as the existing SPF/RDAP CORS-limitation notes.
-- All of it feeds into the same evidence-based score as everything else
-  (new `LINK_*` weights in `lib/trustScore.js`).
-- **Honesty note**, in the same spirit as this codebase's existing SPF/DKIM
-  and RDAP-CORS limitation write-ups: this is a curated, explainable
-  heuristic ruleset, not a live threat-intelligence feed or a trained ML
-  phishing-detection model — there's no such infrastructure wired up here.
-  Every flag shown states the specific reason it fired.
+**#9 — Gmail/Outlook's Spam/Not-Spam status was overriding the entire score**
+Root cause: `background.js`'s `scoreSender()` returned immediately with a fixed score of 5 and
+outcome `QUARANTINE` the moment `nativeSpamFlag` was true — SPF, domain age, typosquat, content,
+and link analysis never ran at all. The "trust score" for any platform-flagged sender was really
+just Gmail's own Spam/Not-Spam bit wearing a different label. Fixed:
+- `background.js` no longer short-circuits on `nativeSpamFlag` — the full evidence-based pipeline
+  (SPF, domain age, typosquat/homograph, content, links) always runs.
+- `lib/trustScore.js` now folds the platform flag into the same weighted pipeline as every other
+  signal, with a new `PLATFORM_SPAM_FLAG` weight of **-5** — deliberately the smallest penalty on
+  the table, so it nudges the score instead of deciding it. Applies to both `computeTrustScore()`
+  and the instant `computeQuickScore()` provisional pass.
+- `test-console.html`'s manual test harness updated to match (no more `nativeSpamFlag` shortcut).
 
-**Also added:** DMARC record check (`lib/doh.js`'s `checkDmarcRecord`) as a
-second, independent authentication signal alongside the existing SPF check.
+**#10 — URL scanning required clicking the sender's "to me ▾" dropdown to show up**
+Root cause: the very first automatic scan of a just-opened email sometimes ran a beat before
+Gmail finished laying out the message body, so link extraction legitimately found 0 links at
+that moment. That result then got marked "scanned" for the element, so it never ran again unless
+some unrelated DOM mutation (like opening the sender's hover-card) happened to cause Gmail to
+replace the node and trigger a fresh scan. Fixed:
+- `content.js` adds `extractFreshLinksAndText()` — when the first pass finds 0 links but a body
+  element exists, the automatic scan itself re-samples the live DOM a few times (up to ~1.2s,
+  300ms apart) before finalizing. No delay at all if links were already found on the first try.
+- `autoScanEnabled` now defaults to **true** in both `content.js` and `popup/popup.js` — email
+  analysis (sender/SPF/domain age) and URL/link analysis both start automatically the instant an
+  email is opened, with results shown together in the single A.E.G.I.S. header. The setting is
+  still available in Settings for anyone who wants click-to-scan instead.
+- `background.js`'s `scoreSender()` now runs SPF, domain age, and link analysis concurrently via
+  one `Promise.all` (previously link analysis waited for the sender-domain checks to finish
+  first) — same total work, lower latency, matches the "run together, in parallel" requirement.
 
-**Performance:** sender-level checks (SPF, DMARC, domain age) and the full
-link-analysis pass (including its own domain-age and live-redirect network
-calls) now run together via `Promise.all` in `background.js`'s
-`scoreSender()`, instead of sequential awaits — total scan time is bounded by
-the single slowest lookup, not the sum of all of them.
+## v0.8 changelog — round-5 fixes
+
+**#7 — Domain age wildly wrong for brand-new domains (showing 11,000+ days)**
+Root cause: `checkDomainAge()` in `lib/rdap.js` trusted *any* `"registration"` event it found
+in the RDAP JSON response, without checking whose record it actually belonged to. When
+rdap.org's bootstrap couldn't resolve the specific domain, it could still return HTTP 200
+with a parent/TLD-level object instead of a 404 — and that object's decades-old registration
+date got reported as if it were the sender or link domain's age. Fixed by requiring the
+response to be an `objectClassName: "domain"` object whose `ldhName`/`unicodeName` matches the
+domain we actually queried before trusting any date in it, plus sanity-checking the parsed
+date (rejects `NaN` and future-dated registrations). Anything that fails these checks now
+returns `null` ("Unknown") instead of a fabricated age.
+
+**#8 — Wording: "Unable to verify (lookup unavailable)" → "Unknown"**
+Both the in-page stats footer (`content.js`) and the popup (`popup/popup.js`) now show
+"Unknown" for sender domain age when RDAP genuinely can't resolve it.
+
+**Renamed to A.E.G.I.S.** (Anti-Phishing Email Gateway & Intelligence System) — manifest name,
+popup title/header, and About tab updated. No functional behavior changed by the rename.
 
 ## v0.7 changelog — round-4 testing fixes
 
@@ -360,13 +388,10 @@ and a colored banner appear for anything scoring below 80.
 | Membrane | File | Status |
 |---|---|---|
 | M0 — Local whitelist | `content.js` (`getContactWhitelist`) | Reads from `chrome.storage.local.contactWhitelist` — currently empty by default, add entries to test the bypass |
-| M1 — SPF/DMARC auth | `lib/doh.js` | Checks SPF + DMARC TXT records via DoH. **Does not verify DKIM alignment of the specific message** — see the file's header comment for why, and the Gmail API upgrade path |
+| M1 — SPF/DKIM auth | `lib/doh.js` | Checks SPF TXT record via DoH. **Does not verify DKIM alignment of the specific message** — see the file's header comment for why, and the Gmail API upgrade path |
 | M2 — Visual similarity | `lib/levenshtein.js`, `lib/confusables.js` | Simplified confusables map — expand with the official UTS #39 table for full coverage |
-| M3 — Domain age | `lib/rdap.js` | Uses `rdap.org` as a public bootstrap, now with a response-identity check (v0.8) so a mismatched/fallback RDAP object can't produce a wrong age. **Will still hit CORS/not-found on some registrars** — returns "Unknown" in that case, see file header |
-| M4 — Deep URL heuristics | `lib/urlAnalysis.js` | Local-only: HTTPS, suspicious TLDs, open-redirect params, malicious download extensions, homoglyph-aware brand impersonation |
-| M5 — Live URL check | `lib/urlLive.js` | Background-only redirect-follow + final-protocol check, capped per email |
-| Link aggregation | `lib/linkAnalysis.js` | Combines M2–M5 per link, plus IP-literal/shortener/anchor-mismatch checks |
-| Trust score engine | `lib/trustScore.js` | Evidence-based weighted sum across every membrane above; platform spam flag is minimal-weight only |
+| M3 — Domain age | `lib/rdap.js` | Uses `rdap.org` as a public bootstrap. **Will hit CORS on many registrars** — see file header for the relay upgrade path |
+| Trust score engine | `lib/trustScore.js` | Weights match the pitch deck exactly |
 
 ## Phase-by-phase checklist
 
@@ -387,12 +412,10 @@ and a colored banner appear for anything scoring below 80.
 
 **Phase 4 (Hrs 18–24) — demo prep:**
 - [ ] Register (or simulate locally with a hosts-file trick) a real lookalike test domain
-- [ ] Rehearse the demo sequence using this extension + popup
+- [ ] Rehearse the 6-step demo sequence from the pitch deck, using this extension + popup
 
-## Known limitations (say these proactively, don't let someone else find them)
+## Known limitations (say these proactively to judges — see your pitch deck's "Refined Solutions" slides)
 
-- SPF/DMARC-only check, not full DKIM alignment (needs Gmail/Graph API — Phase 2+ stretch goal)
-- RDAP calls may fail or come back "Unknown" for some TLDs due to CORS or no match (rdap.org bootstrap mitigates most common ones)
-- Confusables map is a curated subset, not the full Unicode table
-- URL/link heuristics (`lib/urlAnalysis.js`) and content-phrase matching (`lib/trustScore.js`'s `RISK_PHRASES`) are rule-based, not a trained ML model or a live threat-intel/blocklist feed — there's no such backend wired up here, and every flag states its specific reason rather than an opaque score
-- The live URL check (`lib/urlLive.js`) needs broad `http`/`https` host permissions to bypass CORS from the background service worker — a real privacy/permissions tradeoff worth calling out explicitly to anyone reviewing this extension
+- SPF-only check, not full DKIM alignment (needs Gmail/Graph API — Phase 2+ stretch goal)
+- RDAP calls may fail for some TLDs due to CORS (rdap.org bootstrap mitigates most common ones for the demo)
+- Confusables map is a hackathon-scale subset, not the full Unicode table

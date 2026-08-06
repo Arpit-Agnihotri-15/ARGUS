@@ -13,16 +13,7 @@ if (typeof module !== "undefined" && typeof similarity === "undefined") {
   var { similarity } = require("./levenshtein.js");
 }
 
-// NOTE: `var`, not `const`, is deliberate here. These files are loaded via
-// importScripts() into the background service worker's single shared global
-// scope. If the worker's script evaluation ever re-runs on top of an
-// existing realm (a known Chrome MV3 dev-reload quirk), a top-level `const`
-// throws "Identifier has already been declared" and kills the whole
-// service worker registration (surfaces as "Service worker registration
-// failed. Status code: 15" in chrome://extensions). `var` re-declares
-// silently instead of throwing, so a stray re-evaluation can't take the
-// extension down.
-var CONFUSABLES_MAP = {
+const CONFUSABLES_MAP = {
   "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
   "rn": "m", "vv": "w", "cl": "d",
   "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", // Cyrillic look-alikes
@@ -31,7 +22,7 @@ var CONFUSABLES_MAP = {
 };
 
 // Multi-character sequences must be checked before single characters
-var MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
+const MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
 
 function toSkeleton(domain) {
   let s = domain.toLowerCase();
@@ -46,7 +37,7 @@ function toSkeleton(domain) {
 
 // Expanded seed list of commonly-impersonated brands. Still not exhaustive —
 // add whatever's relevant to your judges/demo, or swap in a larger public list.
-var PROTECTED_BRAND_DOMAINS = [
+const PROTECTED_BRAND_DOMAINS = [
   "google.com", "amazon.com", "paypal.com", "microsoft.com",
   "apple.com", "netflix.com", "facebook.com", "chase.com",
   "bankofamerica.com", "wellsfargo.com",

@@ -16,21 +16,69 @@
  *    email-shaped string if the primary [email] attribute isn't present.
  * #4 "Domain age unavailable" wording clarified — this is expected when a
  *    lookup genuinely can't resolve, not a fault.
- * #5 Auto-scanning the OPEN message defaulted OFF in v0.7 (consent-first).
+ * #5 Auto-scanning the OPEN message now defaults OFF (consent-first) --
+ *    list-row tagging (lighter, no body/link access) still defaults ON.
+ *    A not-yet-scanned email shows a header with a Scan button; clicking
+ *    it reveals an inline consent confirmation before anything is checked.
  * #6 Popup "stuck scanning": results are now also stored per-email in
  *    chrome.storage.local.scanResultsByEmail, so the popup looks up the
  *    specific email it's viewing instead of a single last-write-wins key
  *    that could be overwritten by a different message in the same thread.
  *
- * v0.8 (A.E.G.I.S.):
- * #8 Auto-scan now defaults ON: `autoScanEnabled` flips back to `true` so
- *    the full email + URL scan (sender authentication, domain age, content,
- *    AND links) starts the moment a message opens — no click on the "to me"
- *    dropdown or a Scan button required to detect URLs. Everything still
- *    renders in one combined header/card (buildHeader below). The manual
- *    Scan button / consent flow stays available (Settings tab, or the
- *    header's Rescan button) for anyone who'd rather turn auto-scan off and
- *    trigger checks by hand.
+ * v0.8 (A.E.G.I.S. rename) — round-5 fixes:
+ * #7 Domain age was wildly wrong for brand-new domains (11,000+ days shown).
+ *    lib/rdap.js no longer trusts any "registration" event it finds in the
+ *    RDAP response — it now confirms the response is actually a domain
+ *    object whose name matches the domain queried, and sanity-checks the
+ *    resulting date, before returning an age. See lib/rdap.js for details.
+ * #8 Stats footer now reads "Unknown" (not "Unable to verify (lookup
+ *    unavailable)") when domain age genuinely can't be determined.
+ *
+ * v0.9 — round-6 fixes:
+ * #9 "Links scanned: 0" until the user clicked the sender's "to me ▾"
+ *    dropdown. Root cause: the very first automatic scan of a just-opened
+ *    email sometimes ran a beat before Gmail finished laying out the
+ *    message body, so link extraction legitimately found 0 links at that
+ *    moment — and the scan was then marked "done" for that DOM element, so
+ *    it never ran again unless something else (like Gmail replacing the
+ *    sender node when its hover-card is opened) happened to trigger a fresh
+ *    scan. Fixed by having the automatic scan itself re-sample the live DOM
+ *    a few times, milliseconds apart, whenever the first pass finds 0 links
+ *    but the message body element exists — see extractFreshLinksAndText().
+ *    This makes URL scanning complete automatically as part of opening the
+ *    email, with no dropdown click or other interaction required.
+ * #10 Auto-scanning the open message (email + URL analysis together)
+ *    now defaults ON. v0.7 made this consent-gated/off-by-default; the
+ *    updated requirement is for both to start automatically the moment an
+ *    email is opened. The setting is still available in Settings for anyone
+ *    who wants to go back to click-to-scan.
+ *
+ * v0.10 — round-7 fixes:
+ * #11 Two conflicting headers on the same message (e.g. "Verified sender —
+ *    100" AND "Unfamiliar links — 40" both shown, stacked, for one email).
+ *    Root cause: Gmail occasionally swaps out the message's DOM subtree a
+ *    moment after it first renders — most visibly when the "AI Overview"
+ *    panel or smart-reply suggestions finish loading — which silently
+ *    replaced our sender <span> with a fresh element carrying no
+ *    "already scanned" marker. The pipeline re-ran from scratch, and because
+ *    its new containerEl reference didn't match the one the first header was
+ *    inserted into, `containerEl.querySelector(".pd-header-bar")` came back
+ *    empty — so the new result got prepended as a *second* header instead of
+ *    replacing the first one. Fixed by keying everything off a stable,
+ *    content-derived message identity (getMessageKey()) instead of DOM node
+ *    identity, and making header insertion idempotent (insertHeader() always
+ *    removes any existing header tagged with that key anywhere in the
+ *    document first) — see messageScanState/getMessageKey/insertHeader.
+ *    Guarantees exactly one header per message, always showing the single
+ *    latest result (sender + URL analysis together), never two at once.
+ * #12 "Strengthened URL analysis": link analysis (lib/linkAnalysis.js) now
+ *    also runs homograph/mixed-script detection, punycode detection, brand-
+ *    impersonation-by-substring, suspicious URL structure (embedded
+ *    userinfo, open-redirect params, deep subdomain chains), risky download
+ *    extensions (lib/urlDeepScan.js), a threat-intelligence blacklist check,
+ *    and a live HTTPS/reachability/redirect check (lib/threatIntel.js) — all
+ *    feeding into the same combined score. See lib/trustScore.js for the
+ *    new weights and lib/threatIntel.js for the network/permission notes.
  */
 
 const DEBOUNCE_MS = 400;
@@ -98,7 +146,7 @@ function extractSendersGmail() {
     const subjectEl = document.querySelector("h2.hP");
     const subject = subjectEl?.textContent || "";
     const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
-    return {
+    const sender = {
       email: el.getAttribute("email"),
       subject,
       containerEl,
@@ -109,6 +157,8 @@ function extractSendersGmail() {
       nativeSpamFlag: isGmailSpamContext(),
       isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
     };
+    sender.messageKey = getMessageKey(sender);
+    return sender;
   });
 }
 
@@ -125,7 +175,7 @@ function extractSendersOutlook() {
       const containerEl = el.closest('[role="listitem"], [role="region"]') || el.parentElement;
       const bodyEl = containerEl?.querySelector('[role="document"], .allowTextSelection');
       const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
-      return {
+      const sender = {
         email: match[0],
         subject: "",
         containerEl,
@@ -136,6 +186,8 @@ function extractSendersOutlook() {
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent("", bodyText.slice(0, 200))
       };
+      sender.messageKey = getMessageKey(sender);
+      return sender;
     })
     .filter(Boolean);
 }
@@ -146,8 +198,99 @@ function extractSenders() {
   return [];
 }
 
+// Issue #11 fix (v0.10): a stable identity for "this specific open message",
+// independent of any particular DOM node. Gmail occasionally swaps out the
+// message's DOM subtree after it's first rendered — most visibly when the
+// "AI Overview" panel or smart-reply suggestions finish loading a moment
+// after the message itself appears — which previously replaced our sender
+// <span> with a fresh element that had no pdScanned marker on it. That made
+// the scan pipeline treat an already-scanned message as brand new, and
+// because the OLD header's containerEl reference no longer matched the new
+// one, the old header was never found to be replaced — it just got a second,
+// different-looking header prepended above it. Keying everything (the
+// "already scanned" check, and where a header gets removed/inserted) off
+// this content-derived key instead of DOM node identity means the same
+// physical message is always recognized as itself, however Gmail re-renders
+// it, so there is always exactly one header for it.
+function getMessageKey(sender) {
+  const idEl = sender.containerEl?.closest?.("[data-message-id]")
+    || sender.containerEl?.querySelector?.("[data-message-id]");
+  if (idEl) return `id:${idEl.getAttribute("data-message-id")}`;
+
+  const legacyEl = sender.containerEl?.closest?.("[data-legacy-message-id]");
+  if (legacyEl) return `legacy:${legacyEl.getAttribute("data-legacy-message-id")}`;
+
+  // Fallback: email + subject + a short hash of the first ~120 chars of body
+  // text. This reliably collides (correctly) for the same physical message
+  // re-rendered by Gmail, while very rarely colliding across two genuinely
+  // different messages from the same sender (which would need matching
+  // subject AND matching opening body text too).
+  const snippet = (sender.contentText || "").slice(0, 120);
+  let hash = 0;
+  for (let i = 0; i < snippet.length; i++) hash = (hash * 31 + snippet.charCodeAt(i)) | 0;
+  return `fallback:${sender.email}::${sender.subject || ""}::${hash}`;
+}
+
+// Scan state keyed by the content-derived messageKey above, not by any DOM
+// node — survives Gmail replacing the underlying elements. Cleared entries
+// simply mean "scan again", which is safe/cheap since it just triggers the
+// pipeline described above (cached domain/link lookups still apply).
+const messageScanState = new Map(); // messageKey -> { scanned: boolean, result: object|null }
+
+// Idempotent header insertion: removes any existing header(s) tagged with
+// this messageKey anywhere in the document (not just within the current
+// containerEl — the whole point is that the "current" containerEl may not
+// be the one an earlier header was inserted into) before inserting the new
+// one. This is what actually guarantees "exactly one header, ever" for a
+// given message, regardless of which containerEl reference is in hand.
+function insertHeader(containerEl, messageKey, headerEl) {
+  document.querySelectorAll(".pd-header-bar[data-pd-key]").forEach(el => {
+    if (el.dataset.pdKey === messageKey) el.remove();
+  });
+  headerEl.dataset.pdKey = messageKey;
+  containerEl.prepend(headerEl);
+}
+
 function findSenderByEmail(email) {
   return extractSenders().find(s => s.email.toLowerCase() === email.toLowerCase());
+}
+
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Issue #9 fix: re-samples the live DOM a few times, close together, when
+// the first extraction pass finds 0 links but a body element exists — Gmail
+// can finish painting the sender/subject chrome slightly before the message
+// body (and its links) are actually laid out. This lets URL scanning finish
+// as part of the automatic scan instead of silently staying at "0 links"
+// until an unrelated DOM mutation (e.g. opening the sender's "to me ▾"
+// hover-card) happens to trigger a rescan. Bails out immediately (no delay
+// at all) if links were already found on the first pass.
+async function extractFreshLinksAndText(sender) {
+  let { bodyEl, containerEl, links, contentText, subject } = sender;
+  const MAX_ATTEMPTS = 4;
+  const WAIT_MS = 300;
+
+  for (let attempt = 0; links.length === 0 && bodyEl && attempt < MAX_ATTEMPTS; attempt++) {
+    await delay(WAIT_MS);
+    const freshBodyEl = findMessageBodyEl(containerEl) || bodyEl;
+    const freshLinks = extractLinksFrom(freshBodyEl, containerEl);
+    if (freshLinks.length > 0) {
+      bodyEl = freshBodyEl;
+      links = freshLinks;
+      contentText = `${subject || ""} ${(freshBodyEl?.textContent || "").slice(0, 2000)}`;
+      break;
+    }
+    // Even with no links, later passes may have picked up more body text
+    // (e.g. a slow-loading quoted section) — keep that if it grew.
+    if (freshBodyEl && (freshBodyEl.textContent || "").length > (bodyEl?.textContent || "").length) {
+      bodyEl = freshBodyEl;
+      contentText = `${subject || ""} ${(freshBodyEl.textContent || "").slice(0, 2000)}`;
+    }
+  }
+
+  return { bodyEl, links, contentText };
 }
 
 // ---------- Inbox LIST-VIEW extraction ----------
@@ -196,11 +339,11 @@ function extractInboxRows() {
 }
 
 // ---------- Settings & whitelist ----------
-// v0.8: auto-scanning the OPEN message (full body + links) defaults to ON —
-// email and URL scanning start together as soon as a message opens, with no
-// dropdown click or manual Scan required. List-row tagging stays ON too.
-// Both remain user-toggleable in Settings for anyone who prefers manual/
-// consent-gated scanning instead.
+// Issue #10 (v0.9): auto-scanning the OPEN message — email analysis *and*
+// URL/link analysis together — now defaults ON, so both start the moment an
+// email is opened with no click required. List-row tagging (sender +
+// subject/snippet only, no body/link access) stays default ON as before.
+// Anyone who prefers click-to-scan can still flip this off in Settings.
 async function getSettings() {
   const { autoScanEnabled = true, autoScanListEnabled = true } =
     await chrome.storage.local.get(["autoScanEnabled", "autoScanListEnabled"]);
@@ -311,7 +454,7 @@ function buildHeader(result, onRescan) {
   summaryRow.className = "pd-header-summary";
   summaryRow.innerHTML = `
     <span class="pd-header-icon">${v.icon || ""}</span>
-    <span class="pd-header-title">${v.title || ""}${result.provisional ? " (checking…)" : ""}</span>
+    <span class="pd-header-title">${v.title || ""}${result.provisional ? " (scanning…)" : ""}</span>
     <span class="pd-header-message">${v.message || ""}</span>
     <span class="pd-header-score-pill" style="background:${OUTCOME_COLORS[result.outcome] || "#8a93a3"}">${result.score}</span>
     <button class="pd-header-scan-btn" type="button">Rescan</button>
@@ -372,10 +515,8 @@ function buildNotScannedHeader(onConfirmScan) {
   consent.className = "pd-header-inline-consent";
   consent.style.display = "none";
   consent.innerHTML = `
-    <p>This checks the sender's authenticity (SPF/DMARC + domain age), scans and analyzes
-    every link (reputation, age, HTTPS, redirects, homograph/brand impersonation, and more),
-    and runs a local content check — combined into one A.E.G.I.S. result. No email content
-    ever leaves your device. Continue?</p>
+    <p>This checks the sender's authenticity, scans links, and runs a local content check.
+    No email content ever leaves your device. Continue?</p>
     <div class="pd-header-consent-actions">
       <button class="pd-header-scan-btn pd-header-scan-btn-primary pd-consent-yes" type="button">Yes, scan</button>
       <button class="pd-header-scan-btn pd-consent-cancel" type="button">Cancel</button>
@@ -448,30 +589,58 @@ function scoreSenderAsync(payload) {
 }
 
 async function processOpenMessage(sender, force = false) {
-  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp } = sender;
-  if (!email || !containerEl) return;
+  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp, messageKey } = sender;
+  if (!email || !containerEl || !messageKey) return;
 
-  if (keyEl.dataset.pdScanned === email && !force) return; // already has a header, don't rebuild on every mutation
-
+  // Computed unconditionally, before the "already scanned" early-return
+  // below, because runFullScan() (used by every header's Rescan/Scan
+  // button, including one rebuilt from cached state in the early-return
+  // path) closes over isKnownContact — it must already be initialized by
+  // the time any header's button can possibly invoke it, not just on the
+  // code path that goes on to actually run a fresh scan this call.
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
+
+  const state = messageScanState.get(messageKey);
+
+  if (state?.scanned && !force) {
+    // Already processed this message in this session (either a real scan
+    // completed, or auto-scan is off and we're waiting on the user to click
+    // Scan). If its header is currently missing from the DOM (Gmail swapped
+    // the subtree and didn't bring the header along), re-render the right
+    // one from cached state — no new network calls either way. If a header
+    // is already present, do nothing (this is what keeps a routine debounced
+    // re-scan from ever producing a second banner).
+    const existing = Array.from(document.querySelectorAll(".pd-header-bar[data-pd-key]"))
+      .find(el => el.dataset.pdKey === messageKey);
+    if (!existing) {
+      if (state.result) insertHeader(containerEl, messageKey, buildHeader(state.result, runFullScan));
+      else insertHeader(containerEl, messageKey, buildNotScannedHeader(runFullScan));
+    }
+    return;
+  }
 
   // Issue #1 fix: every explicit run of this function (button click, forced
   // rescan, popup-initiated scan) bypasses the domain-level cache so a
   // "Rescan" always does a real fresh check, not a cache replay.
+  //
+  // Issue #9 fix: re-samples the DOM for links/body text a few times before
+  // sending the scan payload, so email analysis and URL analysis complete
+  // together on the automatic pass instead of URL scanning silently coming
+  // back empty because the body hadn't finished rendering yet.
   async function runFullScan() {
-    keyEl.dataset.pdScanned = email;
+    const fresh = await extractFreshLinksAndText({ bodyEl, containerEl, links, contentText, subject });
     const result = await scoreSenderAsync({
-      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp,
+      senderEmail: email, isKnownContact, contentText: fresh.contentText, nativeSpamFlag,
+      links: fresh.links, isLikelyOtp,
       forceFresh: true
     });
     if (!result) return;
     result.email = email;
-    result.links = links;
+    result.links = fresh.links;
 
-    const newHeader = buildHeader(result, runFullScan);
-    const current = containerEl.querySelector(":scope > .pd-header-bar");
-    if (current) current.replaceWith(newHeader); else containerEl.prepend(newHeader);
+    messageScanState.set(messageKey, { scanned: true, result });
+    insertHeader(containerEl, messageKey, buildHeader(result, runFullScan));
 
     if (result.outcome === "QUARANTINE" && bodyEl && !bodyEl.dataset.pdQuarantined) {
       bodyEl.dataset.pdQuarantined = "true";
@@ -488,27 +657,34 @@ async function processOpenMessage(sender, force = false) {
   }
 
   if (force) {
-    keyEl.dataset.pdScanned = email;
+    messageScanState.set(messageKey, { scanned: true, result: null });
     await runFullScan();
     return;
   }
 
   const { autoScanEnabled } = await getSettings();
-  keyEl.dataset.pdScanned = email;
 
   if (!autoScanEnabled) {
-    const header = buildNotScannedHeader(runFullScan);
-    const existing = containerEl.querySelector(":scope > .pd-header-bar");
-    if (existing) existing.replaceWith(header); else containerEl.prepend(header);
+    // Marked "scanned" here too (even though nothing has actually run yet)
+    // purely so routine debounced mutations don't keep rebuilding this same
+    // "not yet scanned" header on every pass — insertHeader() is idempotent
+    // either way, this just avoids the wasted work. Clicking Scan calls
+    // runFullScan() directly, which overwrites this state with the real result.
+    messageScanState.set(messageKey, { scanned: true, result: null });
+    insertHeader(containerEl, messageKey, buildNotScannedHeader(runFullScan));
     return;
   }
+
+  // Mark as "scanning" immediately so a debounced re-entry into this same
+  // function (e.g. from a mutation that fires a beat later) doesn't kick off
+  // a second, concurrent scan for the same message — single source of truth
+  // for "is this one in flight" while runFullScan() is still awaiting.
+  messageScanState.set(messageKey, { scanned: true, result: null });
 
   const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
   const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, contentText });
   quick.email = email;
-  const quickHeader = buildHeader(quick, runFullScan);
-  const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
-  if (existingHeader) existingHeader.replaceWith(quickHeader); else containerEl.prepend(quickHeader);
+  insertHeader(containerEl, messageKey, buildHeader(quick, runFullScan));
 
   await runFullScan();
 }
