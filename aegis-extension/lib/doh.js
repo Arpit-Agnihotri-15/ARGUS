@@ -32,4 +32,41 @@ async function checkSpfRecord(domain, timeoutMs = 2500) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { checkSpfRecord };
+/**
+ * DMARC publication check via the same DoH endpoint. DMARC records live at
+ * "_dmarc.<domain>" as a TXT record starting with "v=DMARC1". Unlike SPF,
+ * DMARC also states a policy (p=reject / p=quarantine / p=none) — "none"
+ * means the domain owner is only monitoring, not asking receivers to act on
+ * failures, so it's treated as weaker than reject/quarantine rather than
+ * simply "published: yes/no".
+ *
+ * Same limitation as SPF above: this confirms the domain PUBLISHES a DMARC
+ * policy, not that this specific message passed DMARC alignment (that
+ * requires the raw Authentication-Results header, unavailable from the DOM).
+ */
+async function checkDmarcRecord(domain, timeoutMs = 2500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent("_dmarc." + domain)}&type=TXT`,
+      { headers: { Accept: "application/dns-json" }, signal: controller.signal }
+    );
+    if (!res.ok) return { published: null, policy: null };
+
+    const data = await res.json();
+    const records = (data.Answer || []).map(a => a.data || "");
+    const dmarcRecord = records.find(r => r.includes("v=DMARC1"));
+    if (!dmarcRecord) return { published: false, policy: null };
+
+    const policyMatch = /p=(reject|quarantine|none)/i.exec(dmarcRecord);
+    return { published: true, policy: policyMatch ? policyMatch[1].toLowerCase() : null };
+  } catch (err) {
+    console.warn("[AEGIS] DMARC DoH lookup failed/timed out for", domain, err.name);
+    return { published: null, policy: null }; // network failure — neutral, never a false positive
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+if (typeof module !== "undefined") module.exports = { checkSpfRecord, checkDmarcRecord };

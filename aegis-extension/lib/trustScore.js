@@ -75,7 +75,13 @@ const SCORE_WEIGHTS = {
   // the verdict. A clean sender that Gmail happens to have foldered as spam
   // (or vice versa) should still be scored primarily on the evidence the
   // other membranes gather.
-  NATIVE_SPAM_FLAG: -8
+  NATIVE_SPAM_FLAG: -8,
+  NO_DMARC_RECORD: -8,
+  DMARC_POLICY_NONE: -4,
+  ATTACHMENT_HIGH_RISK: -35,
+  ATTACHMENT_MEDIUM_RISK: -15,
+  ATTACHMENT_DOUBLE_EXTENSION: -30,
+  ATTACHMENT_RISK_CAP: -60
 };
 
 // Lowered from 0.82 — catches a wider range of near-miss typosquats
@@ -140,6 +146,9 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
     return { icon: "⚠️", title: "Unverified sender", message: "This sender is new or only partially verified. Proceed with caution." };
   }
 
+  if (active.includes("attachments") && !active.includes("links") && !active.includes("content")) {
+    return { icon: "🚫", title: "Dangerous attachment", message: "This message includes an attachment type commonly used to deliver malware. Do not open or download it." };
+  }
   if (active.length >= 2) {
     return { icon: "🚫", title: "High risk", message: `This message combines multiple risk signals (${active.join(", ")}) — a classic phishing pattern. Treat as high risk.` };
   }
@@ -158,12 +167,18 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
  * }
  */
 function computeTrustScore(signals) {
-  const summary = { sender: [], content: [], links: [], platform: [] };
+  const summary = { sender: [], content: [], links: [], attachments: [], platform: [] };
   const stats = {
     linksScanned: signals.linkSignals?.linksScanned ?? 0,
     linksFlagged: 0,
     senderDomainAgeDays: typeof signals.domainAgeDays === "number" ? signals.domainAgeDays : null,
+    senderFirstSeenDays: typeof signals.senderFirstSeenDays === "number" ? signals.senderFirstSeenDays : null,
     contentPhraseCount: 0,
+    attachmentsScanned: signals.attachmentSignals?.attachmentsScanned ?? 0,
+    attachmentsFlagged: 0,
+    spfStatus: signals.dkimSpfPass === true ? "pass" : signals.dkimSpfPass === false ? "fail" : "unknown",
+    dmarcStatus: signals.dmarc && signals.dmarc.published === true ? (signals.dmarc.policy || "published") : signals.dmarc && signals.dmarc.published === false ? "fail" : "unknown",
+    dkimStatus: "unavailable",
     severity: "Low"
   };
 
@@ -189,6 +204,14 @@ function computeTrustScore(signals) {
   if (signals.dkimSpfPass === false) {
     score += SCORE_WEIGHTS.NO_SPF_RECORD;
     summary.sender.push({ label: "No SPF record published on sending domain", delta: SCORE_WEIGHTS.NO_SPF_RECORD });
+  }
+
+  if (signals.dmarc && signals.dmarc.published === false) {
+    score += SCORE_WEIGHTS.NO_DMARC_RECORD;
+    summary.sender.push({ label: "No DMARC record published on sending domain", delta: SCORE_WEIGHTS.NO_DMARC_RECORD });
+  } else if (signals.dmarc && signals.dmarc.published === true && signals.dmarc.policy === "none") {
+    score += SCORE_WEIGHTS.DMARC_POLICY_NONE;
+    summary.sender.push({ label: "DMARC published in monitor-only mode (p=none) — no enforcement against spoofing", delta: SCORE_WEIGHTS.DMARC_POLICY_NONE });
   }
 
   if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
@@ -299,6 +322,35 @@ function computeTrustScore(signals) {
     }
   }
 
+  const as = signals.attachmentSignals;
+  if (as && as.attachmentsScanned > 0) {
+    let rawAttachmentPenalty = 0;
+    let flaggedCount = 0;
+    if (as.highRisk && as.highRisk.length > 0) {
+      rawAttachmentPenalty += as.highRisk.length * SCORE_WEIGHTS.ATTACHMENT_HIGH_RISK;
+      flaggedCount += as.highRisk.length;
+      summary.attachments.push({ label: `${as.highRisk.length} attachment(s) use a high-risk executable/script type: ${as.highRisk.slice(0, 3).join(", ")}`, delta: null });
+    }
+    if (as.mediumRisk && as.mediumRisk.length > 0) {
+      rawAttachmentPenalty += as.mediumRisk.length * SCORE_WEIGHTS.ATTACHMENT_MEDIUM_RISK;
+      flaggedCount += as.mediumRisk.length;
+      summary.attachments.push({ label: `${as.mediumRisk.length} attachment(s) are archives or macro-capable documents: ${as.mediumRisk.slice(0, 3).join(", ")}`, delta: null });
+    }
+    if (as.doubleExtension && as.doubleExtension.length > 0) {
+      rawAttachmentPenalty += as.doubleExtension.length * SCORE_WEIGHTS.ATTACHMENT_DOUBLE_EXTENSION;
+      flaggedCount += as.doubleExtension.length;
+      summary.attachments.push({ label: `${as.doubleExtension.length} attachment(s) use a disguised double extension: ${as.doubleExtension.slice(0, 3).join(", ")}`, delta: null });
+    }
+
+    stats.attachmentsFlagged = flaggedCount;
+
+    if (summary.attachments.length > 0) {
+      const cappedAttachmentPenalty = Math.max(rawAttachmentPenalty, SCORE_WEIGHTS.ATTACHMENT_RISK_CAP);
+      score += cappedAttachmentPenalty;
+      summary.attachments.push({ label: "Combined attachment risk applied to score", delta: cappedAttachmentPenalty });
+    }
+  }
+
   score = Math.max(0, Math.min(100, score));
 
   let outcome;
@@ -308,7 +360,7 @@ function computeTrustScore(signals) {
 
   stats.severity = severityLabel(score);
 
-  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.platform];
+  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.attachments, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
   const verdict = buildVerdict(outcome, summary, false, false);
@@ -354,6 +406,17 @@ function computeQuickScore(signals) {
   if (matchedPhrases.length > 0) {
     score += Math.max(matchedPhrases.length * SCORE_WEIGHTS.CONTENT_KEYWORD_PENALTY, SCORE_WEIGHTS.CONTENT_KEYWORD_CAP);
     notes.push(`${matchedPhrases.length} risk phrase(s) matched`);
+  }
+
+  // Attachment filenames are already in the DOM — no network needed, so this
+  // check (unlike domain age / RDAP) can safely run in the quick, instant pass.
+  const as = signals.attachmentSignals;
+  if (as && (as.highRisk?.length || as.doubleExtension?.length)) {
+    score += SCORE_WEIGHTS.ATTACHMENT_HIGH_RISK;
+    notes.push("High-risk attachment type detected");
+  } else if (as && as.mediumRisk?.length) {
+    score += SCORE_WEIGHTS.ATTACHMENT_MEDIUM_RISK;
+    notes.push("Archive/macro-capable attachment detected");
   }
 
   score = Math.max(0, Math.min(100, score));

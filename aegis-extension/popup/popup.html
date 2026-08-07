@@ -87,12 +87,14 @@
     <p class="small">Four membranes, entirely local — no email content is ever sent to a server:</p>
     <ul class="pd-about-list">
       <li><strong>Membrane 0 — Whitelist:</strong> known contacts bypass all checks.</li>
-      <li><strong>Membrane 1 — Authentication:</strong> SPF record check via DNS-over-HTTPS.</li>
-      <li><strong>Membrane 2 — Visual similarity:</strong> typosquat detection on sender domain and links.</li>
+      <li><strong>Membrane 1 — Authentication:</strong> SPF &amp; DMARC record checks via DNS-over-HTTPS (DKIM can't be verified from a webmail tab — see the Home tab for why).</li>
+      <li><strong>Membrane 2 — Visual similarity:</strong> typosquat &amp; brand-impersonation detection on sender domain and links.</li>
       <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
+      <li><strong>Membrane 4 — Attachments:</strong> filename/extension check for executable, script, and macro-capable file types.</li>
       <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top.</li>
     </ul>
-    <p class="muted small">Version 0.8.0</p>
+    <p class="small">Gmail/Outlook's own spam classification is used only as one minor signal alongside all of the above — never as the deciding factor.</p>
+    <p class="muted small">Version 0.11.0</p>
   </section>
 
   <!-- HELP TAB -->
@@ -104,6 +106,7 @@
       <li>Check the Zones tab for a consolidated view of every flagged sender.</li>
       <li>"Trust this sender" on a quarantined email adds them to your whitelist.</li>
       <li>OTP-style emails are checked on a faster path and may show fewer domain-age details by design.</li>
+      <li>Emails in the Spam folder always show "View anyway" / "Trust this sender" — our own score still shows in the header even when it disagrees with the platform.</li>
     </ul>
   </section>
 

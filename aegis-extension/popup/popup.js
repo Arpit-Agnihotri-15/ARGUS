@@ -8,7 +8,8 @@ const OUTCOME_LABELS = {
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
+const CATEGORY_ICONS = { sender: "🪪", content: "📝", links: "🔗", attachments: "📎", platform: "🏳️" };
 
 const contentEl = document.getElementById("content");
 const scanBtn = document.getElementById("scanBtn");
@@ -87,7 +88,7 @@ function renderSummaryRows(summary) {
     .filter(([, items]) => items && items.length > 0)
     .map(([key, items]) => `
       <div class="pd-summary-row">
-        <span class="pd-summary-label">${CATEGORY_LABELS[key]}</span>
+        <span class="pd-summary-label">${CATEGORY_ICONS[key] || ""} ${CATEGORY_LABELS[key] || key}</span>
         <ul class="pd-summary-items">${items.map(i => `<li>${i.label}</li>`).join("")}</ul>
       </div>
     `).join("");
@@ -98,14 +99,67 @@ function renderStats(stats) {
   const ageText = typeof stats.senderDomainAgeDays === "number"
     ? stats.senderDomainAgeDays + " days"
     : "Unknown";
+  const seenText = typeof stats.senderFirstSeenDays === "number"
+    ? (stats.senderFirstSeenDays === 0 ? "First time seen by A.E.G.I.S." : `${stats.senderFirstSeenDays} day(s)`)
+    : "Unknown";
   return `
     <div class="pd-summary-row">
-      <span class="pd-summary-label">Stats</span>
+      <span class="pd-summary-label">📊 Stats</span>
       <ul class="pd-summary-items">
         <li>Links scanned: ${stats.linksScanned} · flagged: ${stats.linksFlagged}</li>
+        <li>Attachments scanned: ${stats.attachmentsScanned} · flagged: ${stats.attachmentsFlagged}</li>
         <li>Sender domain age: ${ageText}</li>
+        <li>Known to A.E.G.I.S. for: ${seenText}</li>
         <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
         <li>Severity: ${stats.severity}</li>
+      </ul>
+    </div>
+  `;
+}
+
+// ---------- Authentication badges (SPF / DKIM / DMARC) ----------
+
+const AUTH_BADGE_META = {
+  pass: { cls: "pd-auth-pass", label: "Pass" },
+  fail: { cls: "pd-auth-fail", label: "Not published" },
+  none: { cls: "pd-auth-warn", label: "Monitor only" },
+  quarantine: { cls: "pd-auth-pass", label: "Quarantine policy" },
+  reject: { cls: "pd-auth-pass", label: "Reject policy" },
+  published: { cls: "pd-auth-pass", label: "Published" },
+  unknown: { cls: "pd-auth-unknown", label: "Unknown" },
+  unavailable: { cls: "pd-auth-unknown", label: "Not available" }
+};
+
+function authBadge(name, status) {
+  const meta = AUTH_BADGE_META[status] || AUTH_BADGE_META.unknown;
+  return `<div class="pd-auth-chip ${meta.cls}"><span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span></div>`;
+}
+
+function renderAuthSection(stats) {
+  if (!stats) return "";
+  return `
+    <div class="pd-dashboard-section">
+      <h2>🔐 Authentication (SPF / DKIM / DMARC)</h2>
+      <div class="pd-auth-row">
+        ${authBadge("SPF", stats.spfStatus)}
+        ${authBadge("DKIM", stats.dkimStatus)}
+        ${authBadge("DMARC", stats.dmarcStatus)}
+      </div>
+      <p class="muted small pd-auth-note">DKIM can't be verified from a webmail tab — it requires the raw message headers, which Gmail/Outlook don't expose to extensions. SPF and DMARC are checked live against the sending domain's public DNS.</p>
+    </div>
+  `;
+}
+
+// ---------- Attachment analysis ----------
+
+function renderAttachmentsSection(result) {
+  const atts = result.attachments;
+  if (!atts || atts.length === 0) return "";
+  return `
+    <div class="pd-dashboard-section">
+      <h2>📎 Attachments (${atts.length})</h2>
+      <ul class="breakdown">
+        ${atts.slice(0, 10).map(a => `<li>${(a.name || "").replace(/[<>]/g, "")}</li>`).join("")}
       </ul>
     </div>
   `;
@@ -115,16 +169,17 @@ function renderResult(result) {
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   const label = OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
+  const stats = result.stats || {};
 
   const linksHtml = (result.links && result.links.length)
-    ? `<div class="pd-links-section">
-        <h2>Links in this email (${result.links.length})</h2>
+    ? `<div class="pd-dashboard-section pd-links-section">
+        <h2>🔗 Link reputation &amp; destination check (${result.links.length})</h2>
         <ul class="breakdown">
           ${result.links.slice(0, 8).map(l => {
             let host = l.href || l;
             try { host = new URL(l.href || l).hostname; } catch (e) {}
-            const textPart = l.text ? ` — "${l.text.slice(0, 30)}"` : "";
-            return `<li>${host}${textPart}</li>`;
+            const textPart = l.text ? ` — anchor text: "${l.text.slice(0, 30)}"` : "";
+            return `<li><span class="pd-link-host">${host}</span>${textPart}</li>`;
           }).join("")}
         </ul>
       </div>`
@@ -141,8 +196,13 @@ function renderResult(result) {
       <span class="pd-verdict-icon">${v.icon || ""}</span>
       <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
     </div>
-    <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(result.stats)}</div>
+    ${renderAuthSection(stats)}
+    <div class="pd-dashboard-section">
+      <h2>🕵️ Risk factor breakdown</h2>
+      <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(stats)}</div>
+    </div>
     ${linksHtml}
+    ${renderAttachmentsSection(result)}
   `;
   scanBtn.textContent = "Rescan this email";
 }

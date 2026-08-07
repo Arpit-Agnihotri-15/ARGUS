@@ -5,7 +5,25 @@
    v0.7 — adds the not-yet-scanned/inline-consent header state (issue #5's
    consent-first default) and general polish (issue #7): smoother hover/
    transition states, a clearer primary Scan button, disabled-button state
-   for the visible "Scanning…" feedback during Rescan (issue #1). */
+   for the visible "Scanning…" feedback during Rescan (issue #1).
+   v0.11 — visual refresh: CSS variables shared with the popup's palette,
+   softer shadows/radii, entrance animation on header swap, and a slightly
+   richer quarantine-overlay treatment now that it also appears for every
+   Spam-folder message, not only ones AEGIS itself scored as high-risk. */
+
+:root {
+  --aegis-navy: #182a4e;
+  --aegis-navy-light: #24406f;
+  --aegis-blue: #3d6bd6;
+  --aegis-green: #1e7d4b;
+  --aegis-amber: #c9962c;
+  --aegis-red: #c0392b;
+}
+
+@keyframes pd-banner-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 .pd-scorebar-wrap { margin: 8px 0; }
 .pd-scorebar { width: 220px; height: 26px; display: block; }
@@ -13,15 +31,16 @@
 /* ---------- Full-width header bar ---------- */
 
 .pd-header-bar {
-  font-family: Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   border-radius: 10px;
   margin: 8px 0 14px 0;
   border: 1px solid #e3e8f0;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
   transition: box-shadow 0.15s ease;
+  animation: pd-banner-in 0.18s ease;
 }
-.pd-header-bar:hover { box-shadow: 0 2px 6px rgba(0,0,0,0.07); }
+.pd-header-bar:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.08); }
 
 .pd-header-summary {
   display: flex;
@@ -46,24 +65,25 @@
 
 .pd-header-scan-btn {
   flex: 0 0 auto;
-  font-family: Arial, sans-serif;
+  font-family: inherit;
   font-size: 11.5px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid #182a4e;
+  font-weight: 600;
+  padding: 6px 13px;
+  border-radius: 7px;
+  border: 1px solid var(--aegis-navy);
   background: #fff;
-  color: #182a4e;
+  color: var(--aegis-navy);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-.pd-header-scan-btn:hover:not(:disabled) { background: #182a4e; color: #fff; }
+.pd-header-scan-btn:hover:not(:disabled) { background: var(--aegis-navy); color: #fff; box-shadow: 0 2px 6px rgba(24,42,78,0.25); }
 .pd-header-scan-btn:disabled { opacity: 0.6; cursor: default; }
 
 .pd-header-scan-btn-primary {
-  background: #182a4e;
+  background: linear-gradient(135deg, var(--aegis-navy) 0%, var(--aegis-navy-light) 100%);
   color: #fff;
 }
-.pd-header-scan-btn-primary:hover:not(:disabled) { background: #24406f; }
+.pd-header-scan-btn-primary:hover:not(:disabled) { background: var(--aegis-navy-light); }
 
 .pd-header-chevron { flex: 0 0 auto; color: #8a93a3; font-size: 12px; }
 
@@ -141,28 +161,31 @@
 /* ---------- Quarantine body-collapse overlay ---------- */
 
 .pd-quarantine-overlay {
-  font-family: Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   background: #fbe9e7;
-  border: 1px solid #c0392b;
-  border-radius: 8px;
-  padding: 14px 18px;
+  border: 1px solid var(--aegis-red);
+  border-radius: 10px;
+  padding: 16px 18px;
   margin: 10px 0;
+  animation: pd-banner-in 0.18s ease;
+  box-shadow: 0 1px 4px rgba(192,57,43,0.08);
 }
-.pd-q-note { font-size: 12.5px; color: #7a2015; margin: 0; }
-.pd-q-actions { display: flex; gap: 8px; margin-top: 10px; }
+.pd-q-note { font-size: 12.5px; color: #7a2015; margin: 0; line-height: 1.5; }
+.pd-q-actions { display: flex; gap: 8px; margin-top: 12px; }
 .pd-q-btn {
-  font-family: Arial, sans-serif;
+  font-family: inherit;
   font-size: 12px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid #c0392b;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--aegis-red);
   background: #fff;
-  color: #c0392b;
+  color: var(--aegis-red);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-.pd-q-btn.pd-q-trust { background: #c0392b; color: #fff; }
-.pd-q-btn:hover { background: #c0392b; color: #fff; }
+.pd-q-btn.pd-q-trust { background: var(--aegis-red); color: #fff; }
+.pd-q-btn:hover { background: var(--aegis-red); color: #fff; box-shadow: 0 2px 6px rgba(192,57,43,0.25); }
 
 /* ---------- Inbox list-row tags (issue #5) ---------- */
 

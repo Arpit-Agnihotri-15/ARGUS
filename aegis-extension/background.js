@@ -8,7 +8,7 @@
  * waiting on a slow WHOIS-style lookup. SPF is still checked (Cloudflare's
  * DoH is fast and cheap) so OTP mail isn't scored blind on authenticity.
  */
-importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js");
+importScripts("lib/doh.js", "lib/rdap.js", "lib/trustScore.js", "lib/levenshtein.js", "lib/confusables.js", "lib/linkAnalysis.js", "lib/attachmentAnalysis.js");
 
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
 
@@ -24,8 +24,23 @@ async function setCached(key, value) {
   await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp, forceFresh }) {
+async function getSenderFirstSeenDays(email) {
+  const key = "senderFirstSeen";
+  const { senderFirstSeen = {} } = await chrome.storage.local.get(key);
+  const lower = (email || "").toLowerCase();
+  const now = Date.now();
+  if (!senderFirstSeen[lower]) {
+    senderFirstSeen[lower] = now;
+    await chrome.storage.local.set({ [key]: senderFirstSeen });
+    return 0;
+  }
+  return Math.floor((now - senderFirstSeen[lower]) / (1000 * 60 * 60 * 24));
+}
+
+async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
+  const senderFirstSeenDays = await getSenderFirstSeenDays(senderEmail);
+  const attachmentSignals = analyzeAttachments(attachments);
 
   if (isKnownContact) {
     return computeTrustScore({ isKnownContact: true });
@@ -44,29 +59,32 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
   // possibly-hours-old cached result with no visible difference.
   let cached = forceFresh ? null : await getCached(cacheKey);
 
-  let dkimSpfPass, domainAgeDays, typosquat, brandImpersonation;
+  let dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, dmarc;
   if (cached) {
-    ({ dkimSpfPass, domainAgeDays, typosquat, brandImpersonation } = cached);
+    ({ dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, dmarc } = cached);
     // Older cache entries (written before this field existed) won't have
     // brandImpersonation — compute it fresh rather than treating it as "no match".
     if (!brandImpersonation) brandImpersonation = checkBrandImpersonation(domain);
+    if (!dmarc) dmarc = await checkDmarcRecord(domain);
   } else if (isLikelyOtp) {
     // OTP fast-lane: skip the RDAP call (typically the slowest lookup in the
-    // pipeline) entirely. Still check SPF (fast) and typosquat/impersonation (local/instant).
-    dkimSpfPass = await checkSpfRecord(domain);
+    // pipeline) entirely. Still check SPF/DMARC (fast DoH) and
+    // typosquat/impersonation (local/instant).
+    [dkimSpfPass, dmarc] = await Promise.all([checkSpfRecord(domain), checkDmarcRecord(domain)]);
     domainAgeDays = null; // intentionally unknown, not "unavailable due to failure"
     typosquat = checkTyposquat(domain);
     brandImpersonation = checkBrandImpersonation(domain);
     // Deliberately not cached under the normal key — a full (non-OTP) scan of
     // this same domain later should still get a real domain-age lookup.
   } else {
-    [dkimSpfPass, domainAgeDays] = await Promise.all([
+    [dkimSpfPass, domainAgeDays, dmarc] = await Promise.all([
       checkSpfRecord(domain),
-      checkDomainAge(domain)
+      checkDomainAge(domain),
+      checkDmarcRecord(domain)
     ]);
     typosquat = checkTyposquat(domain);
     brandImpersonation = checkBrandImpersonation(domain);
-    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat, brandImpersonation });
+    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, dmarc });
   }
 
   // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
@@ -78,6 +96,7 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
 
   return computeTrustScore({
     isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, contentText, linkSignals, nativeSpamFlag,
+    dmarc, attachmentSignals, senderFirstSeenDays,
     provisional: isLikelyOtp && domainAgeDays === null
   });
 }

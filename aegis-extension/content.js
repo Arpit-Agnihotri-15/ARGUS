@@ -94,6 +94,27 @@ function findMessageBodyEl(containerEl) {
   return containerEl.querySelector(".a3s, .ii.gt"); // last-resort, may be null
 }
 
+// Attachment filenames are read from the visible attachment chips Gmail
+// renders below a message body — no download, no file content, just the
+// name/title text a human already sees. Several selector candidates are
+// tried (Gmail's attachment markup varies by density/theme, same reasoning
+// as findMessageBodyEl above); results are deduped and filtered down to
+// strings that actually look like "name.ext".
+const FILENAME_PATTERN = /^[^<>:"/\\|?*\n]{1,120}\.[a-z0-9]{1,6}$/i;
+
+function extractAttachmentsFrom(containerEl) {
+  if (!containerEl) return [];
+  const candidates = containerEl.querySelectorAll(
+    ".aQH .aV3, .aZo .aV3, span.aV3, .aQy .aV3, [download], .a3s .aVN"
+  );
+  const names = new Set();
+  for (const el of candidates) {
+    const raw = (el.getAttribute?.("title") || el.getAttribute?.("aria-label") || el.textContent || "").trim();
+    if (raw && FILENAME_PATTERN.test(raw)) names.add(raw);
+  }
+  return Array.from(names).slice(0, 20).map(name => ({ name }));
+}
+
 // Issue #2 fix: if the narrow body element yields no links, fall back to
 // scanning the whole message container — better to catch extra chrome
 // links than to silently miss real ones.
@@ -188,6 +209,7 @@ function extractSendersGmail() {
         keyEl: el,
         contentText: `${subject} ${bodyText}`,
         links: extractLinksFrom(bodyEl, containerEl),
+        attachments: extractAttachmentsFrom(containerEl),
         nativeSpamFlag: isGmailSpamContext(),
         isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
       });
@@ -219,6 +241,7 @@ function extractSendersOutlook() {
         keyEl: el,
         contentText: bodyText,
         links: extractLinksFrom(bodyEl, containerEl),
+        attachments: extractAttachmentsFrom(containerEl),
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent("", bodyText.slice(0, 200))
       };
@@ -349,7 +372,7 @@ function buildScoreBar(score) {
 
 // ---------- UI: categorized summary + stats footer ----------
 
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", platform: "Platform" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
 
 function buildSummaryRows(summary) {
   const rows = document.createElement("div");
@@ -476,10 +499,13 @@ function buildNotScannedHeader(onConfirmScan) {
 
 // ---------- UI: soft quarantine overlay ----------
 
-function buildQuarantineOverlay(result, onReveal) {
+function buildQuarantineOverlay(result, onReveal, inSpamContext = false) {
   const overlay = document.createElement("div");
   overlay.className = "pd-quarantine-overlay";
-  overlay.innerHTML = `<p class="pd-q-note">Message content is hidden because this sender was flagged high-risk. See the header above for details.</p>`;
+  const note = inSpamContext && result.outcome !== "QUARANTINE"
+    ? "Message content is hidden because this email is in Spam. See the header above for A.E.G.I.S.'s own analysis of this sender."
+    : "Message content is hidden because this sender was flagged high-risk. See the header above for details.";
+  overlay.innerHTML = `<p class="pd-q-note">${note}</p>`;
 
   const actions = document.createElement("div");
   actions.className = "pd-q-actions";
@@ -595,10 +621,16 @@ async function processOpenMessage(sender, force = false) {
 }
 
 async function processOpenMessageInner(sender, force = false) {
-  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, nativeSpamFlag, isLikelyOtp } = sender;
+  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
 
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
+  // Spam folder rows always get the "hidden by default, view/trust to reveal"
+  // treatment — regardless of what our own evidence-based score comes out to
+  // — matching how Gmail's own spam warning behaves. The computed score,
+  // verdict, and color still reflect our own multi-factor analysis; only the
+  // decision to collapse the body is forced by folder context here.
+  const inSpamContext = nativeSpamFlag === true;
 
   // Issue #1 fix: every explicit run of this function (button click, forced
   // rescan, popup-initiated scan) bypasses the domain-level cache so a
@@ -606,24 +638,25 @@ async function processOpenMessageInner(sender, force = false) {
   async function runFullScan() {
     containerEl.dataset.pdScanned = email;
     const result = await scoreSenderAsync({
-      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, isLikelyOtp,
+      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
       forceFresh: true
     });
     if (!result) return;
     result.email = email;
     result.links = links;
+    result.attachments = attachments;
 
     const newHeader = buildHeader(result, runFullScan);
     const current = containerEl.querySelector(":scope > .pd-header-bar");
     if (current) current.replaceWith(newHeader); else containerEl.prepend(newHeader);
 
-    if (result.outcome === "QUARANTINE" && bodyEl && !bodyEl.dataset.pdQuarantined) {
+    if ((result.outcome === "QUARANTINE" || (inSpamContext && !isKnownContact)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
       bodyEl.dataset.pdQuarantined = "true";
       bodyEl.style.display = "none";
       const overlay = buildQuarantineOverlay(result, () => {
         bodyEl.style.display = "";
         overlay.remove();
-      });
+      }, inSpamContext);
       bodyEl.parentElement.insertBefore(overlay, bodyEl);
     }
 
@@ -649,7 +682,8 @@ async function processOpenMessageInner(sender, force = false) {
 
   const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
   const brandImpersonation = (typeof checkBrandImpersonation === "function") ? checkBrandImpersonation(email.split("@")[1] || "") : { brand: null, matched: false };
-  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, contentText });
+  const attachmentSignals = (typeof analyzeAttachments === "function") ? analyzeAttachments(attachments) : null;
+  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, contentText, attachmentSignals });
   quick.email = email;
   const quickHeader = buildHeader(quick, runFullScan);
   const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
