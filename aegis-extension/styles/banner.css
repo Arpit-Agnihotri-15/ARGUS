@@ -39,6 +39,15 @@
   box-shadow: 0 1px 3px rgba(0,0,0,0.05);
   transition: box-shadow 0.15s ease;
   animation: pd-banner-in 0.18s ease;
+  /* Defensive: guarantee visibility regardless of whatever layout context
+     Gmail's own panels (e.g. the Gemini "AI Overview" box) establish right
+     above the message body — never let this collapse to zero height or get
+     stacked behind something else. */
+  position: relative;
+  z-index: 1;
+  min-height: 24px;
+  width: auto;
+  clear: both;
 }
 .pd-header-bar:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.08); }
 

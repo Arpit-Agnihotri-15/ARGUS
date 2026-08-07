@@ -595,8 +595,58 @@ function buildInstructionPlaceholderHeader() {
 // any async step; the real work runs in a try/catch; and any failure is
 // logged clearly (with the email it happened for) instead of being silently
 // swallowed or left as an unhandled rejection.
+// v0.12 fix ("header missing/disappears"): Gmail can re-render the top of a
+// message container on its own — most visibly when a panel like "AI
+// Overview" loads asynchronously above the message body — and that
+// re-render can silently detach whatever we'd inserted there, even though
+// nothing in our own code removed it. containerEl.prepend() put the header
+// at the very top of the container (above the sender/date row), which is
+// exactly the region Gmail's own chrome is most likely to touch. Anchoring
+// the header immediately above the message BODY instead (a content element,
+// not Gmail's own UI chrome) is both closer to the reference layout and far
+// less likely to be clobbered by Gmail re-rendering its own header controls.
+function insertHeader(containerEl, bodyEl, headerNode) {
+  if (bodyEl && bodyEl.parentElement) {
+    const prev = bodyEl.previousElementSibling;
+    if (prev && prev.classList && prev.classList.contains("pd-header-bar")) {
+      prev.replaceWith(headerNode);
+    } else {
+      bodyEl.parentElement.insertBefore(headerNode, bodyEl);
+    }
+    return;
+  }
+  const existing = containerEl.querySelector(":scope > .pd-header-bar");
+  if (existing) existing.replaceWith(headerNode); else containerEl.prepend(headerNode);
+}
+
+function hasVisibleHeader(containerEl, bodyEl) {
+  if (bodyEl && bodyEl.previousElementSibling && bodyEl.previousElementSibling.classList?.contains("pd-header-bar")) {
+    return true;
+  }
+  return !!containerEl.querySelector(".pd-header-bar");
+}
+
+// Self-heal: if this message was already scanned (pdScanned set) but its
+// header node is no longer in the DOM — Gmail wiped it out from under us —
+// don't re-run the whole scan (no need to hit the network again). Just
+// rebuild the header from the result already sitting in storage and
+// reinsert it. If nothing is cached yet (shouldn't normally happen once
+// pdScanned is set, but be defensive), fall through to a real rescan.
+async function reattachHeaderFromCache(sender) {
+  const { email, containerEl, bodyEl } = sender;
+  const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+  const cached = scanResultsByEmail[email.toLowerCase()];
+  if (!cached) {
+    containerEl.dataset.pdScanned = "";
+    await processOpenMessage(sender, true);
+    return;
+  }
+  const header = buildHeader(cached, () => processOpenMessage(sender, true));
+  insertHeader(containerEl, bodyEl, header);
+}
+
 async function processOpenMessage(sender, force = false) {
-  const { email, containerEl } = sender;
+  const { email, containerEl, bodyEl } = sender;
   if (!email || !containerEl) return;
 
   // Issue #9 fix: gate on containerEl (the stable, per-message wrapper —
@@ -604,11 +654,26 @@ async function processOpenMessage(sender, force = false) {
   // sender-address nodes Gmail renders for the same message at different
   // times; gating on it could let a later-appearing node slip past this
   // check and trigger a second scan/header for what is really one message.
-  if (containerEl.dataset.pdScanned === email && !force) return;
-
-  if (!containerEl.querySelector(":scope > .pd-header-bar")) {
-    containerEl.prepend(buildInstructionPlaceholderHeader());
+  if (containerEl.dataset.pdScanned === email && !force) {
+    if (!hasVisibleHeader(containerEl, bodyEl)) {
+      await reattachHeaderFromCache(sender);
+    }
+    return;
   }
+
+  insertHeader(containerEl, bodyEl, buildInstructionPlaceholderHeader());
+
+  // Lightweight diagnostic — visible in the Gmail tab's DevTools console.
+  // If the header still doesn't show up after this fix, check this line:
+  // it tells you whether a message body element was actually found (if
+  // bodyEl is false, links/quarantine may also misbehave — that points to
+  // Gmail's DOM markup, not the insertion logic) and what container tag/
+  // class the header was anchored into.
+  console.debug("[AEGIS] header inserted for", email, {
+    bodyElFound: !!bodyEl,
+    containerTag: containerEl.tagName,
+    containerClass: containerEl.className
+  });
 
   try {
     await processOpenMessageInner(sender, force);
@@ -647,8 +712,7 @@ async function processOpenMessageInner(sender, force = false) {
     result.attachments = attachments;
 
     const newHeader = buildHeader(result, runFullScan);
-    const current = containerEl.querySelector(":scope > .pd-header-bar");
-    if (current) current.replaceWith(newHeader); else containerEl.prepend(newHeader);
+    insertHeader(containerEl, bodyEl, newHeader);
 
     if ((result.outcome === "QUARANTINE" || (inSpamContext && !isKnownContact)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
       bodyEl.dataset.pdQuarantined = "true";
@@ -675,8 +739,7 @@ async function processOpenMessageInner(sender, force = false) {
 
   if (!autoScanEnabled) {
     const header = buildNotScannedHeader(runFullScan);
-    const existing = containerEl.querySelector(":scope > .pd-header-bar");
-    if (existing) existing.replaceWith(header); else containerEl.prepend(header);
+    insertHeader(containerEl, bodyEl, header);
     return;
   }
 
@@ -686,8 +749,7 @@ async function processOpenMessageInner(sender, force = false) {
   const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, contentText, attachmentSignals });
   quick.email = email;
   const quickHeader = buildHeader(quick, runFullScan);
-  const existingHeader = containerEl.querySelector(":scope > .pd-header-bar");
-  if (existingHeader) existingHeader.replaceWith(quickHeader); else containerEl.prepend(quickHeader);
+  insertHeader(containerEl, bodyEl, quickHeader);
 
   await runFullScan();
 }
