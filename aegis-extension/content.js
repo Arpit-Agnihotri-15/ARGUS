@@ -266,39 +266,73 @@ async function getCachedScanResult(email) {
 }
 
 // Any element that's part of the message LIST rather than the single open
-// message — covers every list-item-shaped ARIA role Outlook Web's various
-// surfaces are known to use, plus the list/grid/tree container itself, so a
-// candidate is excluded whether it's nested a little or a lot.
+// message. Only role="row" is used here — that's the role Outlook Web's
+// virtualized message list actually uses for a row, and it is not a role
+// legitimate reading-pane chrome (recipient chips, attachment chips) has
+// any reason to reuse. role="option"/"gridcell"/"listitem" were dropped
+// from this check (round-11 fix, see isPureReadingPane below) after they
+// turned out to also be used for recipient/attachment chips *inside* a
+// genuinely open message — excluding on those wrongly rejected any message
+// with several CC'd recipients or more than one attachment.
 function isInsideMessageList(el) {
   if (!el) return false;
   return !!el.closest(
-    '[role="row"], [role="option"], [role="gridcell"], [role="listitem"], ' +
-    '[role="listbox"], [role="grid"], [role="tree"], [role="list"], ' +
+    '[role="row"], [role="listbox"], [role="grid"], [role="tree"], [role="list"], ' +
     '[aria-label*="message list" i], [aria-label*="mail list" i]'
   );
 }
 
-// A genuine reading pane holds exactly one message, so it should contain at
-// most a stray list-item-shaped element or two (e.g. a "related messages"
-// widget) — not a real stack of rows. Landmarks that fail this are almost
-// certainly a container that ALSO wraps the message list (e.g. an
-// over-broad role="main" around the whole app shell), which is exactly the
-// kind of match that let headers leak into the list before.
+// round-11 fix ("older/CC-heavy emails and Junk folder emails not
+// scanning"): the previous version of this check counted role="row",
+// "option", "listitem", AND "gridcell" descendants and rejected the pane
+// if it found more than one. That's exactly the kind of accessible role
+// real Outlook UI reuses for recipient chips (To/Cc pills, each
+// individually removable) and attachment chips — so any message with
+// several CC'd people or more than one attachment (like the "Notification
+// regarding ABC IDs" and Junk-folder emails reported) looked list-shaped
+// and got rejected outright, even though it was a perfectly genuine single
+// open message. Only role="row" is checked now, matching the narrower
+// isInsideMessageList above — a real reading pane should never contain a
+// role="row" (that's specifically a virtualized-list-row role), while
+// chips legitimately might use option/listitem/gridcell.
 function isPureReadingPane(el) {
   if (!el) return false;
-  return el.querySelectorAll('[role="row"], [role="option"], [role="listitem"], [role="gridcell"]').length <= 1;
+  return el.querySelectorAll('[role="row"]').length === 0;
 }
 
+// An explicitly aria-labeled reading-pane/message-body landmark is trusted
+// directly — Microsoft's own accessible name already confirms what it is,
+// so no extra purity heuristic is applied to it (that heuristic exists only
+// to guard the much riskier role="main" fallback below, which has no such
+// explicit confirmation and could plausibly be the whole app shell).
 function findOutlookReadingPane() {
   const labeled = document.querySelectorAll(
     '[aria-label*="Reading Pane" i], [aria-label*="Message body" i], [aria-label*="Message pane" i]'
   );
   for (const el of labeled) {
-    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) return el;
+    if (!isInsideMessageList(el) && findMessageBodyElOutlook(el)) return el;
   }
   const mains = document.querySelectorAll('[role="main"]');
   for (const el of mains) {
     if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) return el;
+  }
+  // Third tier: some Outlook layouts don't expose either landmark reliably.
+  // A role="heading" is always present for the subject line of whichever
+  // message is genuinely open — walk up from it to the first ancestor that
+  // also contains a body candidate, checking at each step that we haven't
+  // wandered into anything list-shaped. Subject text inside message LIST
+  // rows isn't marked as a heading, so a role="heading" match here should
+  // always correspond to an actually-open message.
+  const headings = document.querySelectorAll('[role="heading"]');
+  for (const heading of headings) {
+    if (isInsideMessageList(heading)) continue;
+    let node = heading.parentElement;
+    let hops = 0;
+    while (node && hops < 20) {
+      if (!isInsideMessageList(node) && findMessageBodyElOutlook(node)) return node;
+      node = node.parentElement;
+      hops++;
+    }
   }
   return null;
 }
