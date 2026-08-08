@@ -227,7 +227,81 @@ function extractSendersGmail() {
   return results;
 }
 
-// BUG FIX (round-8): reported as "not scanning at all" on both
+// v0.13 — Outlook round-10 fixes (headers leaking into the list & blinking):
+//
+// #12 "Headers blocking the whole inbox, appearing without an email open":
+// findOutlookSenderCandidates() only excluded elements inside role="row"
+// ancestors. Newer Outlook Web surfaces (e.g. outlook.cloud.microsoft) use
+// other ARIA roles for list items — role="option"/"gridcell"/"listitem" —
+// which that check never caught, and its fallback to searching the WHOLE
+// document (when no reading-pane/role="main" landmark was found) meant a
+// sender-shaped attribute on ANY list row could be treated as "the open
+// message" and get a full header inserted into it. Fix: detection is now
+// reading-pane-only — findOutlookReadingPane() requires a landmark that
+// (a) isn't itself nested inside anything list-shaped and (b) doesn't
+// itself contain more than one list-item-shaped descendant (a real reading
+// pane holds one message, not a stack of rows) — and if no such landmark
+// exists, NO candidates are returned at all rather than falling back to an
+// unscoped document search. No landmark found = no email is open = no
+// header, which is exactly the required behavior.
+//
+// #13 "Blinking / repeated header": Outlook's reading pane can be
+// re-mounted as a brand-new DOM node on re-render far more often than
+// Gmail's message view is. containerEl.dataset.pdScanned lives on that
+// node, so a fresh node always looks like "never scanned" even when a good
+// result already exists for that email — replaying the full quick+full
+// scan pipeline (including a new SCORE_SENDER round trip) on every such
+// remount is what produced the flicker. processOpenMessage() now checks
+// for a cached result for this exact email FIRST, keyed off the email
+// address (stable) rather than the container node (not stable in Outlook),
+// and renders instantly from it — a real scan only ever runs the first
+// time a given email is seen with no cached result yet. An in-flight set
+// also prevents two overlapping scans for the same email if several
+// remounts happen back-to-back before the first one finishes.
+const outlookInFlightScans = new Set();
+
+async function getCachedScanResult(email) {
+  const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+  return scanResultsByEmail[(email || "").toLowerCase()] || null;
+}
+
+// Any element that's part of the message LIST rather than the single open
+// message — covers every list-item-shaped ARIA role Outlook Web's various
+// surfaces are known to use, plus the list/grid/tree container itself, so a
+// candidate is excluded whether it's nested a little or a lot.
+function isInsideMessageList(el) {
+  if (!el) return false;
+  return !!el.closest(
+    '[role="row"], [role="option"], [role="gridcell"], [role="listitem"], ' +
+    '[role="listbox"], [role="grid"], [role="tree"], [role="list"], ' +
+    '[aria-label*="message list" i], [aria-label*="mail list" i]'
+  );
+}
+
+// A genuine reading pane holds exactly one message, so it should contain at
+// most a stray list-item-shaped element or two (e.g. a "related messages"
+// widget) — not a real stack of rows. Landmarks that fail this are almost
+// certainly a container that ALSO wraps the message list (e.g. an
+// over-broad role="main" around the whole app shell), which is exactly the
+// kind of match that let headers leak into the list before.
+function isPureReadingPane(el) {
+  if (!el) return false;
+  return el.querySelectorAll('[role="row"], [role="option"], [role="listitem"], [role="gridcell"]').length <= 1;
+}
+
+function findOutlookReadingPane() {
+  const labeled = document.querySelectorAll(
+    '[aria-label*="Reading Pane" i], [aria-label*="Message body" i], [aria-label*="Message pane" i]'
+  );
+  for (const el of labeled) {
+    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) return el;
+  }
+  const mains = document.querySelectorAll('[role="main"]');
+  for (const el of mains) {
+    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) return el;
+  }
+  return null;
+}
 // outlook.live.com AND outlook.cloud.microsoft — including outlook.live.com,
 // which was already covered by manifest permissions, so the earlier
 // domain-matching fix wasn't the (whole) story here. Root cause: the
@@ -266,14 +340,15 @@ function extractSendersGmail() {
 // future Outlook layout still yields an unexpectedly large match set.
 function findOutlookSenderCandidates() {
   const attrSelector = '[title*="@"], [aria-label*="@"], a[href^="mailto:"]';
-  const readingPane = document.querySelector('[aria-label*="Reading Pane" i]');
-  const scopes = [readingPane, document.querySelector('[role="main"]'), document].filter(Boolean);
-  for (const scope of scopes) {
-    const found = Array.from(scope.querySelectorAll(attrSelector))
-      .filter(el => !el.closest('[role="row"]')); // never treat a list row as "the open message"
-    if (found.length > 0) return found.slice(0, 5);
-  }
-  return [];
+  // #12 fix: only ever look inside a verified reading pane. No reading
+  // pane found means no message is genuinely open — return no candidates
+  // rather than widening the search to role="main" or the whole document,
+  // which is what let list rows get matched as "the open message" before.
+  const pane = findOutlookReadingPane();
+  if (!pane) return [];
+  return Array.from(pane.querySelectorAll(attrSelector))
+    .filter(el => !isInsideMessageList(el))
+    .slice(0, 5);
 }
 
 // Same multi-candidate philosophy as findMessageBodyEl() for Gmail — try
@@ -296,22 +371,27 @@ function findMessageBodyElOutlook(containerEl) {
 // Walks upward from the sender element looking for the first ancestor that
 // actually contains a recognizable message body — the same "verify, don't
 // just trust a class name" approach as resolveMessageContainer() for Gmail
-// — bounded so an unexpected DOM shape can't loop.
-function resolveOutlookMessageContainer(el) {
+// — bounded so an unexpected DOM shape can't loop. Clamped to the verified
+// reading pane (#12 fix): the walk can never resolve to anything outside
+// the pane we already confirmed holds exactly one message, even if some
+// unexpected ancestor along the way happens to satisfy findMessageBodyElOutlook.
+function resolveOutlookMessageContainer(el, pane) {
   let node = el;
   let hops = 0;
-  while (node && hops < 15) {
+  const stopAt = pane ? pane.parentElement : null;
+  while (node && node !== stopAt && hops < 15) {
     if (node.nodeType === 1 && findMessageBodyElOutlook(node)) return node;
     node = node.parentElement;
     hops++;
   }
-  return el.closest('[role="listitem"], [role="region"], [role="main"]') || el.parentElement;
+  return pane || el.closest('[role="listitem"], [role="region"], [role="main"]') || el.parentElement;
 }
 
 function extractSendersOutlook() {
   const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const pane = findOutlookReadingPane();
   const candidates = findOutlookSenderCandidates();
-  console.debug("[AEGIS] extractSendersOutlook: sender candidate elements found:", candidates.length);
+  console.debug("[AEGIS] extractSendersOutlook: reading pane found:", !!pane, "sender candidate elements:", candidates.length);
 
   const seenContainers = new Set();
   const results = [];
@@ -322,13 +402,16 @@ function extractSendersOutlook() {
       const match = raw.match(emailPattern);
       if (!match) continue;
 
-      const containerEl = resolveOutlookMessageContainer(el);
-      if (!containerEl || seenContainers.has(containerEl)) continue;
+      const containerEl = resolveOutlookMessageContainer(el, pane);
+      // #12 safety net: even after clamping to the verified pane, reject
+      // outright if the resolved container is somehow still list-shaped —
+      // never let a header reach anything list-related.
+      if (!containerEl || seenContainers.has(containerEl) || isInsideMessageList(containerEl)) continue;
       seenContainers.add(containerEl);
 
       const bodyEl = findMessageBodyElOutlook(containerEl);
       const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
-      const subjectEl = document.querySelector('[role="heading"]');
+      const subjectEl = (pane || document).querySelector('[role="heading"]') || document.querySelector('[role="heading"]');
       const subject = subjectEl?.textContent || "";
 
       results.push({
@@ -780,6 +863,31 @@ function hasVisibleHeader(containerEl, bodyEl) {
   return !!containerEl.querySelector(".pd-header-bar");
 }
 
+// Renders a header (and re-applies the quarantine overlay if warranted)
+// purely from an already-computed result — no network calls. Used both by
+// the Gmail/general self-heal path (reattachHeaderFromCache) and the
+// Outlook cache-first fast path (processOpenMessage) below.
+async function renderCachedHeaderAndGuard(sender, cached) {
+  const { email, containerEl, bodyEl, nativeSpamFlag } = sender;
+  containerEl.dataset.pdScanned = email;
+  cached.email = email;
+  const header = buildHeader(cached, () => processOpenMessage(sender, true));
+  insertHeader(containerEl, bodyEl, header);
+
+  const whitelist = await getContactWhitelist();
+  const isKnownContact = whitelist.has(email.toLowerCase());
+  const inSpamContext = nativeSpamFlag === true;
+  if ((cached.outcome === "QUARANTINE" || (inSpamContext && !isKnownContact)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
+    bodyEl.dataset.pdQuarantined = "true";
+    bodyEl.style.display = "none";
+    const overlay = buildQuarantineOverlay(cached, () => {
+      bodyEl.style.display = "";
+      overlay.remove();
+    }, inSpamContext);
+    bodyEl.parentElement.insertBefore(overlay, bodyEl);
+  }
+}
+
 // Self-heal: if this message was already scanned (pdScanned set) but its
 // header node is no longer in the DOM — Gmail wiped it out from under us —
 // don't re-run the whole scan (no need to hit the network again). Just
@@ -787,21 +895,37 @@ function hasVisibleHeader(containerEl, bodyEl) {
 // reinsert it. If nothing is cached yet (shouldn't normally happen once
 // pdScanned is set, but be defensive), fall through to a real rescan.
 async function reattachHeaderFromCache(sender) {
-  const { email, containerEl, bodyEl } = sender;
-  const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
-  const cached = scanResultsByEmail[email.toLowerCase()];
+  const cached = await getCachedScanResult(sender.email);
   if (!cached) {
-    containerEl.dataset.pdScanned = "";
+    sender.containerEl.dataset.pdScanned = "";
     await processOpenMessage(sender, true);
     return;
   }
-  const header = buildHeader(cached, () => processOpenMessage(sender, true));
-  insertHeader(containerEl, bodyEl, header);
+  await renderCachedHeaderAndGuard(sender, cached);
 }
 
 async function processOpenMessage(sender, force = false) {
   const { email, containerEl, bodyEl } = sender;
   if (!email || !containerEl) return;
+
+  // #13 fix (Outlook only — Gmail's path below is unchanged): Outlook's
+  // reading pane can be re-mounted as a brand-new DOM node on re-render far
+  // more often than Gmail's message view is, so dataset.pdScanned on a
+  // fresh node always reads as "never scanned" even when a good result
+  // already exists for this exact email. Check the cache — keyed on the
+  // stable email address, not the unstable container node — before ever
+  // starting a fresh scan, and skip entirely if a scan for this email is
+  // already in flight from a previous remount.
+  if (isOutlook && !force) {
+    if (outlookInFlightScans.has(email)) return;
+    if (containerEl.dataset.pdScanned !== email) {
+      const cached = await getCachedScanResult(email);
+      if (cached) {
+        await renderCachedHeaderAndGuard(sender, cached);
+        return;
+      }
+    }
+  }
 
   // Issue #9 fix: gate on containerEl (the stable, per-message wrapper —
   // see extractSendersGmail) rather than keyEl. keyEl can be one of several
@@ -817,12 +941,12 @@ async function processOpenMessage(sender, force = false) {
 
   insertHeader(containerEl, bodyEl, buildInstructionPlaceholderHeader());
 
-  // Lightweight diagnostic — visible in the Gmail tab's DevTools console.
-  // If the header still doesn't show up after this fix, check this line:
-  // it tells you whether a message body element was actually found (if
-  // bodyEl is false, links/quarantine may also misbehave — that points to
-  // Gmail's DOM markup, not the insertion logic) and what container tag/
-  // class the header was anchored into.
+  // Lightweight diagnostic — visible in the tab's DevTools console. If the
+  // header still doesn't show up after this fix, check this line: it tells
+  // you whether a message body element was actually found (if bodyEl is
+  // false, links/quarantine may also misbehave — that points to the site's
+  // DOM markup, not the insertion logic) and what container tag/class the
+  // header was anchored into.
   console.debug("[AEGIS] header inserted for", email, {
     bodyElFound: !!bodyEl,
     containerTag: containerEl.tagName,
@@ -830,12 +954,15 @@ async function processOpenMessage(sender, force = false) {
   });
 
   try {
+    if (isOutlook) outlookInFlightScans.add(email);
     await processOpenMessageInner(sender, force);
   } catch (err) {
     // Never let an unexpected error leave the message with no header at all
     // or fail silently with nothing in the console — the placeholder above
     // stays visible, and the real error is now traceable.
     console.error("[AEGIS] scan failed for", email, err);
+  } finally {
+    if (isOutlook) outlookInFlightScans.delete(email);
   }
 }
 
