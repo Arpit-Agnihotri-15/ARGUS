@@ -227,33 +227,104 @@ function extractSendersGmail() {
   return results;
 }
 
-function extractSendersOutlook() {
-  const candidates = Array.from(
-    document.querySelectorAll('[role="main"] [title*="@"], [role="main"] span[title*="@"]')
-  );
-  const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+// BUG FIX (round-8): reported as "not scanning at all" on both
+// outlook.live.com AND outlook.cloud.microsoft — including outlook.live.com,
+// which was already covered by manifest permissions, so the earlier
+// domain-matching fix wasn't the (whole) story here. Root cause: the
+// selector `[role="main"] [title*="@"]` isn't matching current Outlook
+// Web's markup at all (Microsoft's Outlook Web layout changes over time —
+// the sender's email address may live in aria-label or a mailto: href
+// instead of title, or the reading pane may not carry the [role="main"]
+// landmark this was scoped to). This widens detection three ways:
+//   1. Checks title, aria-label, AND mailto: hrefs — not just title.
+//   2. Falls back to searching the whole document if [role="main"] itself
+//      isn't found or yields nothing, instead of silently returning [].
+//   3. Logs candidate counts via console.debug so if this *still* comes up
+//      empty on a given Outlook layout, DevTools Console on that tab will
+//      show exactly which stage failed instead of a silent "nothing found".
+function findOutlookSenderCandidates() {
+  const attrSelector = '[title*="@"], [aria-label*="@"], a[href^="mailto:"]';
+  const scopes = [document.querySelector('[role="main"]'), document].filter(Boolean);
+  for (const scope of scopes) {
+    const found = Array.from(scope.querySelectorAll(attrSelector));
+    if (found.length > 0) return found;
+  }
+  return [];
+}
 
-  return candidates
-    .map(el => {
-      const match = (el.getAttribute("title") || el.textContent || "").match(emailPattern);
-      if (!match) return null;
-      const containerEl = el.closest('[role="listitem"], [role="region"]') || el.parentElement;
-      const bodyEl = containerEl?.querySelector('[role="document"], .allowTextSelection');
+// Same multi-candidate philosophy as findMessageBodyEl() for Gmail — try
+// several selector guesses for Outlook's message body, in order, and take
+// the first that actually contains real text.
+function findMessageBodyElOutlook(containerEl) {
+  if (!containerEl) return null;
+  const candidates = [
+    '[role="document"]', '.allowTextSelection',
+    '[aria-label="Message body"]', '[class*="MessageBody" i]',
+    '[data-testid*="message-body" i]', '[id*="MessageBody" i]'
+  ];
+  for (const sel of candidates) {
+    const el = containerEl.querySelector(sel);
+    if (el && (el.textContent || "").trim().length > 10) return el;
+  }
+  return null;
+}
+
+// Walks upward from the sender element looking for the first ancestor that
+// actually contains a recognizable message body — the same "verify, don't
+// just trust a class name" approach as resolveMessageContainer() for Gmail
+// — bounded so an unexpected DOM shape can't loop.
+function resolveOutlookMessageContainer(el) {
+  let node = el;
+  let hops = 0;
+  while (node && hops < 15) {
+    if (node.nodeType === 1 && findMessageBodyElOutlook(node)) return node;
+    node = node.parentElement;
+    hops++;
+  }
+  return el.closest('[role="listitem"], [role="region"], [role="main"]') || el.parentElement;
+}
+
+function extractSendersOutlook() {
+  const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const candidates = findOutlookSenderCandidates();
+  console.debug("[AEGIS] extractSendersOutlook: sender candidate elements found:", candidates.length);
+
+  const seenContainers = new Set();
+  const results = [];
+  for (const el of candidates) {
+    try {
+      const raw = el.getAttribute("title") || el.getAttribute("aria-label") ||
+        (el.getAttribute("href") || "").replace(/^mailto:/i, "") || el.textContent || "";
+      const match = raw.match(emailPattern);
+      if (!match) continue;
+
+      const containerEl = resolveOutlookMessageContainer(el);
+      if (!containerEl || seenContainers.has(containerEl)) continue;
+      seenContainers.add(containerEl);
+
+      const bodyEl = findMessageBodyElOutlook(containerEl);
       const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
-      return {
+      const subjectEl = document.querySelector('[role="heading"]');
+      const subject = subjectEl?.textContent || "";
+
+      results.push({
         email: match[0],
-        subject: "",
+        subject,
         containerEl,
         bodyEl,
         keyEl: el,
-        contentText: bodyText,
+        contentText: `${subject} ${bodyText}`,
         links: extractLinksFrom(bodyEl, containerEl),
         attachments: extractAttachmentsFrom(containerEl),
         nativeSpamFlag: isOutlookJunkContext(),
-        isLikelyOtp: isLikelyOtpContent("", bodyText.slice(0, 200))
-      };
-    })
-    .filter(Boolean);
+        isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
+      });
+    } catch (err) {
+      console.error("[AEGIS] failed to extract sender info for one Outlook message, skipping it", err);
+    }
+  }
+  console.debug("[AEGIS] extractSendersOutlook: resolved messages:", results.length);
+  return results;
 }
 
 function extractSenders() {
@@ -321,9 +392,13 @@ function extractInboxRowsOutlook() {
   const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
   return Array.from(document.querySelectorAll('[role="row"]'))
     .map(row => {
-      const senderEl = row.querySelector('[title*="@"]');
+      // Same widened matching as extractSendersOutlook (title, aria-label,
+      // or mailto: href) — a row-level equivalent of that fix.
+      const senderEl = row.querySelector('[title*="@"], [aria-label*="@"], a[href^="mailto:"]');
       if (!senderEl) return null;
-      const match = (senderEl.getAttribute("title") || senderEl.textContent || "").match(emailPattern);
+      const raw = senderEl.getAttribute("title") || senderEl.getAttribute("aria-label") ||
+        (senderEl.getAttribute("href") || "").replace(/^mailto:/i, "") || senderEl.textContent || "";
+      const match = raw.match(emailPattern);
       if (!match) return null;
 
       const subjectEl = row.querySelector('[class*="subject" i]');
