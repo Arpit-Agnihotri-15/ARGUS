@@ -8,6 +8,8 @@
     "https://mail.google.com/*",
     "https://outlook.live.com/*",
     "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.cloud.microsoft/*",
     "https://cloudflare-dns.com/*",
     "https://rdap.org/*"
   ],
@@ -19,7 +21,9 @@
       "matches": [
         "https://mail.google.com/*",
         "https://outlook.live.com/*",
-        "https://outlook.office.com/*"
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.cloud.microsoft/*"
       ],
       "js": ["lib/levenshtein.js", "lib/confusables.js", "lib/attachmentAnalysis.js", "lib/trustScore.js", "content.js"],
       "css": ["styles/banner.css"],

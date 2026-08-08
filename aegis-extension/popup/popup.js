@@ -309,7 +309,7 @@ async function init() {
 
   chrome.tabs.sendMessage(tab.id, { type: "GET_OPEN_EMAILS" }, async (response) => {
     if (chrome.runtime.lastError || !response || !response.emails || response.emails.length === 0) {
-      renderEmpty("Open an email in Gmail to see its trust score here.");
+      renderEmpty("Open an email in Gmail or Outlook to see its trust score here.");
       return;
     }
     currentEmail = response.emails[0];
