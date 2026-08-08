@@ -48,6 +48,28 @@
  *    defaults ON, so it starts the moment the email is opened rather than
  *    waiting on a Scan click. Risk scoring itself moved to lib/trustScore.js
  *    — Gmail/Outlook's native spam flag is no longer a hard override there.
+ *
+ * round-12 — Outlook cross-frame + cross-tenant fixes:
+ * #14 Outlook scores were unreliably "safe" and didn't match Gmail for the
+ *    same email: Outlook Web renders the open message's HTML body inside a
+ *    same-origin <iframe>, unlike Gmail which inlines it into the main
+ *    document. findMessageBodyElOutlook() was matching the iframe's *host*
+ *    element (empty textContent) rather than its contents, so body text and
+ *    links were silently coming back empty on Outlook — the score reflected
+ *    sender-domain signals only, never content/link risk. Body/link/quote
+ *    extraction now reaches into the iframe's contentDocument directly (see
+ *    findAccessibleIframeDoc), and a secondary MutationObserver watches that
+ *    iframe's own document (see watchOutlookMessageIframe) since the
+ *    top-level observer at the bottom of this file can't see into it.
+ * #15 "College/enterprise tenant: no banner, no scan at all": reading-pane
+ *    detection depended entirely on ARIA landmarks/roles that vary across
+ *    OWA skins. findOutlookReadingPane() now checks first for a same-origin
+ *    iframe with real body text (a signal no tenant skin can fake or hide),
+ *    before falling back to the existing ARIA-based tiers.
+ * #16 isOutlookJunkContext() now also checks for Outlook's own on-page
+ *    "identified as junk/spam" banner text, the same approach Gmail already
+ *    used (isGmailSpamContext's nearbyBanner check) — not just hash/title/
+ *    aria-selected-folder, which depend on a tenant's URL/nav scheme.
  */
 
 const DEBOUNCE_MS = 400;
@@ -76,11 +98,28 @@ function isGmailSpamContext() {
 // Outlook Web in practice, so this almost never fired. Now also checks the
 // currently-selected folder in the left-hand nav, which is the more
 // reliable signal for "which folder am I looking at" in Outlook's DOM.
+//
+// BUG FIX (round-12): hash/title/aria-selected all depend on a particular
+// OWA skin's URL scheme and nav markup, which varies by tenant (the
+// college-tenant report of "no banner, no scan at all" traces partly to
+// this — none of the three matched on that tenant's layout). Gmail's own
+// isGmailSpamContext() doesn't rely solely on URL/DOM-structure guesses —
+// it also checks for the literal on-page banner text Gmail itself renders.
+// Outlook Web renders an equivalent literal banner ("This message was
+// identified as junk...") directly above an opened junk message regardless
+// of tenant skin or URL scheme, so checking for that text is a much more
+// reliable, skin-independent signal — the same approach as Gmail, per the
+// requirement that Outlook use the same detection logic as Gmail rather
+// than leaning on Outlook's own routing/markup quirks.
 function isOutlookJunkContext() {
   if (/junk|spam/i.test(location.hash)) return true;
   if (/junk\s*email/i.test(document.title)) return true;
   const selectedFolder = document.querySelector('[aria-selected="true"], [aria-current="page"]');
-  return !!(selectedFolder && /junk/i.test(selectedFolder.textContent || ""));
+  if (selectedFolder && /junk/i.test(selectedFolder.textContent || "")) return true;
+  const nearbyBanner = Array.from(document.querySelectorAll("div, span"))
+    .some(el => el.textContent && el.textContent.length < 200 &&
+      /identified as junk|identified as spam/i.test(el.textContent));
+  return nearbyBanner;
 }
 
 // ---------- Open-message extraction ----------
@@ -260,6 +299,74 @@ function extractSendersGmail() {
 // remounts happen back-to-back before the first one finishes.
 const outlookInFlightScans = new Set();
 
+// BUG FIX (round-12 — root cause of Outlook scores being unreliably "safe"
+// and of the same email scoring very differently on Gmail vs Outlook):
+// Outlook Web renders the OPEN message's HTML body inside a same-origin
+// <iframe> (isolating the email's own markup/CSS/scripts from the host
+// page). Gmail inlines the sanitized body directly into the main document
+// (`.a3s`), so `el.textContent` and `el.querySelectorAll("a[href]")` on the
+// resolved container "just work" there. On Outlook, the wrapper element
+// findMessageBodyElOutlook() matches (role="document", [class*=MessageBody],
+// etc.) is that iframe's *host* element, not the frame's contents — its own
+// textContent is empty/near-empty (the real text lives in a separate
+// document), so every candidate selector failed the ">10 chars" check and
+// bodyEl came back null. That meant: no body text for content-risk phrase
+// matching, no links for link-risk analysis, and no attachment chips found
+// inside it — so Outlook-side scans were silently running on sender-domain
+// signals alone (SPF/domain-age/typosquat) and nothing else, which is why
+// identical phishing mail with the same suspicious links/copy came out far
+// "safer" on Outlook than on Gmail. This reaches into the iframe's
+// contentDocument directly (same-origin, so readable regardless of which
+// frame the extension's script executes in) and treats its <body> as the
+// real message body.
+function findAccessibleIframeDoc(containerEl) {
+  if (!containerEl) return null;
+  const iframes = containerEl.querySelectorAll("iframe");
+  for (const frame of iframes) {
+    let doc;
+    try { doc = frame.contentDocument; } catch (err) { continue; } // cross-origin/sandboxed — unreadable, skip
+    if (doc && doc.body && (doc.body.textContent || "").trim().length > 10) return doc;
+  }
+  return null;
+}
+
+// Tracks which message-body iframes already have a mutation observer
+// attached, so a re-resolved container for the same still-loading message
+// doesn't stack up duplicate observers.
+const observedOutlookIframes = new WeakSet();
+
+// Outlook can finish mounting the reading-pane *shell* before the iframe's
+// own document has finished loading the actual message HTML — a scan that
+// runs at that instant would (correctly, per the fix above) look inside the
+// iframe, but find it still empty. The top-level MutationObserver at the
+// bottom of this file only watches the host page's DOM; changes inside a
+// same-origin iframe's own document are a separate subtree it never sees.
+// This attaches an equivalent observer directly to the iframe's <body> once
+// it's accessible, so a scan re-runs (debounced, same as the host-page
+// observer) the moment the real message content actually lands — fixing
+// scans that would otherwise permanently see an empty body if they ran
+// before the iframe finished loading.
+function watchOutlookMessageIframe(containerEl) {
+  if (!containerEl) return;
+  const iframes = containerEl.querySelectorAll("iframe");
+  for (const frame of iframes) {
+    if (observedOutlookIframes.has(frame)) continue;
+    let doc;
+    try { doc = frame.contentDocument; } catch (err) { continue; }
+    if (!doc || !doc.body) continue;
+    observedOutlookIframes.add(frame);
+    const iframeObserver = new MutationObserver(() => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => { scanAll().catch(err => console.error("[AEGIS] scanAll failed", err)); }, DEBOUNCE_MS);
+    });
+    try {
+      iframeObserver.observe(doc.body, { childList: true, subtree: true, characterData: true });
+    } catch (err) {
+      console.error("[AEGIS] could not observe Outlook message iframe", err);
+    }
+  }
+}
+
 async function getCachedScanResult(email) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
   return scanResultsByEmail[(email || "").toLowerCase()] || null;
@@ -305,7 +412,45 @@ function isPureReadingPane(el) {
 // so no extra purity heuristic is applied to it (that heuristic exists only
 // to guard the much riskier role="main" fallback below, which has no such
 // explicit confirmation and could plausibly be the whole app shell).
+// round-12 fix ("college/enterprise tenant: no banner, no scan at all"):
+// the three tiers below all depend on a particular OWA skin's ARIA
+// landmarks or roles, which vary enough across tenants/skins that all three
+// can miss on a given layout — exactly the reported symptom. A same-origin
+// iframe with real, readable body text is a signal that cannot exist unless
+// a message is genuinely open, regardless of which ARIA conventions that
+// tenant's skin uses, so it's checked first as the most tenant-independent
+// signal available. Cross-origin iframes (ads, embeds) throw on
+// contentDocument access and are skipped automatically, so this doesn't
+// need to special-case them.
+function findOutlookReadingPaneViaIframe() {
+  const iframes = document.querySelectorAll("iframe");
+  for (const frame of iframes) {
+    if (isInsideMessageList(frame)) continue;
+    let doc;
+    try { doc = frame.contentDocument; } catch (err) { continue; }
+    if (!doc || !doc.body || (doc.body.textContent || "").trim().length <= 10) continue;
+    // Walk up from the iframe to the first ancestor that also contains a
+    // sender-shaped element (title/aria-label/mailto with "@") — i.e. the
+    // ancestor that holds both the message body iframe AND its header, not
+    // just the narrow iframe wrapper itself.
+    let node = frame.parentElement;
+    let hops = 0;
+    while (node && hops < 25) {
+      if (!isInsideMessageList(node) &&
+          node.querySelector('[title*="@"], [aria-label*="@"], a[href^="mailto:"]')) {
+        return node;
+      }
+      node = node.parentElement;
+      hops++;
+    }
+  }
+  return null;
+}
+
 function findOutlookReadingPane() {
+  const viaIframe = findOutlookReadingPaneViaIframe();
+  if (viaIframe) return viaIframe;
+
   const labeled = document.querySelectorAll(
     '[aria-label*="Reading Pane" i], [aria-label*="Message body" i], [aria-label*="Message pane" i]'
   );
@@ -399,6 +544,13 @@ function findMessageBodyElOutlook(containerEl) {
     const el = containerEl.querySelector(sel);
     if (el && (el.textContent || "").trim().length > 10) return el;
   }
+  // round-12 fix: the selectors above match the iframe's *host* element in
+  // real Outlook Web, whose own textContent is empty because the actual
+  // message HTML lives inside the iframe's separate document. Fall back to
+  // that document's <body> — see findAccessibleIframeDoc for why this is
+  // safe to read directly from here.
+  const iframeDoc = findAccessibleIframeDoc(containerEl);
+  if (iframeDoc && iframeDoc.body) return iframeDoc.body;
   return null;
 }
 
@@ -442,6 +594,12 @@ function extractSendersOutlook() {
       // never let a header reach anything list-related.
       if (!containerEl || seenContainers.has(containerEl) || isInsideMessageList(containerEl)) continue;
       seenContainers.add(containerEl);
+
+      // round-12 fix: start watching this message's iframe (if any) for
+      // late-arriving content so a scan that ran before Outlook finished
+      // loading the body re-runs once the real content lands, instead of
+      // permanently scoring off an empty body — see watchOutlookMessageIframe.
+      watchOutlookMessageIframe(containerEl);
 
       const bodyEl = findMessageBodyElOutlook(containerEl);
       const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
