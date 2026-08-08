@@ -242,12 +242,36 @@ function extractSendersGmail() {
 //   3. Logs candidate counts via console.debug so if this *still* comes up
 //      empty on a given Outlook layout, DevTools Console on that tab will
 //      show exactly which stage failed instead of a silent "nothing found".
+// BUG FIX (round-9, regression from round-8): the round-8 widening (title OR
+// aria-label OR mailto:) started matching every sender in the INBOX LIST,
+// not just the open message — Outlook's list rows carry the same kind of
+// attributes on their sender elements. Since extractSendersOutlook() feeds
+// the full-scan/insert-a-header pipeline (meant for exactly one message —
+// the one currently open), this caused a full header to be inserted into
+// every row in the list. Worse, Outlook's list is virtualized: as you
+// scroll, rows are recycled into fresh DOM nodes, so newly-matched
+// "candidates" kept appearing over time, each getting its own header —
+// exactly the "headers appearing everywhere, hiding the inbox" symptom.
+// It also meant dozens of simultaneous SCORE_SENDER requests were hitting
+// the single, shared MV3 background service worker at once — which likely
+// explains the knock-on Gmail symptom (stalled scans, blinking header) in
+// a completely separate tab, since one service worker handles every tab.
+//
+// Fix: any element inside a [role="row"] is categorically part of the
+// message LIST, never the open message — list rows already have their own,
+// separate, lightweight path (extractInboxRowsOutlook/processListRow,
+// no header, no body/link access). Excluding them here means only a
+// genuinely-open message's sender element can ever reach this pipeline.
+// A hard cap (slice) is also kept as a defensive backstop in case some
+// future Outlook layout still yields an unexpectedly large match set.
 function findOutlookSenderCandidates() {
   const attrSelector = '[title*="@"], [aria-label*="@"], a[href^="mailto:"]';
-  const scopes = [document.querySelector('[role="main"]'), document].filter(Boolean);
+  const readingPane = document.querySelector('[aria-label*="Reading Pane" i]');
+  const scopes = [readingPane, document.querySelector('[role="main"]'), document].filter(Boolean);
   for (const scope of scopes) {
-    const found = Array.from(scope.querySelectorAll(attrSelector));
-    if (found.length > 0) return found;
+    const found = Array.from(scope.querySelectorAll(attrSelector))
+      .filter(el => !el.closest('[role="row"]')); // never treat a list row as "the open message"
+    if (found.length > 0) return found.slice(0, 5);
   }
   return [];
 }
@@ -920,7 +944,16 @@ async function processListRow(row, force = false) {
 async function scanAll() {
   try {
     const senders = extractSenders();
-    for (const s of senders) {
+    // Defensive backstop (round-9): a genuinely-open message view should
+    // never yield more than a handful of results (a thread's messages, at
+    // most). If it ever does — e.g. a selector match widens unexpectedly on
+    // some future layout — treat it as a sign something is over-matching
+    // rather than flooding processOpenMessage()'s full scan+header pipeline
+    // for dozens of items at once.
+    if (senders.length > 8) {
+      console.warn("[AEGIS] scanAll: unexpectedly many open-message candidates, capping", senders.length, "-> 8");
+    }
+    for (const s of senders.slice(0, 8)) {
       processOpenMessage(s).catch(err => console.error("[AEGIS] unexpected error processing an open message", err));
     }
 
