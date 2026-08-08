@@ -91,6 +91,17 @@ const SCORE_WEIGHTS = {
 // its own copy).
 const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.80;
 
+// BUG FIX (round-7): "this link expires" and "reset your password
+// immediately" were removed — both are near-universal, unremarkable
+// boilerplate in *legitimate* transactional/security email (password
+// resets, time-limited confirmation links), not scam-specific language.
+// Tested against a clean, fully-authenticated (SPF pass, DMARC reject,
+// 4000-day-old domain) transactional email that used exactly this kind of
+// real-world copy: it scored 76/100 (WARNING_BANNER) purely from these two
+// phrase matches, despite every other signal being clean. The remaining
+// phrases below are more specific to scam framing (prize claims, wire
+// transfers, gift cards, "act now" urgency, etc.) and less likely to appear
+// verbatim in routine legitimate mail.
 const RISK_PHRASES = [
   /free\s+credits?/i, /no\s+purchase\s+necessary/i, /act\s+now/i, /limited\s+time/i,
   /verify\s+your\s+account/i, /account\s+(will be\s+)?suspend/i, /wire\s+transfer/i,
@@ -101,10 +112,10 @@ const RISK_PHRASES = [
   /confirm\s+your\s+(identity|password|details)/i, /unusual\s+(sign-?in|activity|login)/i,
   /your\s+(order|package|delivery)\s+(is\s+)?(on\s+hold|delayed|pending)/i,
   /update\s+your\s+(payment|billing)\s+information/i, /security\s+alert/i,
-  /this\s+link\s+expires/i, /respond\s+within\s+24\s+hours/i, /final\s+notice/i,
+  /respond\s+within\s+24\s+hours/i, /final\s+notice/i,
   /you\s+(have\s+been\s+)?selected/i, /tax\s+refund/i, /crypto(currency)?\s+(giveaway|bonus)/i,
   /double\s+your\s+(investment|money)/i, /work\s+from\s+home.{0,15}\$\d/i,
-  /congratulations.{0,20}winner/i, /reset\s+your\s+password\s+immediately/i,
+  /congratulations.{0,20}winner/i,
   /unauthorized\s+(access|transaction|charge)/i
 ];
 

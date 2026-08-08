@@ -72,8 +72,15 @@ function isGmailSpamContext() {
   return inSpamFolder || nearbyBanner;
 }
 
+// BUG FIX (round-7): document.title alone rarely reflects "Junk Email" in
+// Outlook Web in practice, so this almost never fired. Now also checks the
+// currently-selected folder in the left-hand nav, which is the more
+// reliable signal for "which folder am I looking at" in Outlook's DOM.
 function isOutlookJunkContext() {
-  return /junk|spam/i.test(location.hash) || /junk\s*email/i.test(document.title);
+  if (/junk|spam/i.test(location.hash)) return true;
+  if (/junk\s*email/i.test(document.title)) return true;
+  const selectedFolder = document.querySelector('[aria-selected="true"], [aria-current="page"]');
+  return !!(selectedFolder && /junk/i.test(selectedFolder.textContent || ""));
 }
 
 // ---------- Open-message extraction ----------
@@ -299,8 +306,45 @@ function extractInboxRowsGmail() {
   }).filter(Boolean);
 }
 
+// BUG FIX (round-7): Outlook previously had NO list-view row scanning at
+// all — extractInboxRows() just returned [] for Outlook, so unopened mail
+// never got scored or logged to the Danger/Moderate Zones; only an email
+// you actually opened would ever be checked. This is the same best-effort,
+// documented-not-hidden approach as extractSendersOutlook() above: Outlook
+// Web's list rows don't expose a stable class name the way Gmail's `tr.zA`
+// does, so this looks for `[role="row"]` elements (how Outlook Web's
+// virtualized message list renders each row) containing an email-shaped
+// `title` attribute. Still a best-effort guess, like the open-message
+// extractor — if rows aren't tagged in your Outlook layout, right-click a
+// row -> Inspect and adjust the selector below.
+function extractInboxRowsOutlook() {
+  const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  return Array.from(document.querySelectorAll('[role="row"]'))
+    .map(row => {
+      const senderEl = row.querySelector('[title*="@"]');
+      if (!senderEl) return null;
+      const match = (senderEl.getAttribute("title") || senderEl.textContent || "").match(emailPattern);
+      if (!match) return null;
+
+      const subjectEl = row.querySelector('[class*="subject" i]');
+      const snippet = row.textContent?.slice(0, 300) || "";
+      return {
+        email: match[0],
+        subject: subjectEl?.textContent || "",
+        rowEl: row,
+        senderEl,
+        keyEl: row,
+        contentText: snippet,
+        nativeSpamFlag: isOutlookJunkContext(),
+        isLikelyOtp: isLikelyOtpContent(subjectEl?.textContent, snippet.slice(0, 200))
+      };
+    })
+    .filter(Boolean);
+}
+
 function extractInboxRows() {
   if (isGmail) return extractInboxRowsGmail();
+  if (isOutlook) return extractInboxRowsOutlook();
   return [];
 }
 
@@ -374,6 +418,17 @@ function buildScoreBar(score) {
 
 const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
 
+// Security: escapes attacker-controlled text (subject, link anchor text,
+// etc.) before it's ever inserted via innerHTML — see the matching fix and
+// full explanation in popup/popup.js. Kept here too for defense-in-depth in
+// case this function (currently unused — see buildHeader's comment on why
+// the in-page breakdown moved to the popup) is ever wired back up.
+function escapeHtml(str) {
+  return String(str == null ? "" : str).replace(/[&<>"']/g, ch => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+  ));
+}
+
 function buildSummaryRows(summary) {
   const rows = document.createElement("div");
   rows.className = "pd-summary-rows";
@@ -383,7 +438,7 @@ function buildSummaryRows(summary) {
     row.className = "pd-summary-row";
     row.innerHTML = `
       <span class="pd-summary-label">${CATEGORY_LABELS[key]}</span>
-      <ul class="pd-summary-items">${items.map(i => `<li>${i.label}</li>`).join("")}</ul>
+      <ul class="pd-summary-items">${items.map(i => `<li>${escapeHtml(i.label)}</li>`).join("")}</ul>
     `;
     rows.appendChild(row);
   });

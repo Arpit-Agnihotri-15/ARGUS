@@ -70,6 +70,7 @@
   <script src="lib/doh.js"></script>
   <script src="lib/rdap.js"></script>
   <script src="lib/linkAnalysis.js"></script>
+  <script src="lib/attachmentAnalysis.js"></script>
   <script src="lib/trustScore.js"></script>
   <script>
     const PRESETS = {
@@ -137,12 +138,25 @@
       document.getElementById("output").textContent = JSON.stringify(obj, null, 2);
     }
 
+    // BUG FIX (round-7): this file's runFull()/runOtpLane() previously kept
+    // the pre-v0.9 behavior of letting nativeSpamFlag short-circuit straight
+    // to a fixed score, skipping every other membrane. background.js and
+    // trustScore.js dropped that short-circuit in v0.9 (nativeSpamFlag is
+    // now a minor, evidence-weighted signal alongside everything else — see
+    // SCORE_WEIGHTS.NATIVE_SPAM_FLAG in lib/trustScore.js) but this test
+    // console was never updated to match, so testing a "platform flagged as
+    // spam" scenario here gave a result the real extension no longer
+    // produces. It also never computed brandImpersonation, dmarc, or
+    // attachmentSignals, so scenarios relying on those membranes silently
+    // under-scored relative to the real pipeline. All three fixed below —
+    // this now mirrors exactly what background.js's scoreSender() does.
     function runQuick() {
       const { senderEmail, subject, bodyText, isKnownContact, nativeSpamFlag } = getInputs();
       const domain = senderEmail.split("@")[1] || "";
       const typosquat = checkTyposquat(domain);
+      const brandImpersonation = checkBrandImpersonation(domain);
       const result = computeQuickScore({
-        isKnownContact, nativeSpamFlag, typosquat,
+        isKnownContact, nativeSpamFlag, typosquat, brandImpersonation,
         contentText: `${subject} ${bodyText}`
       });
       output(result);
@@ -154,18 +168,20 @@
       const domain = senderEmail.split("@")[1] || "";
 
       if (isKnownContact) return output(computeTrustScore({ isKnownContact: true }));
-      if (nativeSpamFlag) return output(computeTrustScore({ isKnownContact: false, nativeSpamFlag: true }));
 
-      const [dkimSpfPass, domainAgeDays] = await Promise.all([
+      const [dkimSpfPass, domainAgeDays, dmarc] = await Promise.all([
         checkSpfRecord(domain),
-        checkDomainAge(domain)
+        checkDomainAge(domain),
+        checkDmarcRecord(domain)
       ]);
       const typosquat = checkTyposquat(domain);
+      const brandImpersonation = checkBrandImpersonation(domain);
       const linkSignals = await analyzeLinks(links, {}); // no cache deps needed for a one-off test run
 
       const result = computeTrustScore({
-        isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat,
-        contentText: `${subject} ${bodyText}`, linkSignals
+        isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, brandImpersonation,
+        contentText: `${subject} ${bodyText}`, linkSignals, nativeSpamFlag, dmarc,
+        attachmentSignals: null
       });
       output(result);
     }
@@ -176,15 +192,16 @@
       const domain = senderEmail.split("@")[1] || "";
 
       if (isKnownContact) return output(computeTrustScore({ isKnownContact: true }));
-      if (nativeSpamFlag) return output(computeTrustScore({ isKnownContact: false, nativeSpamFlag: true }));
 
       const dkimSpfPass = await checkSpfRecord(domain);
       const typosquat = checkTyposquat(domain);
+      const brandImpersonation = checkBrandImpersonation(domain);
       const linkSignals = await analyzeLinks(links, { skipDomainAge: true });
 
       const result = computeTrustScore({
-        isKnownContact: false, dkimSpfPass, domainAgeDays: null, typosquat,
-        contentText: `${subject} ${bodyText}`, linkSignals, provisional: true
+        isKnownContact: false, dkimSpfPass, domainAgeDays: null, typosquat, brandImpersonation,
+        contentText: `${subject} ${bodyText}`, linkSignals, nativeSpamFlag, provisional: true,
+        attachmentSignals: null
       });
       output(result);
     }

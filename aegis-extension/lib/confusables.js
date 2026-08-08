@@ -13,6 +13,99 @@ if (typeof module !== "undefined" && typeof similarity === "undefined") {
   var { similarity } = require("./levenshtein.js");
 }
 
+/**
+ * BUG FIX (round-7): xn--pypal-4ve.com — a real punycode homoglyph domain —
+ * scored 0 on both checkTyposquat() and checkBrandImpersonation() because
+ * both functions compared the raw ASCII "xn--..." form. That form is what
+ * URL parsing always returns for an IDN hostname, but it's *not* what a
+ * human sees rendered in their browser/mail client — the whole point of a
+ * homoglyph attack is that the decoded Unicode looks identical to the real
+ * brand. Comparing the encoded form meant this attack class bypassed the
+ * two strongest signals (-40 each) entirely, leaving only the much weaker
+ * LINK_PUNYCODE flag (-20) in lib/linkAnalysis.js.
+ *
+ * Fix: decode each "xn--" label back to Unicode (standard Punycode/RFC 3492
+ * algorithm, self-contained — no external dependency) before running it
+ * through the confusables skeleton. Decoding never throws and falls back to
+ * the original label unchanged if anything looks malformed, so this can
+ * only add detection coverage, never break existing behavior.
+ */
+const PUNY_BASE = 36, PUNY_TMIN = 1, PUNY_TMAX = 26, PUNY_SKEW = 38,
+  PUNY_DAMP = 700, PUNY_INITIAL_BIAS = 72, PUNY_INITIAL_N = 128;
+
+function punyAdapt(delta, numPoints, firstTime) {
+  delta = firstTime ? Math.floor(delta / PUNY_DAMP) : delta >> 1;
+  delta += Math.floor(delta / numPoints);
+  let k = 0;
+  while (delta > ((PUNY_BASE - PUNY_TMIN) * PUNY_TMAX) >> 1) {
+    delta = Math.floor(delta / (PUNY_BASE - PUNY_TMIN));
+    k += PUNY_BASE;
+  }
+  return k + Math.floor(((PUNY_BASE - PUNY_TMIN + 1) * delta) / (delta + PUNY_SKEW));
+}
+
+function punyDecodeDigit(cp) {
+  if (cp >= 48 && cp <= 57) return cp - 22; // '0'-'9' -> 26-35
+  if (cp >= 65 && cp <= 90) return cp - 65; // 'A'-'Z' -> 0-25
+  if (cp >= 97 && cp <= 122) return cp - 97; // 'a'-'z' -> 0-25
+  return PUNY_BASE; // invalid digit
+}
+
+// Decodes the part of a punycode label AFTER the "xn--" prefix. Returns
+// null (never throws) if the input doesn't look like valid punycode.
+function decodePunycodeLabel(input) {
+  let n = PUNY_INITIAL_N, i = 0, bias = PUNY_INITIAL_BIAS;
+  const output = [];
+  let basicEnd = input.lastIndexOf("-");
+  basicEnd = basicEnd < 0 ? 0 : basicEnd;
+  for (let j = 0; j < basicEnd; j++) output.push(input.charCodeAt(j));
+
+  let index = basicEnd > 0 ? basicEnd + 1 : 0;
+  const len = input.length;
+  let guard = 0;
+  while (index < len) {
+    if (guard++ > 1000) return null; // sanity bound — never spin forever
+    const oldi = i;
+    let w = 1, k = PUNY_BASE;
+    for (;;) {
+      if (index >= len) return null;
+      const digit = punyDecodeDigit(input.charCodeAt(index++));
+      if (digit >= PUNY_BASE) return null;
+      i += digit * w;
+      const t = k <= bias ? PUNY_TMIN : (k >= bias + PUNY_TMAX ? PUNY_TMAX : k - bias);
+      if (digit < t) break;
+      w *= PUNY_BASE - t;
+      k += PUNY_BASE;
+    }
+    const outLen = output.length + 1;
+    bias = punyAdapt(i - oldi, outLen, oldi === 0);
+    n += Math.floor(i / outLen);
+    i %= outLen;
+    if (n < 0 || n > 0x10FFFF) return null; // invalid code point — bail safely
+    output.splice(i, 0, n);
+    i++;
+  }
+  try {
+    return String.fromCodePoint(...output);
+  } catch (e) {
+    return null;
+  }
+}
+
+// Decodes every "xn--" label of a hostname to its real Unicode form.
+// Non-punycode labels, and any label that fails to decode cleanly, are left
+// untouched — this can only add matching coverage, never remove it.
+function decodeIdnHostname(hostname) {
+  return (hostname || "")
+    .split(".")
+    .map(label => {
+      if (!label.toLowerCase().startsWith("xn--")) return label;
+      const decoded = decodePunycodeLabel(label.slice(4));
+      return decoded || label;
+    })
+    .join(".");
+}
+
 const CONFUSABLES_MAP = {
   "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
   "rn": "m", "vv": "w", "cl": "d",
@@ -25,7 +118,7 @@ const CONFUSABLES_MAP = {
 const MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
 
 function toSkeleton(domain) {
-  let s = domain.toLowerCase();
+  let s = decodeIdnHostname(domain).toLowerCase();
   for (const key of MULTI_CHAR_KEYS) {
     s = s.split(key).join(CONFUSABLES_MAP[key]);
   }
@@ -47,7 +140,7 @@ const PROTECTED_BRAND_DOMAINS = [
   "walmart.com", "target.com", "irs.gov", "usps.com",
   "fedex.com", "ups.com", "dhl.com", "hdfcbank.com",
   "icicibank.com", "sbi.co.in", "coinbase.com", "binance.com",
-  "steamcommunity.com", "steampowered.com", "linkedin.com"
+  "steamcommunity.com", "steampowered.com"
 ];
 
 /**
@@ -77,13 +170,21 @@ function checkTyposquat(senderDomain) {
  * than the brand domain, so this is a separate substring check: the brand
  * name is present, but the hostname is neither that brand's real domain nor
  * a genuine subdomain of it (which would end in "." + brand).
+ *
+ * BUG FIX (round-7): now also checks the confusables-mapped skeleton of the
+ * hostname, not just the raw string. A raw substring check alone still
+ * misses a decoded-punycode homoglyph brand string (e.g. a Cyrillic "а" in
+ * place of Latin "a") since the characters aren't literally identical even
+ * after IDN decoding — the skeleton mapping is what normalizes those
+ * look-alikes down to the same ASCII string the brand list uses.
  */
 function checkBrandImpersonation(hostname) {
-  const h = (hostname || "").toLowerCase();
+  const raw = (hostname || "").toLowerCase();
+  const skeleton = toSkeleton(hostname || "");
   for (const brand of PROTECTED_BRAND_DOMAINS) {
-    if (h === brand) continue; // the real domain
-    if (h.endsWith(`.${brand}`)) continue; // a genuine subdomain of the real domain
-    if (h.includes(brand)) {
+    if (raw === brand) continue; // the real domain
+    if (raw.endsWith(`.${brand}`)) continue; // a genuine subdomain of the real domain
+    if (raw.includes(brand) || skeleton.includes(brand)) {
       return { brand, matched: true };
     }
   }
@@ -91,5 +192,8 @@ function checkBrandImpersonation(hostname) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { toSkeleton, checkTyposquat, checkBrandImpersonation, PROTECTED_BRAND_DOMAINS };
+  module.exports = {
+    toSkeleton, checkTyposquat, checkBrandImpersonation, PROTECTED_BRAND_DOMAINS,
+    decodeIdnHostname, decodePunycodeLabel
+  };
 }

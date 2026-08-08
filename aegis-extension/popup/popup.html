@@ -64,7 +64,7 @@
       <span>Auto-scan opened emails</span>
       <input type="checkbox" id="autoScanCheckbox" />
     </label>
-    <p class="muted small">Off by default. When off, an email shows a "Not yet scanned" header with a Scan button — nothing is checked until you confirm. Turn this on only if you'd rather every opened email scan automatically without asking each time.</p>
+    <p class="muted small">On by default — opened emails (sender, content, and links) are scanned automatically. Turn this off if you'd rather see a "Not yet scanned" header with a Scan button instead, so nothing is checked until you confirm.</p>
     <label class="pd-toggle-row">
       <span>Auto-scan inbox list (tags on rows)</span>
       <input type="checkbox" id="autoScanListCheckbox" />
@@ -94,15 +94,15 @@
       <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top.</li>
     </ul>
     <p class="small">Gmail/Outlook's own spam classification is used only as one minor signal alongside all of the above — never as the deciding factor.</p>
-    <p class="muted small">Version 0.11.0</p>
+    <p class="muted small">Version 0.12.0</p>
   </section>
 
   <!-- HELP TAB -->
   <section id="tab-help" class="pd-tab-panel">
     <h2>Quick tips</h2>
     <ul class="pd-about-list">
-      <li>Click a header inside any scanned email to expand/collapse its details.</li>
       <li>Use "Rescan" in the email header for a fresh check without leaving Gmail.</li>
+      <li>Click the extension icon while an email is open to see its full Spam Score breakdown here in the popup.</li>
       <li>Check the Zones tab for a consolidated view of every flagged sender.</li>
       <li>"Trust this sender" on a quarantined email adds them to your whitelist.</li>
       <li>OTP-style emails are checked on a faster path and may show fewer domain-age details by design.</li>

@@ -30,11 +30,38 @@ const MEDIUM_RISK_EXTENSIONS = new Set([
   "html", "htm", "dll", "sys", "dmg"
 ]);
 
-const DOUBLE_EXTENSION_REGEX = /\.[a-z0-9]{2,5}\.[a-z0-9]{2,5}$/i;
+// BUG FIX (round-7): the old regex (/\.[a-z0-9]{2,5}\.[a-z0-9]{2,5}$/i) just
+// checked for "any two dot-separated segments at the end", so it flagged
+// every versioned or dated filename as a disguised-double-extension attack
+// — tested against 5 filenames, it hit invoice.pdf.exe (correct) AND
+// Q3.report.final.pdf, photo.2024.jpg, resume_v2.final.docx, archive.tar.gz
+// (all false positives). The actual attack pattern this check exists to
+// catch is specifically "a normal-looking document extension immediately
+// followed by an executable/script extension" (invoice.pdf.exe,
+// resume.docx.scr) — so now it only flags when the middle segment is a
+// common document/media extension AND the final segment is itself already
+// on the high-risk list, and it explicitly excludes known-benign compound
+// extensions like .tar.gz/.tar.bz2/.tar.xz.
+const BENIGN_DOUBLE_EXTENSION_SUFFIXES = ["tar.gz", "tar.bz2", "tar.xz"];
+const COMMON_DOCUMENT_EXTENSIONS = new Set([
+  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf",
+  "jpg", "jpeg", "png", "gif", "bmp", "zip"
+]);
 
 function getExtension(filename) {
   const match = /\.([a-z0-9]{1,6})$/i.exec((filename || "").trim());
   return match ? match[1].toLowerCase() : "";
+}
+
+function hasDisguisedDoubleExtension(filename) {
+  const lower = (filename || "").toLowerCase();
+  if (BENIGN_DOUBLE_EXTENSION_SUFFIXES.some(suf => lower.endsWith("." + suf))) return false;
+
+  const match = /\.([a-z0-9]{2,5})\.([a-z0-9]{2,6})$/i.exec(filename || "");
+  if (!match) return false;
+  const middleExt = match[1].toLowerCase();
+  const finalExt = match[2].toLowerCase();
+  return COMMON_DOCUMENT_EXTENSIONS.has(middleExt) && HIGH_RISK_EXTENSIONS.has(finalExt);
 }
 
 /**
@@ -55,7 +82,7 @@ function analyzeAttachments(attachments) {
     if (!name) continue;
     const ext = getExtension(name);
 
-    if (DOUBLE_EXTENSION_REGEX.test(name)) {
+    if (hasDisguisedDoubleExtension(name)) {
       result.doubleExtension.push(name);
     }
     if (HIGH_RISK_EXTENSIONS.has(ext)) {
@@ -69,5 +96,8 @@ function analyzeAttachments(attachments) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { analyzeAttachments, getExtension, HIGH_RISK_EXTENSIONS, MEDIUM_RISK_EXTENSIONS };
+  module.exports = {
+    analyzeAttachments, getExtension, hasDisguisedDoubleExtension,
+    HIGH_RISK_EXTENSIONS, MEDIUM_RISK_EXTENSIONS
+  };
 }
