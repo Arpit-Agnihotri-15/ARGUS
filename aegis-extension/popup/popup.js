@@ -296,6 +296,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // ---------- Init ----------
 
 async function init() {
+  // BUG FIX (round-13): the About tab's version string was a hand-typed
+  // literal in popup.html ("Version 0.12.0") that nobody remembered to bump
+  // alongside manifest.json's real version — the two drifted apart (About
+  // tab: 0.12.0 vs. the manifest / chrome://extensions "unpacked" version,
+  // which was already several releases ahead). chrome.runtime.getManifest()
+  // reads the actual installed manifest at runtime, so this can now never
+  // go stale again — there is exactly one source of truth (manifest.json's
+  // "version" field) and every surface that shows a version reads from it.
+  const versionEl = document.getElementById("aboutVersion");
+  if (versionEl) versionEl.textContent = chrome.runtime.getManifest().version;
+
   // Issue #10: auto-scan (including URL scanning) now defaults ON, matching
   // content.js, so the open message scans itself without a click.
   const { autoScanEnabled = true, autoScanListEnabled = true } =

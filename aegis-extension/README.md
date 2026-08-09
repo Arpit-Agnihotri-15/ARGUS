@@ -3,6 +3,126 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
+**Current version: 0.16.0** — the single source of truth for this is `manifest.json`'s
+`"version"` field. Everything else that shows a version (the popup's About tab, this
+changelog) is either read live from that field or kept manually in sync with it — see
+"Keeping versions in sync," below, for why this drifted before and how it's now enforced.
+
+## Keeping versions in sync (read this before shipping a new version)
+
+Three different places have historically shown three different version numbers for the same
+install — the popup's About tab lagged several releases behind `manifest.json`, and this
+changelog was missing entries for released versions entirely. Root cause: the About tab had
+a hand-typed literal (`<p>Version 0.12.0</p>`) that nobody remembered to bump, and this file
+wasn't updated as part of shipping a version. Fixed as of v0.16.0:
+
+- **`manifest.json`** — the only place a version number is ever *typed*. Bump this first,
+  every time.
+- **Popup About tab** — no longer hand-typed. `popup/popup.js`'s `init()` now sets it from
+  `chrome.runtime.getManifest().version` at runtime, so it can't drift again.
+- **This changelog** — still manual (a changelog is prose, not something to generate from a
+  version number alone) — but the discipline going forward is: *every* `manifest.json` version
+  bump gets a matching section added here, in the same commit/patch, even if it's one line.
+  If you (or a future contributor) bump the manifest without adding a section here, that's the
+  bug this paragraph exists to prevent — please add the missing section rather than skipping it.
+
+If the version shown in `chrome://extensions` (which reads the unpacked folder's
+`manifest.json` directly) ever disagrees with the popup's About tab again, that means either
+you're looking at a stale loaded copy — hit the refresh icon on the extension's card at
+`chrome://extensions` — or a future edit reintroduced a hardcoded literal somewhere; grep the
+repo for the *old* version string to find it.
+
+## v0.16.0 changelog — round-13 fixes (a regression fix, a Junk-folder cross-tenant fix, and the version-sync fix above)
+
+**#17 — round-12's iframe fix could silently leave Outlook messages with NO header at all**
+Regression in v0.15.0. `findMessageBodyElOutlook()` was returning the message iframe's own
+`<body>` — a node belonging to a *separate* `Document` from the top-level page — as `bodyEl`.
+`insertHeader()` and the quarantine-overlay builder both do
+`bodyEl.parentElement.insertBefore(someNewNode, bodyEl)`, where `someNewNode` is created via
+the top frame's `document.createElement`. Inserting a node into a different document than the
+one that created it throws (`HierarchyRequestError` in Chrome) — including on the very first,
+synchronous placeholder header insertion — so any Outlook message whose body only resolved via
+the iframe fallback got no header at all, silently, with the error only visible in the
+console. Fixed: `findMessageBodyElOutlook()` now always returns a node from the top document
+(the iframe's *host* wrapper, never the iframe's own `<body>`); two new helpers,
+`getOutlookBodyText()` and `getOutlookBodyLinks()`, read the iframe's content separately and
+return plain strings/arrays (never a node), so this class of bug structurally can't recur —
+nothing that reads iframe content can accidentally be handed to an `insertBefore` call anymore.
+
+**#18 — College/enterprise-tenant Junk folder: still no banner/scan, even with the v0.15.0 iframe tier**
+Some Outlook Web layouts (seen on enterprise/EDU tenants) wrap *both* the virtualized message
+row-list and the single-message reading pane inside one shared container carrying
+`role="listbox"`/`"tree"`/`"list"` (apparently for cross-pane keyboard navigation). Because
+`isInsideMessageList()` rejected anything inside such a container outright, it also rejected
+the message iframe found by v0.15.0's new detection tier — so on tenants with this layout, no
+tier could ever find the reading pane, reproducing the original "no banner, no scan at all"
+symptom in the one folder (Junk) most likely to have this layout. Fixed: `isInsideMessageList()`
+now only trusts `role="row"` directly as "this is a list row"; the broader container roles are
+only treated as "this is the list" if that container actually holds more than one `role="row"`
+— the same reasoning already applied to `isPureReadingPane()` back in round-11, just not
+carried over to this function at the time.
+
+**Version display fix** — see "Keeping versions in sync" above.
+
+## v0.15.0 changelog — round-12 fixes (Outlook cross-frame + cross-tenant)
+
+**#14 — Outlook scores unreliably "safe," and didn't match Gmail for the identical email**
+Root cause: Outlook Web renders the open message's HTML body inside a same-origin `<iframe>`
+(isolating the email's own markup/CSS/scripts from the host page); Gmail inlines the sanitized
+body directly into the main document, so reading it directly "just worked" there but not on
+Outlook. `findMessageBodyElOutlook()`'s selectors were matching the iframe's *host* element,
+not its contents — its own `textContent` was empty, so body text and links silently came back
+empty on Outlook. The score reflected sender-domain signals only (SPF, domain age, typosquat)
+and never any content- or link-risk evidence — which is exactly why the same phishing email
+(fake bank "Action Required" mail with suspicious links) scored ~47/100 on Gmail and ~96/100
+"Safe Inbox" on Outlook in side-by-side testing. Body/link extraction was changed to reach
+into the iframe's `contentDocument` directly (same-origin, so readable) — **see #17 above: the
+first version of this fix had its own bug, corrected in v0.16.0.**
+
+**#15 — "College/enterprise tenant: no banner, no scan at all"**
+`findOutlookReadingPane()`'s three detection tiers all depended on ARIA landmarks/roles that
+vary across OWA skins, and none matched on the reported tenant's layout. Added a new,
+tenant-independent first tier: locate a same-origin iframe with real, readable body text (a
+signal that cannot exist unless a message is genuinely open, regardless of that tenant's ARIA
+conventions), then walk up to the nearest ancestor that also contains a sender-shaped element.
+
+**#16 — Junk-folder detection depended too much on Outlook's own URL/nav quirks**
+`isOutlookJunkContext()` now also checks for Outlook's own on-page "identified as junk/spam"
+banner text — the same technique `isGmailSpamContext()` already used for Gmail — instead of
+relying solely on hash routing, document title, or the selected-folder nav element, all of
+which vary by tenant/skin.
+
+## v0.14.0 changelog — round-11 fixes ("older/CC-heavy emails and Junk-folder emails not scanning")
+
+`isPureReadingPane()` previously rejected any candidate reading-pane landmark that contained
+more than one `role="row"`/`"option"`/`"listitem"`/`"gridcell"` descendant — which is exactly
+the kind of accessible role real Outlook UI reuses for recipient chips (To/Cc pills, each
+individually removable) and attachment chips. Any message with several CC'd recipients or more
+than one attachment (including several Junk-folder examples reported during testing) looked
+list-shaped and got rejected outright, even though it was a perfectly genuine single open
+message. Fixed: only `role="row"` is checked now — a real reading pane should never contain
+that role (it's specifically the virtualized-list-row role), while chips legitimately might use
+`option`/`listitem`/`gridcell`.
+
+## v0.13.0 changelog — round-10 fixes (headers leaking into the list & blinking)
+
+**#12 — Headers blocking the whole inbox, appearing without an email open**
+`findOutlookSenderCandidates()` only excluded elements inside `role="row"` ancestors. Newer
+Outlook Web surfaces (e.g. `outlook.cloud.microsoft`) use other ARIA roles for list items —
+`role="option"`/`"gridcell"`/`"listitem"` — which that check never caught, and its fallback to
+searching the *whole document* when no reading-pane landmark was found meant a sender-shaped
+attribute on any list row could be treated as "the open message" and get a full header
+inserted into it. Fixed: detection is now reading-pane-only — if no landmark can be verified,
+zero candidates are returned, full stop, rather than widening the search.
+
+**#13 — Blinking / repeated header**
+Outlook's reading pane can be re-mounted as a brand-new DOM node on re-render far more often
+than Gmail's message view is, so `containerEl.dataset.pdScanned` (which lives on that node)
+always read as "never scanned" on a fresh node even when a good result already existed for
+that email. `processOpenMessage()` now checks a cache keyed on the *email address* (stable)
+before ever starting a fresh scan, and renders instantly from it if found — a real scan only
+ever runs the first time a given email is seen with nothing cached yet.
+
 ## v0.10.0 changelog — header reliability + tougher URL/link filtering
 
 **#11 — instruction header sometimes not appearing, plus console errors**
@@ -296,20 +416,38 @@ the three narrow technical signals (SPF explicit fail, top-10-brand typosquat, R
 The popup also now shows extracted link domains from the email as a distinct section, so a
 manual/extended scan surfaces genuinely new information instead of repeating the same gauge.
 
-## Current formula (v0.4)
+## Scoring formula — historical note + where the real, current formula lives
 
-```
-if isKnownContact           → 100, Safe (Membrane 0 bypass)
-if nativeSpamFlag            → 5, Quarantine (hard override, no other checks run)
-else:
-  score = 100
-  -20  if SPF explicitly fails (not null/unavailable)
-  -40  if domain similarity to a known brand ≥ 82%
-  -35  if RDAP-confirmed domain age < 30 days
-  -12 per matched risk phrase in subject/body, capped at -48 total
-  → clamp 0-100
-→ 80-100 = Safe Inbox · 40-79 = Inbox + Warning · 0-39 = Quarantine
-```
+The "Current formula (v0.4)" section that used to live here had drifted badly out of date —
+it was last accurate for v0.4 (three signals: SPF, one typosquat threshold, domain age, content
+phrases) and was still labeled "current" many versions later, after nativeSpamFlag stopped being
+a hard override (v0.9), DMARC checks were added, link analysis grew nine separate sub-checks,
+and attachment scanning was added. That mismatch is exactly the kind of drift this changelog is
+now supposed to prevent (see "Keeping versions in sync" at the top) — a formula this actively
+changing shouldn't be hand-copied into prose at all, because whoever edits `SCORE_WEIGHTS` next
+has no reason to remember this section exists.
+
+**The actual, always-current formula is `SCORE_WEIGHTS` in `lib/trustScore.js`** — read it
+directly rather than trusting a copy here. As of v0.16.0, for reference, it looks like this:
+
+| Signal | Weight |
+|---|---|
+| Known contact (Membrane 0) | → 100, Safe, no other checks run |
+| No SPF record | −20 |
+| Sender-domain typosquat match | −40 |
+| Sender-domain brand impersonation (embeds a real brand without being it) | −40 |
+| Domain age < 30 days | −35 |
+| Domain age 30–90 days | −15 |
+| No DMARC record | −8 |
+| DMARC published but policy = none (monitor-only) | −4 |
+| Both SPF and domain-age unverifiable | −10 |
+| Native platform spam flag (Gmail/Outlook's own label) | −8 (minor signal, never decisive) |
+| Content risk phrase, per match | −12, capped at −48 total |
+| Link: IP-literal / shortener / anchor-mismatch / typosquat / brand-impersonation / userinfo-trick / punycode / suspicious TLD / deep subdomain / young domain | −12 to −40 each, combined link penalty capped at −65 |
+| Attachment: high-risk / medium-risk / double-extension | −15 to −35 each, combined attachment penalty capped at −60 |
+
+Outcome bands (unchanged since early versions): score clamped to 0–100, then **80–100 = Safe
+Inbox · 40–79 = Inbox + Warning · 0–39 = Quarantine**.
 
 ## DANGER folder — architecture (not yet implemented)
 
@@ -396,7 +534,9 @@ OAuth `gmail.modify` scope**. Proposed implementation:
 1. Open `chrome://extensions`
 2. Toggle **Developer mode** (top right)
 3. Click **Load unpacked**, select this folder
-4. Open Gmail (`mail.google.com`) in a new tab and open any email
+4. Open Gmail (`mail.google.com`) or Outlook Web (`outlook.live.com` / `outlook.office.com` /
+   `outlook.office365.com` / `outlook.cloud.microsoft`) in a new tab and open any email —
+   both platforms have been supported since v0.2 (Outlook) / from the start (Gmail).
 
 You should see nothing happen for known/first-time-but-authenticated senders,
 and a colored banner appear for anything scoring below 80.
@@ -406,10 +546,10 @@ and a colored banner appear for anything scoring below 80.
 | Membrane | File | Status |
 |---|---|---|
 | M0 — Local whitelist | `content.js` (`getContactWhitelist`) | Reads from `chrome.storage.local.contactWhitelist` — currently empty by default, add entries to test the bypass |
-| M1 — SPF/DKIM auth | `lib/doh.js` | Checks SPF TXT record via DoH. **Does not verify DKIM alignment of the specific message** — see the file's header comment for why, and the Gmail API upgrade path |
+| M1 — SPF/DMARC auth | `lib/doh.js` | Checks SPF + DMARC TXT records via DoH. **DKIM is not verified** — a browser extension reads the rendered DOM, not raw MIME headers, so the cryptographic `DKIM-Signature` isn't available client-side. Fixable via the Gmail/Graph API's raw-message fetch + a DKIM verification library — real work, not yet built (see the "further ideas" note this section used to lack: this is a legitimate Phase-4+ item) |
 | M2 — Visual similarity | `lib/levenshtein.js`, `lib/confusables.js` | Simplified confusables map — expand with the official UTS #39 table for full coverage |
-| M3 — Domain age | `lib/rdap.js` | Uses `rdap.org` as a public bootstrap. **Will hit CORS on many registrars** — see file header for the relay upgrade path |
-| Trust score engine | `lib/trustScore.js` | Weights match the pitch deck exactly |
+| M3 — Domain age | `lib/rdap.js` | Uses `rdap.org` as a public bootstrap, with sanity-checks (added in v0.8, see changelog) against a known bug where a parent/TLD-level RDAP record was mistaken for the queried domain's own record |
+| Trust score engine | `lib/trustScore.js` | See "Scoring formula," above, for the current weight table — don't copy weights into prose elsewhere; point at this file instead |
 
 ## Phase-by-phase checklist
 

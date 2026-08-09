@@ -70,6 +70,29 @@
  *    "identified as junk/spam" banner text, the same approach Gmail already
  *    used (isGmailSpamContext's nearbyBanner check) — not just hash/title/
  *    aria-selected-folder, which depend on a tenant's URL/nav scheme.
+ *
+ * round-13 — fixes a regression from round-12, plus another cross-tenant
+ * Junk-folder cause:
+ * #17 The round-12 iframe fix could throw and silently leave NO header at
+ *    all on any Outlook message whose body only resolved via the iframe
+ *    fallback: findMessageBodyElOutlook() was returning the iframe's own
+ *    <body> (a node belonging to a separate Document), which insertHeader()
+ *    then tried to insert a TOP-document header node next to — inserting a
+ *    node into a different document than the one that created it throws.
+ *    findMessageBodyElOutlook() now always returns a top-document node (the
+ *    iframe's host wrapper); new helpers getOutlookBodyText()/
+ *    getOutlookBodyLinks() read the iframe's content separately and return
+ *    plain strings/arrays, never a node, so this class of bug can't recur.
+ * #18 "College/enterprise tenant Junk folder: still nothing, even with the
+ *    round-12 iframe tier": some Outlook Web layouts wrap BOTH the
+ *    virtualized row list and the single-message reading pane in one
+ *    shared listbox/tree/list-role container (for cross-pane keyboard nav).
+ *    isInsideMessageList() previously rejected anything inside such a
+ *    container outright, which also rejected the message iframe found by
+ *    the round-12 tier. It now only trusts role="row" directly; the
+ *    broader container roles are only treated as "this is the list" if
+ *    they actually contain more than one role="row" — mirroring the same
+ *    reasoning already applied to isPureReadingPane in round-11.
  */
 
 const DEBOUNCE_MS = 400;
@@ -381,12 +404,30 @@ async function getCachedScanResult(email) {
 // turned out to also be used for recipient/attachment chips *inside* a
 // genuinely open message — excluding on those wrongly rejected any message
 // with several CC'd recipients or more than one attachment.
+// round-13 fix ("college/enterprise tenant Junk folder: still no banner, no
+// scan, even after the round-12 iframe tier"): some Outlook Web layouts
+// (seen on enterprise/EDU tenants) wrap BOTH the virtualized row list AND
+// the single-message reading pane inside one shared container that carries
+// role="listbox"/"tree"/"list" — e.g. for cross-pane keyboard navigation.
+// The broad container-role check below rejected the reading pane (and, via
+// findOutlookReadingPaneViaIframe's `isInsideMessageList(frame)` check, the
+// message iframe itself) purely for living inside that shared wrapper, even
+// though it isn't actually a list row. This mirrors the round-11 fix to
+// isPureReadingPane just below: role="row" alone is trusted as a strong,
+// narrow "this is a list row" signal; the broader container roles
+// (listbox/grid/tree/list, and the "message list" aria-label) are only
+// trusted if that container actually holds more than one role="row" —
+// i.e. it's genuinely the row list, not a shared list+pane wrapper that
+// happens to reuse the same landmark role for keyboard nav.
 function isInsideMessageList(el) {
   if (!el) return false;
-  return !!el.closest(
-    '[role="row"], [role="listbox"], [role="grid"], [role="tree"], [role="list"], ' +
+  if (el.closest('[role="row"]')) return true;
+  const container = el.closest(
+    '[role="listbox"], [role="grid"], [role="tree"], [role="list"], ' +
     '[aria-label*="message list" i], [aria-label*="mail list" i]'
   );
+  if (!container) return false;
+  return container.querySelectorAll('[role="row"]').length > 1;
 }
 
 // round-11 fix ("older/CC-heavy emails and Junk folder emails not
@@ -533,6 +574,25 @@ function findOutlookSenderCandidates() {
 // Same multi-candidate philosophy as findMessageBodyEl() for Gmail — try
 // several selector guesses for Outlook's message body, in order, and take
 // the first that actually contains real text.
+//
+// BUG FIX (round-13 — regression in the round-12 iframe fix above): this
+// function used to return `iframeDoc.body` directly when a host wrapper's
+// own text came up empty. That value gets used two ways elsewhere:
+// (a) read-only text/link extraction (safe across documents — reading a
+// property or calling querySelectorAll doesn't care which document a node
+// belongs to), and (b) as the DOM anchor `insertHeader()`/quarantine-overlay
+// building insert new nodes next to (`bodyEl.parentElement.insertBefore(...)`).
+// (b) is NOT safe across documents: `headerNode` is created with the TOP
+// frame's `document.createElement`, and inserting it into a node that
+// belongs to the iframe's own, separate Document throws
+// ("HierarchyRequestError" in Chrome) — so any Outlook message whose body
+// only resolved via the iframe fallback would fail on the very first
+// insertHeader() call (including the synchronous placeholder header),
+// silently eating the error in the caller's try/catch and leaving no header
+// at all. This must always return a node from the TOP document (`containerEl`'s
+// own document) — never a node from inside an iframe. See
+// getOutlookBodyText()/getOutlookBodyLinks() below for the cross-document-safe
+// way to actually read the iframe's content once you have this anchor.
 function findMessageBodyElOutlook(containerEl) {
   if (!containerEl) return null;
   const candidates = [
@@ -542,16 +602,45 @@ function findMessageBodyElOutlook(containerEl) {
   ];
   for (const sel of candidates) {
     const el = containerEl.querySelector(sel);
-    if (el && (el.textContent || "").trim().length > 10) return el;
+    if (!el) continue;
+    if ((el.textContent || "").trim().length > 10) return el;
+    // The element's own textContent is empty — that's expected when this is
+    // the *host* of a message-body iframe rather than inline HTML. Accept it
+    // anyway (returning `el`, still a top-document node) as long as it
+    // actually contains a readable iframe with real content, so callers get
+    // a valid, same-document anchor instead of null.
+    if (findAccessibleIframeDoc(el)) return el;
   }
-  // round-12 fix: the selectors above match the iframe's *host* element in
-  // real Outlook Web, whose own textContent is empty because the actual
-  // message HTML lives inside the iframe's separate document. Fall back to
-  // that document's <body> — see findAccessibleIframeDoc for why this is
-  // safe to read directly from here.
-  const iframeDoc = findAccessibleIframeDoc(containerEl);
-  if (iframeDoc && iframeDoc.body) return iframeDoc.body;
   return null;
+}
+
+// Cross-document-safe content readers: bodyEl may be a host element whose
+// own text is empty but which *contains* the message iframe (see the fix
+// above) — these read from the iframe's document when needed, but only ever
+// return plain data (strings/arrays), never a node, so callers can't
+// accidentally try to insert something into the wrong document with it.
+function getOutlookBodyText(bodyEl) {
+  if (!bodyEl) return "";
+  const own = (bodyEl.textContent || "").trim();
+  if (own.length > 10) return bodyEl.textContent || "";
+  const iframeDoc = findAccessibleIframeDoc(bodyEl);
+  return iframeDoc?.body?.textContent || "";
+}
+
+function getOutlookBodyLinks(bodyEl, containerEl) {
+  const fromDoc = (root) => !root ? [] : Array.from(root.querySelectorAll("a[href]"))
+    .map(a => ({ href: a.href, text: (a.textContent || "").trim() }))
+    .filter(l => l.href && l.href.startsWith("http"))
+    .slice(0, 25);
+
+  const direct = fromDoc(bodyEl);
+  if (direct.length > 0) return direct;
+  const iframeDoc = findAccessibleIframeDoc(bodyEl) || findAccessibleIframeDoc(containerEl);
+  if (iframeDoc) {
+    const iframeLinks = fromDoc(iframeDoc);
+    if (iframeLinks.length > 0) return iframeLinks;
+  }
+  return fromDoc(containerEl);
 }
 
 // Walks upward from the sender element looking for the first ancestor that
@@ -602,7 +691,13 @@ function extractSendersOutlook() {
       watchOutlookMessageIframe(containerEl);
 
       const bodyEl = findMessageBodyElOutlook(containerEl);
-      const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
+      // round-13 fix: use the cross-document-safe readers, not bodyEl.textContent
+      // / extractLinksFrom(bodyEl, ...) directly — bodyEl can be a host element
+      // whose own text is empty because the real content lives in a same-origin
+      // iframe (see getOutlookBodyText/getOutlookBodyLinks above). bodyEl itself
+      // is still always a top-document node here, safe to use as an insertion
+      // anchor later.
+      const bodyText = getOutlookBodyText(bodyEl).slice(0, 2000);
       const subjectEl = (pane || document).querySelector('[role="heading"]') || document.querySelector('[role="heading"]');
       const subject = subjectEl?.textContent || "";
 
@@ -613,7 +708,7 @@ function extractSendersOutlook() {
         bodyEl,
         keyEl: el,
         contentText: `${subject} ${bodyText}`,
-        links: extractLinksFrom(bodyEl, containerEl),
+        links: getOutlookBodyLinks(bodyEl, containerEl),
         attachments: extractAttachmentsFrom(containerEl),
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
