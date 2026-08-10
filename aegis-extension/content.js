@@ -93,6 +93,48 @@
  *    broader container roles are only treated as "this is the list" if
  *    they actually contain more than one role="row" — mirroring the same
  *    reasoning already applied to isPureReadingPane in round-11.
+ *
+ * round-14 — fixes a regression from round-12 that made the iframe tier run
+ * FIRST (instead of last), which broke previously-working detection:
+ * #19 "Every email in personal Outlook scores exactly the same number, even
+ *    a plain 'hi how are you' with zero links": findOutlookReadingPane()
+ *    called findOutlookReadingPaneViaIframe() first and returned whatever
+ *    it found immediately — with no bound on how broad a match it could
+ *    grab (any ancestor within 25 hops containing ANY "@"-ish attribute).
+ *    On tenants where the pre-existing ARIA-label/role="main"/heading tiers
+ *    already worked (personal Outlook, evidently), this could still win by
+ *    matching something in the app chrome — an account switcher, a
+ *    suggested-contacts flyout — instead. Since that's often the SAME
+ *    persistent element on every page, every "open message" resolved to
+ *    the same wrong sender, hence the same cached score every time. Fixed:
+ *    the iframe tier now only runs as a last resort, after the previously-
+ *    reliable tiers get their turn; it also now excludes common app-chrome
+ *    containers (nav/header/[role=banner]/[role=navigation]/
+ *    [role=complementary]) and walks at most 12 hops instead of 25.
+ * #20 Added a "Clear scan cache" button (Settings tab) — the per-sender
+ *    score cache has no TTL, so a wrong entry written by the bug above
+ *    could otherwise keep showing a stale score for that sender
+ *    indefinitely, even after the underlying detection bug was fixed. Does
+ *    not touch the trusted-contacts whitelist.
+ *
+ * round-15 — extra hardening for when tier 4 (iframe, last resort) does end
+ * up getting used, plus diagnostics for the still-open college-tenant
+ * Junk-folder gap:
+ * #21 findOutlookReadingPaneViaIframe() previously accepted the first
+ *    ancestor whose subtree contained ANY "@"-shaped match, checking only
+ *    that the ancestor itself wasn't app chrome — not that the matched
+ *    element inside it wasn't. Now filters the matched candidate itself for
+ *    chrome/list membership too, and rejects a node outright if it contains
+ *    more than one iframe (a strong "this ancestor spans more than one
+ *    message" signal). The same chrome-exclusion filter was added to
+ *    findOutlookSenderCandidates() as a second layer of defense.
+ * #22 findOutlookReadingPane() now logs which of its four tiers (or none)
+ *    resolved the pane, and extractSendersOutlook() logs the resolved
+ *    sender email and which element it came from. The remaining Junk-folder
+ *    / intermittent-inbox non-scan reports on the college tenant couldn't
+ *    be conclusively root-caused from screenshots alone across three
+ *    rounds — this is what to check next: open DevTools Console on the
+ *    affected email and share the "[AEGIS]" lines it prints.
  */
 
 const DEBOUNCE_MS = 400;
@@ -457,16 +499,33 @@ function isPureReadingPane(el) {
 // the three tiers below all depend on a particular OWA skin's ARIA
 // landmarks or roles, which vary enough across tenants/skins that all three
 // can miss on a given layout — exactly the reported symptom. A same-origin
-// iframe with real, readable body text is a signal that cannot exist unless
-// a message is genuinely open, regardless of which ARIA conventions that
-// tenant's skin uses, so it's checked first as the most tenant-independent
-// signal available. Cross-origin iframes (ads, embeds) throw on
-// contentDocument access and are skipped automatically, so this doesn't
-// need to special-case them.
+// round-14 fix (regression from round-12/13 — "every email in personal
+// Outlook scores exactly the same, even a plain 'hi how are you' with no
+// links at all"): this tier used to run FIRST, unconditionally, and
+// returned the very first ancestor it found containing ANY element with an
+// "@" in its title/aria-label/href — with no bound on how broad that
+// ancestor could be. On layouts where the existing ARIA-label/role="main"/
+// heading tiers below already worked fine (personal Outlook, evidently),
+// this tier could still fire first and win by matching something far
+// outside the actual open message — an account switcher, a suggested-
+// contacts flyout, anything in the app chrome with an emailish attribute —
+// and since that match is often the SAME persistent chrome element on every
+// page, every "open message" resolved to the same wrong sender, hence the
+// same cached/computed score every time. Two changes: (1) this tier now
+// only runs as a LAST-RESORT fallback, after the tiers that were already
+// reliable get a chance; (2) it now explicitly excludes common app-chrome
+// containers (nav/header/banner/complementary landmarks — account
+// switchers, contact flyouts, and the like live in exactly these) and caps
+// the walk at a much tighter 12 hops, sharply reducing how broad a false
+// match it can grab even when it is the only tier left standing.
+function isLikelyAppChrome(el) {
+  return !!el.closest('header, nav, [role="banner"], [role="navigation"], [role="complementary"]');
+}
+
 function findOutlookReadingPaneViaIframe() {
   const iframes = document.querySelectorAll("iframe");
   for (const frame of iframes) {
-    if (isInsideMessageList(frame)) continue;
+    if (isInsideMessageList(frame) || isLikelyAppChrome(frame)) continue;
     let doc;
     try { doc = frame.contentDocument; } catch (err) { continue; }
     if (!doc || !doc.body || (doc.body.textContent || "").trim().length <= 10) continue;
@@ -474,12 +533,29 @@ function findOutlookReadingPaneViaIframe() {
     // sender-shaped element (title/aria-label/mailto with "@") — i.e. the
     // ancestor that holds both the message body iframe AND its header, not
     // just the narrow iframe wrapper itself.
+    //
+    // BUG FIX (round-15 — extra hardening on top of round-14's reordering,
+    // for the case where this last-resort tier does get used, e.g. on
+    // tenants whose ARIA landmarks genuinely don't match tiers 1-3):
+    // previously accepted the first ancestor whose SUBTREE contained *any*
+    // "@"-shaped match, checking only that the ancestor node itself wasn't
+    // app chrome — not that the matched element inside it wasn't. A shared
+    // layout ancestor can easily contain the top app bar/account-switcher
+    // as a descendant alongside the real message content, and querySelector
+    // just grabs the first "@" match in document order — often the chrome,
+    // rendered earlier in the markup than the actual per-message header.
+    // Now filters the matched candidate element itself for chrome/list
+    // membership (not just the containing node), and rejects a node
+    // outright if it contains more than one iframe — a strong "this
+    // ancestor spans more than one message" signal.
     let node = frame.parentElement;
     let hops = 0;
-    while (node && hops < 25) {
-      if (!isInsideMessageList(node) &&
-          node.querySelector('[title*="@"], [aria-label*="@"], a[href^="mailto:"]')) {
-        return node;
+    while (node && hops < 12) {
+      if (!isInsideMessageList(node) && !isLikelyAppChrome(node)) {
+        if (node.querySelectorAll("iframe").length > 1) break; // overshot — stop climbing for this frame
+        const candidate = Array.from(node.querySelectorAll('[title*="@"], [aria-label*="@"], a[href^="mailto:"]'))
+          .find(c => !isLikelyAppChrome(c) && !isInsideMessageList(c));
+        if (candidate) return node;
       }
       node = node.parentElement;
       hops++;
@@ -489,18 +565,28 @@ function findOutlookReadingPaneViaIframe() {
 }
 
 function findOutlookReadingPane() {
-  const viaIframe = findOutlookReadingPaneViaIframe();
-  if (viaIframe) return viaIframe;
-
+  // round-14 fix (see docstring above): the iframe tier runs LAST now, not
+  // first — it's the least constrained signal (any ancestor containing any
+  // "@"-shaped element), so it only gets a turn once the tiers below, which
+  // have real-world validation on more tenants, have already had a chance
+  // and failed. Each tier logs which one resolved the pane (or that all
+  // four failed) so a remaining gap can be diagnosed from the console
+  // instead of guessed at from screenshots.
   const labeled = document.querySelectorAll(
     '[aria-label*="Reading Pane" i], [aria-label*="Message body" i], [aria-label*="Message pane" i]'
   );
   for (const el of labeled) {
-    if (!isInsideMessageList(el) && findMessageBodyElOutlook(el)) return el;
+    if (!isInsideMessageList(el) && findMessageBodyElOutlook(el)) {
+      console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 1 (aria-label)");
+      return el;
+    }
   }
   const mains = document.querySelectorAll('[role="main"]');
   for (const el of mains) {
-    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) return el;
+    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) {
+      console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 2 (role=main)");
+      return el;
+    }
   }
   // Third tier: some Outlook layouts don't expose either landmark reliably.
   // A role="heading" is always present for the subject line of whichever
@@ -515,11 +601,22 @@ function findOutlookReadingPane() {
     let node = heading.parentElement;
     let hops = 0;
     while (node && hops < 20) {
-      if (!isInsideMessageList(node) && findMessageBodyElOutlook(node)) return node;
+      if (!isInsideMessageList(node) && findMessageBodyElOutlook(node)) {
+        console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 3 (heading walk-up)");
+        return node;
+      }
       node = node.parentElement;
       hops++;
     }
   }
+  // Last resort: tenant/skin layouts whose ARIA landmarks don't match any
+  // of the three tiers above at all. Weaker signal (see
+  // findOutlookReadingPaneViaIframe's own comments for the chrome-exclusion
+  // and multi-iframe safeguards added in round-14/15), so it only runs once
+  // the more selective tiers have already had their chance and failed.
+  const viaIframe = findOutlookReadingPaneViaIframe();
+  if (viaIframe) { console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 4 (iframe, last resort)"); return viaIframe; }
+  console.debug("[AEGIS] findOutlookReadingPane: no tier matched — no message appears to be open");
   return null;
 }
 // outlook.live.com AND outlook.cloud.microsoft — including outlook.live.com,
@@ -567,7 +664,7 @@ function findOutlookSenderCandidates() {
   const pane = findOutlookReadingPane();
   if (!pane) return [];
   return Array.from(pane.querySelectorAll(attrSelector))
-    .filter(el => !isInsideMessageList(el))
+    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el))
     .slice(0, 5);
 }
 
@@ -676,6 +773,7 @@ function extractSendersOutlook() {
         (el.getAttribute("href") || "").replace(/^mailto:/i, "") || el.textContent || "";
       const match = raw.match(emailPattern);
       if (!match) continue;
+      console.debug("[AEGIS] extractSendersOutlook: resolved sender email:", match[0], "from element:", el.tagName, raw.slice(0, 60));
 
       const containerEl = resolveOutlookMessageContainer(el, pane);
       // #12 safety net: even after clamping to the verified pane, reject

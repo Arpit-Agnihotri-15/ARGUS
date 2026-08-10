@@ -3,7 +3,7 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
-**Current version: 0.16.0** — the single source of truth for this is `manifest.json`'s
+**Current version: 0.18.0** — the single source of truth for this is `manifest.json`'s
 `"version"` field. Everything else that shows a version (the popup's About tab, this
 changelog) is either read live from that field or kept manually in sync with it — see
 "Keeping versions in sync," below, for why this drifted before and how it's now enforced.
@@ -31,6 +31,64 @@ If the version shown in `chrome://extensions` (which reads the unpacked folder's
 you're looking at a stale loaded copy — hit the refresh icon on the extension's card at
 `chrome://extensions` — or a future edit reintroduced a hardcoded literal somewhere; grep the
 repo for the *old* version string to find it.
+
+**Meta note, v0.18.0:** even this section wasn't immune — v0.17.0 originally shipped with its
+changelog section accidentally containing BOTH round-13's (#17/#18) and round-14's (#19/#20)
+entries stacked under one `## v0.17.0` heading, because the round-13 entry never got its own
+`## v0.16.0` section when that version shipped, exactly the failure mode this section warns
+about. Split apart below, in the same v0.18.0 patch that fixes it — proof this discipline needs
+occasional auditing, not just good intentions.
+
+## v0.18.0 changelog — round-15 fixes (hardening the last-resort tier + diagnostics)
+
+**#21 — extra hardening for when tier 4 (iframe, last resort) is the one that ends up firing**
+Round-14 made the iframe-based detection tier run last instead of first, which fixes the common
+case. But that tier's own matching logic had the same class of bug baked in: it accepted the
+first ancestor whose *subtree* contained any "@"-shaped element, checking only that the
+ancestor itself wasn't app chrome — not that the matched element inside it wasn't. A shared
+layout ancestor can easily contain the account-switcher as a descendant alongside the real
+message content, so on a tenant where this tier is genuinely the one that has to fire, it could
+still grab the wrong element. Now filters the matched candidate itself for chrome/list
+membership (not just the containing node), and rejects a node outright if it contains more than
+one `<iframe>` — a strong "this ancestor spans more than one message" signal. The same
+chrome-exclusion filter was added to `findOutlookSenderCandidates()` as a second layer.
+
+**#22 — diagnostics for the still-open college-tenant Junk-folder gap**
+The Junk-folder / intermittent-inbox non-scan reports on the college tenant couldn't be
+conclusively root-caused from screenshots alone across three rounds of fixes. `findOutlookReadingPane()`
+now logs which of its four tiers (or none) resolved the pane, and `extractSendersOutlook()` logs
+the resolved sender email and which element it came from. If this is still happening after
+v0.18.0, the fastest path to an actual fix is: open DevTools Console on the affected email and
+share the `[AEGIS]` lines it prints, rather than another screenshot round.
+
+## v0.17.0 changelog — round-14 fixes (a round-12 regression, plus a stale-cache escape hatch)
+
+**#19 — "Every email in personal Outlook scores exactly the same number," even a plain "hi how are you" with zero links**
+Regression from v0.15.0. `findOutlookReadingPane()` called the iframe-based detection tier
+(added in v0.15.0 for the college-tenant case) *first* and returned whatever it found
+immediately, with no bound on how broad a match it could grab — any ancestor within 25 hops of
+the message iframe containing so much as one "@"-ish `title`/`aria-label`/`mailto:` attribute
+anywhere inside it. On tenants where the pre-existing, previously-reliable ARIA-label/
+`role="main"`/heading-based tiers already worked fine, this new tier could still win the race
+and match something in the app chrome instead — an account switcher, a suggested-contacts
+flyout, anything emailish sitting in the nav. Since that's typically the *same* persistent
+element on every page, every "open message" resolved to the same wrong sender, which explains
+the same cached score appearing for every email regardless of actual content. Fixed:
+the iframe tier now only runs as a **last resort**, after the tiers that were already reliable
+get their turn first; it also now excludes common app-chrome containers
+(`nav`, `header`, `[role="banner"]`, `[role="navigation"]`, `[role="complementary"]`) and caps
+the walk at 12 hops instead of 25, so even as a last resort it can't grab something that broad.
+(See v0.18.0/#21 above — this tier needed a second round of hardening even after this fix.)
+
+**#20 — "Clear scan cache" button (Settings tab)**
+The per-sender score cache (`scanResultsByEmail`) has no TTL — it's pruned by entry count, not
+age — so a wrong entry written while bug #19 was live could otherwise keep showing a stale
+score for that sender indefinitely, even after upgrading past the fix. The new button clears
+that cache (and `lastScan`) without touching the trusted-contacts whitelist. If a score still
+looks stuck or wrong after updating the extension, use this before assuming the bug isn't
+actually fixed — a pre-fix cache entry is a likely explanation.
+
+**Version display fix** — see "Keeping versions in sync" above.
 
 ## v0.16.0 changelog — round-13 fixes (a regression fix, a Junk-folder cross-tenant fix, and the version-sync fix above)
 
@@ -61,8 +119,6 @@ now only trusts `role="row"` directly as "this is a list row"; the broader conta
 only treated as "this is the list" if that container actually holds more than one `role="row"`
 — the same reasoning already applied to `isPureReadingPane()` back in round-11, just not
 carried over to this function at the time.
-
-**Version display fix** — see "Keeping versions in sync" above.
 
 ## v0.15.0 changelog — round-12 fixes (Outlook cross-frame + cross-tenant)
 

@@ -370,4 +370,24 @@ autoScanListCheckbox.addEventListener("change", () => {
   chrome.storage.local.set({ autoScanListEnabled: autoScanListCheckbox.checked });
 });
 
+const clearCacheBtn = document.getElementById("clearCacheBtn");
+if (clearCacheBtn) {
+  clearCacheBtn.addEventListener("click", async () => {
+    // Clears only the per-sender score cache (scanResultsByEmail/lastScan) —
+    // deliberately NOT contactWhitelist, so trusted contacts stay trusted.
+    // Useful after a fix that changes how a sender is identified: an old,
+    // wrongly-keyed cache entry from before the fix can otherwise keep
+    // showing a stale score for that sender indefinitely, since this cache
+    // has no TTL (it's pruned by count, not by age).
+    await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+    clearCacheBtn.textContent = "Cleared";
+    clearCacheBtn.disabled = true;
+    setTimeout(() => {
+      clearCacheBtn.textContent = "Clear scan cache";
+      clearCacheBtn.disabled = false;
+    }, 1500);
+    if (currentEmail) await loadAndRenderCurrentEmail();
+  });
+}
+
 init();
