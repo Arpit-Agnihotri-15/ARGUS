@@ -1,5 +1,29 @@
 /**
- * Cumulative Trust Score Engine — v0.9
+ * Cumulative Trust Score Engine — v0.11
+ *
+ * Changes in v0.18.1 (stricter scoring, per explicit request after real-world
+ * testing showed too many genuinely risky emails landing in "Safe" or only a
+ * mild "Warning"):
+ * - Every individual penalty weight raised (see SCORE_WEIGHTS below for the
+ *   before/after on each one) — a single strong signal now costs more than
+ *   it used to.
+ * - Outcome bands tightened: SAFE_INBOX now requires >=85 (was >=80) and
+ *   QUARANTINE now triggers at <45 (was <40) — the same score that used to
+ *   land safely in "Warning" territory now has a better chance of tipping
+ *   into quarantine, and fewer borderline senders get waved through as
+ *   fully "Safe".
+ * - New CROSS_CATEGORY_COMBO_PENALTY: phishing mail rarely trips just one
+ *   category of check — real attacks usually combine a content red flag
+ *   with a link red flag, or a link red flag with a weak/absent sender
+ *   authentication record. A single ambiguous signal (e.g. only "no DMARC
+ *   record" on an otherwise clean, established sender) stays a mild ding,
+ *   but once evidence lands in two or more independent categories
+ *   (sender/content/links/attachments), an extra combined penalty is now
+ *   applied on top of the individual ones — because two weak-but-independent
+ *   signals agreeing is much stronger evidence than either alone, and the
+ *   old engine scored that case as if the two penalties were unrelated.
+ * - Typosquat similarity threshold lowered again, 0.80 -> 0.76, catching
+ *   more near-miss domains at the cost of being more sensitive.
  *
  * Changes from v0.8:
  * - Gmail/Outlook's own spam classification is no longer a hard override.
@@ -52,44 +76,52 @@
  */
 const SCORE_WEIGHTS = {
   BASE_SCORE: 100,
-  NO_SPF_RECORD: -20,
-  TYPOSQUAT_MATCH: -40,
-  BRAND_IMPERSONATION: -40,
-  DOMAIN_AGE_UNDER_30D: -35,
-  DOMAIN_AGE_UNDER_90D: -15,
-  UNVERIFIABLE_SENDER: -10,
-  CONTENT_KEYWORD_PENALTY: -12,
-  CONTENT_KEYWORD_CAP: -48,
-  LINK_IP_LITERAL: -25,
-  LINK_SHORTENER: -15,
-  LINK_ANCHOR_MISMATCH: -25,
-  LINK_TYPOSQUAT: -40,
-  LINK_BRAND_IMPERSONATION: -40,
-  LINK_USERINFO_TRICK: -35,
-  LINK_PUNYCODE: -20,
-  LINK_SUSPICIOUS_TLD: -12,
-  LINK_DEEP_SUBDOMAIN: -12,
-  LINK_YOUNG_DOMAIN: -30,
-  LINK_RISK_CAP: -65,
-  // Deliberately small: the platform's spam/not-spam label is one input, not
-  // the verdict. A clean sender that Gmail happens to have foldered as spam
-  // (or vice versa) should still be scored primarily on the evidence the
-  // other membranes gather.
-  NATIVE_SPAM_FLAG: -8,
-  NO_DMARC_RECORD: -8,
-  DMARC_POLICY_NONE: -4,
-  ATTACHMENT_HIGH_RISK: -35,
-  ATTACHMENT_MEDIUM_RISK: -15,
-  ATTACHMENT_DOUBLE_EXTENSION: -30,
-  ATTACHMENT_RISK_CAP: -60
+  NO_SPF_RECORD: -25,           // was -20
+  TYPOSQUAT_MATCH: -45,         // was -40
+  BRAND_IMPERSONATION: -45,     // was -40
+  DOMAIN_AGE_UNDER_30D: -42,    // was -35
+  DOMAIN_AGE_UNDER_90D: -20,    // was -15
+  UNVERIFIABLE_SENDER: -15,     // was -10
+  CONTENT_KEYWORD_PENALTY: -15, // was -12
+  CONTENT_KEYWORD_CAP: -55,     // was -48
+  LINK_IP_LITERAL: -30,         // was -25
+  LINK_SHORTENER: -18,          // was -15
+  LINK_ANCHOR_MISMATCH: -30,    // was -25
+  LINK_TYPOSQUAT: -45,          // was -40
+  LINK_BRAND_IMPERSONATION: -45,// was -40
+  LINK_USERINFO_TRICK: -40,     // was -35
+  LINK_PUNYCODE: -25,           // was -20
+  LINK_SUSPICIOUS_TLD: -16,     // was -12
+  LINK_DEEP_SUBDOMAIN: -15,     // was -12
+  LINK_YOUNG_DOMAIN: -35,       // was -30
+  LINK_RISK_CAP: -75,           // was -65
+  // Deliberately still smaller than a confirmed content/link/sender fail:
+  // the platform's spam/not-spam label is one input, not the verdict. A
+  // clean sender that Gmail happens to have foldered as spam (or vice
+  // versa) should still be scored primarily on the evidence the other
+  // membranes gather — but it's now weighted a bit more than before, since
+  // in practice the platform's own classifier is rarely wrong when it DOES
+  // fire, even if it's too coarse to be the sole signal.
+  NATIVE_SPAM_FLAG: -12,        // was -8
+  NO_DMARC_RECORD: -12,         // was -8
+  DMARC_POLICY_NONE: -6,        // was -4
+  ATTACHMENT_HIGH_RISK: -40,    // was -35
+  ATTACHMENT_MEDIUM_RISK: -18,  // was -15
+  ATTACHMENT_DOUBLE_EXTENSION: -35, // was -30
+  ATTACHMENT_RISK_CAP: -70,     // was -60
+  // New in v0.18.1: an extra penalty applied once evidence lands in 2+
+  // independent categories (sender / content / links / attachments) rather
+  // than just one — see the changelog note above for why.
+  CROSS_CATEGORY_COMBO_2: -10,
+  CROSS_CATEGORY_COMBO_3PLUS: -22
 };
 
-// Lowered from 0.82 — catches a wider range of near-miss typosquats
-// ("paypa1.com", "micros0ft.com") at the cost of being slightly more
-// sensitive. Shared by sender-domain and link-domain checks (see also
-// lib/linkAnalysis.js, which imports this constant instead of hardcoding
-// its own copy).
-const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.80;
+// Lowered again from 0.80 — catches a wider range of near-miss typosquats
+// ("paypa1.com", "micros0ft.com", "gooogle.com") at the cost of being
+// somewhat more sensitive to coincidental short-string similarity. Shared by
+// sender-domain and link-domain checks (see also lib/linkAnalysis.js, which
+// imports this constant instead of hardcoding its own copy).
+const TYPOSQUAT_SIMILARITY_THRESHOLD = 0.76;
 
 // BUG FIX (round-7): "this link expires" and "reset your password
 // immediately" were removed — both are near-universal, unremarkable
@@ -364,9 +396,27 @@ function computeTrustScore(signals) {
 
   score = Math.max(0, Math.min(100, score));
 
+  // New in v0.18.1: an extra penalty once evidence lands in 2+ independent
+  // categories — see the changelog note at the top of this file. Applied
+  // after the initial clamp, then re-clamped, so it can still push an
+  // already-low score further down without ever going negative.
+  const categoriesWithEvidence = ["sender", "content", "links", "attachments"]
+    .filter(cat => summary[cat].length > 0).length;
+  if (categoriesWithEvidence >= 3) {
+    score += SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_3PLUS;
+    summary.platform.push({ label: `Risk signals found across ${categoriesWithEvidence} independent categories — a strong combined phishing pattern`, delta: SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_3PLUS });
+  } else if (categoriesWithEvidence === 2) {
+    score += SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_2;
+    summary.platform.push({ label: "Risk signals found across 2 independent categories, which reinforce each other", delta: SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_2 });
+  }
+  score = Math.max(0, Math.min(100, score));
+
+  // Tightened in v0.18.1: SAFE_INBOX now requires >=85 (was >=80) and
+  // QUARANTINE now triggers at <45 (was <40) — see the changelog note at
+  // the top of this file.
   let outcome;
-  if (score >= 80) outcome = "SAFE_INBOX";
-  else if (score >= 40) outcome = "WARNING_BANNER";
+  if (score >= 85) outcome = "SAFE_INBOX";
+  else if (score >= 45) outcome = "WARNING_BANNER";
   else outcome = "QUARANTINE";
 
   stats.severity = severityLabel(score);
@@ -431,7 +481,10 @@ function computeQuickScore(signals) {
   }
 
   score = Math.max(0, Math.min(100, score));
-  let outcome = score >= 80 ? "SAFE_INBOX" : score >= 40 ? "WARNING_BANNER" : "QUARANTINE";
+  // Tightened in v0.18.1 to match computeTrustScore's bands (see above) —
+  // these must always agree, or the provisional pass could show "Safe" for
+  // a score the final pass then reclassifies as "Warning".
+  let outcome = score >= 85 ? "SAFE_INBOX" : score >= 45 ? "WARNING_BANNER" : "QUARANTINE";
 
   return {
     score, outcome, provisional: true,

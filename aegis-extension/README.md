@@ -3,7 +3,7 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
-**Current version: 0.18.0** — the single source of truth for this is `manifest.json`'s
+**Current version: 0.19.0** — the single source of truth for this is `manifest.json`'s
 `"version"` field. Everything else that shows a version (the popup's About tab, this
 changelog) is either read live from that field or kept manually in sync with it — see
 "Keeping versions in sync," below, for why this drifted before and how it's now enforced.
@@ -38,6 +38,36 @@ entries stacked under one `## v0.17.0` heading, because the round-13 entry never
 `## v0.16.0` section when that version shipped, exactly the failure mode this section warns
 about. Split apart below, in the same v0.18.0 patch that fixes it — proof this discipline needs
 occasional auditing, not just good intentions.
+
+## v0.19.0 changelog — round-16 fixes (stricter scoring + a sender-detection fallback)
+
+**Stricter scoring, on explicit request after real-world testing** — full before/after weight
+table lives in `lib/trustScore.js`'s own header comment, since a formula this actively tuned
+shouldn't be duplicated into prose here too (see the "Scoring formula" section below for why).
+Summary: every individual penalty weight was raised, the outcome bands were tightened
+(`SAFE_INBOX` now needs ≥85 instead of ≥80; `QUARANTINE` now triggers below 45 instead of below
+40), the typosquat similarity threshold was lowered again (0.80 → 0.76, catching more near-miss
+domains), and a new cross-category combo penalty was added: phishing mail rarely trips just one
+category of check, so once evidence lands in 2+ independent categories (sender/content/links/
+attachments) an extra penalty now applies on top of the individual ones, instead of scoring
+multiple weak-but-independent signals as if they were unrelated.
+
+**#23 — "Some emails never get a header at all" (Junk folder, and now reportedly some ordinary inbox emails too)**
+`findOutlookSenderCandidates()` only ever matched a sender exposed via a `title`/`aria-label`/
+`mailto:` attribute. Some Outlook renders — junk-flagged senders in particular, but evidently
+not only those — show the sender as plain visible text with none of those attributes, which
+could never match, so no email was ever found for that message and `processOpenMessage()`
+silently returned with no header, no error, nothing visible at all. Added a last-resort
+fallback: short, leaf-level text nodes near the top of the reading pane are scanned for an
+email-shaped pattern, explicitly excluding the message body/iframe area — so an address merely
+*mentioned* in the body (a "contact us at support@bank.com" footer) can't get misattributed as
+the sender, which is the same class of bug already fixed once this session (round-14/15's
+sender-misattribution fix) via a different path.
+
+**#24 — silent early-return diagnostics**
+`processOpenMessage()`'s early return when no sender/container could be resolved used to be
+completely silent. It now logs which one was missing, so "this email never gets a header" is
+distinguishable from "the extension isn't running" from the console.
 
 ## v0.18.0 changelog — round-15 fixes (hardening the last-resort tier + diagnostics)
 
@@ -484,26 +514,28 @@ changing shouldn't be hand-copied into prose at all, because whoever edits `SCOR
 has no reason to remember this section exists.
 
 **The actual, always-current formula is `SCORE_WEIGHTS` in `lib/trustScore.js`** — read it
-directly rather than trusting a copy here. As of v0.16.0, for reference, it looks like this:
+directly rather than trusting a copy here. As of v0.19.0, for reference, it looks like this:
 
 | Signal | Weight |
 |---|---|
 | Known contact (Membrane 0) | → 100, Safe, no other checks run |
-| No SPF record | −20 |
-| Sender-domain typosquat match | −40 |
-| Sender-domain brand impersonation (embeds a real brand without being it) | −40 |
-| Domain age < 30 days | −35 |
-| Domain age 30–90 days | −15 |
-| No DMARC record | −8 |
-| DMARC published but policy = none (monitor-only) | −4 |
-| Both SPF and domain-age unverifiable | −10 |
-| Native platform spam flag (Gmail/Outlook's own label) | −8 (minor signal, never decisive) |
-| Content risk phrase, per match | −12, capped at −48 total |
-| Link: IP-literal / shortener / anchor-mismatch / typosquat / brand-impersonation / userinfo-trick / punycode / suspicious TLD / deep subdomain / young domain | −12 to −40 each, combined link penalty capped at −65 |
-| Attachment: high-risk / medium-risk / double-extension | −15 to −35 each, combined attachment penalty capped at −60 |
+| No SPF record | −25 |
+| Sender-domain typosquat match (similarity ≥ 0.76) | −45 |
+| Sender-domain brand impersonation (embeds a real brand without being it) | −45 |
+| Domain age < 30 days | −42 |
+| Domain age 30–90 days | −20 |
+| No DMARC record | −12 |
+| DMARC published but policy = none (monitor-only) | −6 |
+| Both SPF and domain-age unverifiable | −15 |
+| Native platform spam flag (Gmail/Outlook's own label) | −12 (minor signal, never decisive on its own) |
+| Content risk phrase, per match | −15, capped at −55 total |
+| Link: IP-literal / shortener / anchor-mismatch / typosquat / brand-impersonation / userinfo-trick / punycode / suspicious TLD / deep subdomain / young domain | −16 to −45 each, combined link penalty capped at −75 |
+| Attachment: high-risk / medium-risk / double-extension | −18 to −40 each, combined attachment penalty capped at −70 |
+| Evidence found in 2 independent categories (sender/content/links/attachments) | additional −10 |
+| Evidence found in 3+ independent categories | additional −22 |
 
-Outcome bands (unchanged since early versions): score clamped to 0–100, then **80–100 = Safe
-Inbox · 40–79 = Inbox + Warning · 0–39 = Quarantine**.
+Outcome bands (tightened in v0.19.0): score clamped to 0–100, then **85–100 = Safe
+Inbox · 45–84 = Inbox + Warning · 0–44 = Quarantine**.
 
 ## DANGER folder — architecture (not yet implemented)
 

@@ -135,6 +135,28 @@
  *    be conclusively root-caused from screenshots alone across three
  *    rounds — this is what to check next: open DevTools Console on the
  *    affected email and share the "[AEGIS]" lines it prints.
+ *
+ * round-16 — sender-detection fallback for "some emails never get a header
+ * at all" (Junk folder and, per the latest report, certain ordinary inbox
+ * emails too), plus stricter scoring (see lib/trustScore.js's own changelog
+ * for the full weight/threshold table):
+ * #23 findOutlookSenderCandidates() only ever matched a sender exposed via
+ *    a title/aria-label/mailto: attribute. Some Outlook renders — junk-
+ *    flagged senders in particular, but evidently not only those — show the
+ *    sender as plain visible text with none of those attributes, which
+ *    could never match, so extractSendersOutlook() found no email at all
+ *    and processOpenMessage() silently returned with no header, no error,
+ *    nothing. Added a last-resort fallback: short, leaf-level text nodes
+ *    near the top of the reading pane are scanned for an email-shaped
+ *    pattern, explicitly excluding the message body/iframe area (so an
+ *    address merely mentioned in the body — a "contact us at
+ *    support@bank.com" footer — can't get misattributed as the sender,
+ *    which is the same class of bug already fixed once this session via a
+ *    different path in round-14/15).
+ * #24 processOpenMessage()'s early return when no sender/container could be
+ *    resolved used to be completely silent. It now logs which one was
+ *    missing, so "no header at all" is distinguishable from "the extension
+ *    isn't running" from the console.
  */
 
 const DEBOUNCE_MS = 400;
@@ -663,9 +685,40 @@ function findOutlookSenderCandidates() {
   // which is what let list rows get matched as "the open message" before.
   const pane = findOutlookReadingPane();
   if (!pane) return [];
-  return Array.from(pane.querySelectorAll(attrSelector))
-    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el))
-    .slice(0, 5);
+  const attrCandidates = Array.from(pane.querySelectorAll(attrSelector))
+    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el));
+  if (attrCandidates.length > 0) return attrCandidates.slice(0, 5);
+
+  // round-16 fallback ("mail from certain senders never gets a header at
+  // all — not just in Junk"): the tiers above only ever look for an "@" in
+  // a title/aria-label/mailto: attribute. Some Outlook renders — junk-
+  // flagged senders in particular, but also some ordinary senders depending
+  // on how that row happened to mount — show the sender purely as visible
+  // text (e.g. a plain "Mack Won <wonmack33@gmail.com>" span with none of
+  // those attributes), which the checks above can never match, so the
+  // message silently never gets a sender at all and processOpenMessage()
+  // bails out immediately with `if (!email...) return;` — no header, no
+  // error, nothing. This is a last-resort fallback: scan short, leaf-level
+  // text nodes near the top of the pane for an email-shaped pattern.
+  // Deliberately excludes the message body/iframe area — otherwise an
+  // email address merely *mentioned* in the body text (a "contact us at
+  // support@bank.com" footer, for instance) could get misattributed as the
+  // sender, which is exactly the class of bug already fixed once this
+  // session (round-14/15's sender-misattribution fix) and must not recur
+  // here via a different path.
+  const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const bodyCandidate = findMessageBodyElOutlook(pane);
+  const iframeDoc = findAccessibleIframeDoc(pane);
+  const textCandidates = Array.from(pane.querySelectorAll("span, div, a, td"))
+    .filter(el =>
+      el.children.length === 0 &&                      // leaf nodes only
+      !isInsideMessageList(el) && !isLikelyAppChrome(el) &&
+      (!bodyCandidate || !bodyCandidate.contains(el)) &&
+      (!iframeDoc || el.ownerDocument !== iframeDoc) &&
+      (el.textContent || "").length < 120 &&            // a sender line, not a paragraph
+      emailPattern.test(el.textContent || "")
+    );
+  return textCandidates.slice(0, 5);
 }
 
 // Same multi-candidate philosophy as findMessageBodyEl() for Gmail — try
@@ -1291,7 +1344,14 @@ async function reattachHeaderFromCache(sender) {
 
 async function processOpenMessage(sender, force = false) {
   const { email, containerEl, bodyEl } = sender;
-  if (!email || !containerEl) return;
+  if (!email || !containerEl) {
+    // round-16: this used to bail completely silently — no header, no
+    // console line, nothing — which made "this particular email never gets
+    // a header" indistinguishable from "the extension isn't running at
+    // all" from the console alone. Now it says exactly which part failed.
+    console.debug("[AEGIS] processOpenMessage: bailing, missing", !email ? "email" : "containerEl", sender);
+    return;
+  }
 
   // #13 fix (Outlook only — Gmail's path below is unchanged): Outlook's
   // reading pane can be re-mounted as a brand-new DOM node on re-render far
