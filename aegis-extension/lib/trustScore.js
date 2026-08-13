@@ -82,6 +82,7 @@ const SCORE_WEIGHTS = {
   DOMAIN_AGE_UNDER_30D: -42,    // was -35
   DOMAIN_AGE_UNDER_90D: -20,    // was -15
   UNVERIFIABLE_SENDER: -15,     // was -10
+  UNRESOLVED_SENDER_ADDRESS: -16,
   CONTENT_KEYWORD_PENALTY: -15, // was -12
   CONTENT_KEYWORD_CAP: -55,     // was -48
   LINK_IP_LITERAL: -30,         // was -25
@@ -163,8 +164,14 @@ function severityLabel(score) {
 }
 
 function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
-  if (isKnownContact) {
+  if (isKnownContact && outcome === "SAFE_INBOX") {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
+  }
+  if (isKnownContact && outcome === "WARNING_BANNER") {
+    return { icon: "⚠️", title: "Unusual trusted-contact message", message: "The sender is trusted, but this message contains risky content, links, or attachments. Verify before acting." };
+  }
+  if (isKnownContact && outcome === "QUARANTINE") {
+    return { icon: "🚫", title: "High risk from a trusted contact", message: "Trusted accounts can be compromised. Strong message-level risk signals were detected." };
   }
 
   // nativeSpamFlag is no longer a decisive, verdict-overriding signal — it's
@@ -214,24 +221,35 @@ function computeTrustScore(signals) {
   const stats = {
     linksScanned: signals.linkSignals?.linksScanned ?? 0,
     linksFlagged: 0,
+    riskyLinks: 0,
+    linkRiskSignals: 0,
     senderDomainAgeDays: typeof signals.domainAgeDays === "number" ? signals.domainAgeDays : null,
     senderFirstSeenDays: typeof signals.senderFirstSeenDays === "number" ? signals.senderFirstSeenDays : null,
     contentPhraseCount: 0,
     attachmentsScanned: signals.attachmentSignals?.attachmentsScanned ?? 0,
     attachmentsFlagged: 0,
-    spfStatus: signals.dkimSpfPass === true ? "pass" : signals.dkimSpfPass === false ? "fail" : "unknown",
+    // This extension can inspect DNS posture, not the raw message's
+    // Authentication-Results header. "published" therefore means that the
+    // domain advertises SPF; it must never be presented as a per-message pass.
+    spfStatus: signals.dkimSpfPass === true ? "published" : signals.dkimSpfPass === false ? "fail" : "unknown",
     dmarcStatus: signals.dmarc && signals.dmarc.published === true ? (signals.dmarc.policy || "published") : signals.dmarc && signals.dmarc.published === false ? "fail" : "unknown",
     dkimStatus: "unavailable",
     severity: "Low"
   };
 
+  let score = SCORE_WEIGHTS.BASE_SCORE;
+
   if (signals.isKnownContact) {
-    const verdict = buildVerdict("SAFE_INBOX", summary, true, false);
-    stats.severity = "Low";
-    return { score: 100, outcome: "SAFE_INBOX", breakdown: [{ label: verdict.message, delta: 100 }], summary, verdict, stats };
+    summary.platform.push({ label: "Sender is trusted; sender-reputation penalties skipped, but message content remains protected", delta: 0 });
   }
 
-  let score = SCORE_WEIGHTS.BASE_SCORE;
+  if (signals.senderAddressUnavailable) {
+    score += SCORE_WEIGHTS.UNRESOLVED_SENDER_ADDRESS;
+    summary.sender.push({
+      label: "Outlook did not expose the sender email address in this layout; content, links and attachments were still scanned",
+      delta: SCORE_WEIGHTS.UNRESOLVED_SENDER_ADDRESS
+    });
+  }
 
   // Evidence-based, not platform-deferred: the mail platform's own spam flag
   // contributes a small penalty alongside every other membrane below, rather
@@ -244,26 +262,26 @@ function computeTrustScore(signals) {
     summary.platform.push({ label: "Also flagged as spam by the mail platform (minor signal, not decisive on its own)", delta: SCORE_WEIGHTS.NATIVE_SPAM_FLAG });
   }
 
-  if (signals.dkimSpfPass === false) {
+  if (!signals.isKnownContact && !signals.senderAddressUnavailable && signals.dkimSpfPass === false) {
     score += SCORE_WEIGHTS.NO_SPF_RECORD;
     summary.sender.push({ label: "No SPF record published on sending domain", delta: SCORE_WEIGHTS.NO_SPF_RECORD });
   }
 
-  if (signals.dmarc && signals.dmarc.published === false) {
+  if (!signals.isKnownContact && !signals.senderAddressUnavailable && signals.dmarc && signals.dmarc.published === false) {
     score += SCORE_WEIGHTS.NO_DMARC_RECORD;
     summary.sender.push({ label: "No DMARC record published on sending domain", delta: SCORE_WEIGHTS.NO_DMARC_RECORD });
-  } else if (signals.dmarc && signals.dmarc.published === true && signals.dmarc.policy === "none") {
+  } else if (!signals.isKnownContact && signals.dmarc && signals.dmarc.published === true && signals.dmarc.policy === "none") {
     score += SCORE_WEIGHTS.DMARC_POLICY_NONE;
     summary.sender.push({ label: "DMARC published in monitor-only mode (p=none) — no enforcement against spoofing", delta: SCORE_WEIGHTS.DMARC_POLICY_NONE });
   }
 
-  if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
+  if (!signals.isKnownContact && signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
     summary.sender.push({
       label: `Sender domain is a likely typosquat of ${signals.typosquat.brand} (${Math.round(signals.typosquat.score * 100)}% similar)`,
       delta: SCORE_WEIGHTS.TYPOSQUAT_MATCH
     });
-  } else if (signals.brandImpersonation && signals.brandImpersonation.matched) {
+  } else if (!signals.isKnownContact && signals.brandImpersonation && signals.brandImpersonation.matched) {
     // Separate check from typosquat: catches the real brand string embedded
     // as a prefix/suffix/fake-subdomain rather than a character-level near
     // miss. Only applied when typosquat didn't already flag this domain, to
@@ -275,17 +293,17 @@ function computeTrustScore(signals) {
     });
   }
 
-  if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
+  if (!signals.isKnownContact && typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 30) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D;
     summary.sender.push({ label: `Sender domain registered only ${signals.domainAgeDays} days ago`, delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_30D });
-  } else if (typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 90) {
+  } else if (!signals.isKnownContact && typeof signals.domainAgeDays === "number" && signals.domainAgeDays < 90) {
     score += SCORE_WEIGHTS.DOMAIN_AGE_UNDER_90D;
     summary.sender.push({ label: `Sender domain is relatively new (registered ${signals.domainAgeDays} days ago)`, delta: SCORE_WEIGHTS.DOMAIN_AGE_UNDER_90D });
   }
 
   // Unverifiable sender: both checks came back null AND this isn't a provisional
   // (pre-network) pass. Small penalty — "couldn't verify" is not "confirmed clean".
-  if (!signals.provisional && signals.dkimSpfPass === null && signals.domainAgeDays === null) {
+  if (!signals.isKnownContact && !signals.senderAddressUnavailable && !signals.provisional && signals.dkimSpfPass === null && signals.domainAgeDays === null) {
     score += SCORE_WEIGHTS.UNVERIFIABLE_SENDER;
     summary.sender.push({ label: "Sender authenticity could not be verified (SPF and domain-age lookups both unavailable)", delta: SCORE_WEIGHTS.UNVERIFIABLE_SENDER });
   }
@@ -356,7 +374,10 @@ function computeTrustScore(signals) {
       summary.links.push({ label: `Link domain ${d.domain} was registered only ${d.ageDays} days ago`, delta: null });
     }
 
-    stats.linksFlagged = flaggedCount;
+    stats.linkRiskSignals = typeof ls.riskSignalCount === "number" ? ls.riskSignalCount : flaggedCount;
+    stats.riskyLinks = typeof ls.riskyLinkCount === "number" ? ls.riskyLinkCount : Math.min(stats.linksScanned, flaggedCount);
+    // Compatibility for cached v0.20 results; new UI uses the two explicit fields above.
+    stats.linksFlagged = stats.riskyLinks;
 
     if (summary.links.length > 0) {
       const cappedLinkPenalty = Math.max(rawLinkPenalty, SCORE_WEIGHTS.LINK_RISK_CAP);
@@ -424,9 +445,9 @@ function computeTrustScore(signals) {
   const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.attachments, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, false, false);
+  const verdict = buildVerdict(outcome, summary, signals.isKnownContact, false);
 
-  return { score, outcome, breakdown, summary, verdict, stats };
+  return { score, outcome, breakdown, summary, verdict, stats, isKnownContact: !!signals.isKnownContact };
 }
 
 /**
@@ -441,10 +462,6 @@ function computeTrustScore(signals) {
  * the UI can label it as such and never treat it as final.
  */
 function computeQuickScore(signals) {
-  if (signals.isKnownContact) {
-    return { score: 100, outcome: "SAFE_INBOX", provisional: true, verdict: { icon: "✅", title: "Trusted contact", message: "Checking further details…" } };
-  }
-
   let score = SCORE_WEIGHTS.BASE_SCORE;
   const notes = [];
 
@@ -456,10 +473,10 @@ function computeQuickScore(signals) {
     notes.push("Also platform-flagged as spam");
   }
 
-  if (signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
+  if (!signals.isKnownContact && signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
     notes.push(`Likely typosquat of ${signals.typosquat.brand}`);
-  } else if (signals.brandImpersonation && signals.brandImpersonation.matched) {
+  } else if (!signals.isKnownContact && signals.brandImpersonation && signals.brandImpersonation.matched) {
     score += SCORE_WEIGHTS.BRAND_IMPERSONATION;
     notes.push(`Embeds "${signals.brandImpersonation.brand}" without being its real domain`);
   }
@@ -490,8 +507,8 @@ function computeQuickScore(signals) {
     score, outcome, provisional: true,
     verdict: {
       icon: outcome === "SAFE_INBOX" ? "⏳" : outcome === "WARNING_BANNER" ? "⚠️" : "🚫",
-      title: "Checking…",
-      message: notes.length ? `Preliminary: ${notes.join(", ")}. Verifying sender authenticity…` : "Preliminary check clear. Verifying sender authenticity…"
+      title: signals.isKnownContact ? "Trusted contact — checking message…" : "Checking…",
+      message: notes.length ? `Preliminary: ${notes.join(", ")}. Completing all checks…` : "Preliminary check clear. Completing all checks…"
     }
   };
 }

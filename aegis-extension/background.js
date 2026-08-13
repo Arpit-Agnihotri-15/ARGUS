@@ -37,13 +37,47 @@ async function getSenderFirstSeenDays(email) {
   return Math.floor((now - senderFirstSeen[lower]) / (1000 * 60 * 60 * 24));
 }
 
-async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh }) {
+async function scoreSender({ senderEmail, senderAddressUnavailable, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh }) {
   const domain = senderEmail.split("@")[1]?.toLowerCase() || "";
   const senderFirstSeenDays = await getSenderFirstSeenDays(senderEmail);
   const attachmentSignals = analyzeAttachments(attachments);
 
+  if (senderAddressUnavailable || !domain) {
+    const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
+    const linkSignals = await analyzeLinks(links, linkDeps);
+    return computeTrustScore({
+      isKnownContact: false,
+      senderAddressUnavailable: true,
+      dkimSpfPass: null,
+      domainAgeDays: null,
+      dmarc: null,
+      contentText,
+      linkSignals,
+      nativeSpamFlag,
+      attachmentSignals,
+      senderFirstSeenDays,
+      provisional: false
+    });
+  }
+
+  // Trusted contacts skip sender-reputation lookups, but message-level
+  // content/link/attachment checks still run. Accounts in an address book
+  // can be compromised, so trust must not be a complete security bypass.
   if (isKnownContact) {
-    return computeTrustScore({ isKnownContact: true });
+    const linkDeps = isLikelyOtp ? { skipDomainAge: true } : (forceFresh ? {} : { getCached, setCached });
+    const linkSignals = await analyzeLinks(links, linkDeps);
+    return computeTrustScore({
+      isKnownContact: true,
+      dkimSpfPass: null,
+      domainAgeDays: null,
+      dmarc: null,
+      contentText,
+      linkSignals,
+      nativeSpamFlag,
+      attachmentSignals,
+      senderFirstSeenDays,
+      provisional: false
+    });
   }
 
   // nativeSpamFlag intentionally no longer short-circuits here — Gmail/
@@ -103,8 +137,25 @@ async function scoreSender({ senderEmail, isKnownContact, contentText, nativeSpa
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "SCORE_SENDER") {
+    const startedAt = performance.now();
     scoreSender(message.payload)
-      .then(result => sendResponse({ ok: true, result }))
+      .then(result => {
+        result.scanDurationMs = Math.max(0, Math.round(performance.now() - startedAt));
+        result.scanCoverage = message.payload.senderAddressUnavailable
+          ? {
+              mode: "partial",
+              completed: ["Message content", "Links", "Attachment filenames"],
+              unavailable: ["Sender identity", "SPF/DMARC posture", "Sender-domain age"]
+            }
+          : {
+              mode: message.payload.isKnownContact ? "trusted" : "full",
+              completed: message.payload.isKnownContact
+                ? ["Trusted sender identity", "Message content", "Links", "Attachment filenames"]
+                : ["Sender identity", "SPF/DMARC posture", "Sender-domain age", "Message content", "Links", "Attachment filenames"],
+              unavailable: []
+            };
+        sendResponse({ ok: true, result });
+      })
       .catch(err => sendResponse({ ok: false, error: String(err) }));
     return true; // keep the message channel open for the async response
   }

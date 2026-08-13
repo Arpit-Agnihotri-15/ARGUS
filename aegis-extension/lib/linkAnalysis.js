@@ -101,28 +101,46 @@ async function analyzeLinks(links, deps = {}) {
     typosquatDomains: [],
     impersonationDomains: [],
     youngDomains: [],
-    linksScanned: links ? links.length : 0
+    linksScanned: links ? links.length : 0,
+    // Kept separate so the UI never reports more "flagged links" than were
+    // scanned. A URL may trigger several independent signals.
+    riskyLinkCount: 0,
+    riskSignalCount: 0,
+    riskyLinks: []
   };
   if (!links || links.length === 0) return result;
 
   const uniqueHostnames = new Set();
+  const riskyHrefs = new Set();
+  const hrefsByHostname = new Map();
+  const markLinkRisk = (href) => {
+    result.riskSignalCount += 1;
+    if (href) riskyHrefs.add(href);
+  };
+  const markHostnameRisk = (hostname) => {
+    result.riskSignalCount += 1;
+    for (const href of hrefsByHostname.get(hostname) || []) riskyHrefs.add(href);
+  };
   const threshold = (typeof TYPOSQUAT_SIMILARITY_THRESHOLD === "number") ? TYPOSQUAT_SIMILARITY_THRESHOLD : 0.80;
 
   for (const link of links) {
     const hostname = extractHostname(link.href);
     if (!hostname) continue;
     uniqueHostnames.add(hostname);
+    if (!hrefsByHostname.has(hostname)) hrefsByHostname.set(hostname, new Set());
+    hrefsByHostname.get(hostname).add(link.href);
 
-    if (IPV4_REGEX.test(hostname)) result.ipLiteralCount++;
-    if (SHORTENER_DOMAINS.has(hostname)) result.shortenerCount++;
-    if (hasUserinfoTrick(link.href)) result.userinfoTrickCount++;
-    if (isPunycode(hostname)) result.punycodeCount++;
-    if (SUSPICIOUS_TLDS.has(getTld(hostname))) result.suspiciousTldCount++;
-    if (hasExcessiveSubdomainDepth(hostname)) result.deepSubdomainCount++;
+    if (IPV4_REGEX.test(hostname)) { result.ipLiteralCount++; markLinkRisk(link.href); }
+    if (SHORTENER_DOMAINS.has(hostname)) { result.shortenerCount++; markLinkRisk(link.href); }
+    if (hasUserinfoTrick(link.href)) { result.userinfoTrickCount++; markLinkRisk(link.href); }
+    if (isPunycode(hostname)) { result.punycodeCount++; markLinkRisk(link.href); }
+    if (SUSPICIOUS_TLDS.has(getTld(hostname))) { result.suspiciousTldCount++; markLinkRisk(link.href); }
+    if (hasExcessiveSubdomainDepth(hostname)) { result.deepSubdomainCount++; markLinkRisk(link.href); }
 
     const textDomain = extractDomainFromText(link.text);
     if (textDomain && textDomain !== hostname && !hostname.endsWith(`.${textDomain}`) && hostname !== textDomain) {
       result.anchorMismatchCount++;
+      markLinkRisk(link.href);
     }
   }
 
@@ -132,12 +150,14 @@ async function analyzeLinks(links, deps = {}) {
     const match = checkTyposquat(hostname);
     if (match.score >= threshold) {
       result.typosquatDomains.push({ domain: hostname, brand: match.brand, score: match.score });
+      markHostnameRisk(hostname);
       continue; // already the strongest signal for this hostname — don't double-count impersonation too
     }
     if (typeof checkBrandImpersonation === "function") {
       const imp = checkBrandImpersonation(hostname);
       if (imp.matched) {
         result.impersonationDomains.push({ domain: hostname, brand: imp.brand });
+        markHostnameRisk(hostname);
       }
     }
   }
@@ -146,7 +166,11 @@ async function analyzeLinks(links, deps = {}) {
   // time-sensitive code shouldn't wait on WHOIS-style lookups. All the local
   // checks above (IP/shortener/anchor-mismatch/userinfo/punycode/TLD/
   // subdomain-depth/typosquat/impersonation) still ran.
-  if (deps.skipDomainAge) return result;
+  if (deps.skipDomainAge) {
+    result.riskyLinks = Array.from(riskyHrefs);
+    result.riskyLinkCount = result.riskyLinks.length;
+    return result;
+  }
 
   // Domain age is a network call — cap how many unique, non-shortener/non-IP domains we spend on
   const candidates = Array.from(uniqueHostnames)
@@ -162,9 +186,12 @@ async function analyzeLinks(links, deps = {}) {
     }
     if (typeof ageDays === "number" && ageDays < 30) {
       result.youngDomains.push({ domain: hostname, ageDays });
+      markHostnameRisk(hostname);
     }
   }));
 
+  result.riskyLinks = Array.from(riskyHrefs);
+  result.riskyLinkCount = result.riskyLinks.length;
   return result;
 }
 

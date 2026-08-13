@@ -454,9 +454,17 @@ function watchOutlookMessageIframe(containerEl) {
   }
 }
 
-async function getCachedScanResult(email) {
+function normalizeSubject(subject) {
+  return String(subject || "").trim().toLowerCase();
+}
+
+async function getCachedScanResult(email, subject) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
-  return scanResultsByEmail[(email || "").toLowerCase()] || null;
+  const cached = scanResultsByEmail[(email || "").toLowerCase()] || null;
+  return cached &&
+    cached.engineVersion === chrome.runtime.getManifest().version &&
+    cached.subjectKey === normalizeSubject(subject)
+      ? cached : null;
 }
 
 // Any element that's part of the message LIST rather than the single open
@@ -586,6 +594,30 @@ function findOutlookReadingPaneViaIframe() {
   return null;
 }
 
+// Search Results and some compact enterprise views omit the usual reading-
+// pane landmarks while still rendering a real message body. Locate a body
+// candidate directly, but only outside virtualized list rows and app chrome.
+// Returning a tight wrapper keeps header insertion inside the open message.
+function findOutlookReadingPaneViaBody() {
+  const bodySelectors = [
+    '[role="document"]', '.allowTextSelection', '[aria-label="Message body"]',
+    '[class*="MessageBody" i]', '[data-testid*="message-body" i]', '[id*="MessageBody" i]'
+  ];
+  for (const candidate of document.querySelectorAll(bodySelectors.join(", "))) {
+    if (isInsideMessageList(candidate) || isLikelyAppChrome(candidate)) continue;
+    const hasContent = (candidate.textContent || "").trim().length > 10 || !!findAccessibleIframeDoc(candidate);
+    if (!hasContent) continue;
+    let node = candidate.parentElement;
+    let hops = 0;
+    while (node && hops < 8 && !isInsideMessageList(node) && !isLikelyAppChrome(node)) {
+      if (findMessageBodyElOutlook(node)) return node;
+      node = node.parentElement;
+      hops += 1;
+    }
+  }
+  return null;
+}
+
 function findOutlookReadingPane() {
   // round-14 fix (see docstring above): the iframe tier runs LAST now, not
   // first — it's the least constrained signal (any ancestor containing any
@@ -638,6 +670,8 @@ function findOutlookReadingPane() {
   // the more selective tiers have already had their chance and failed.
   const viaIframe = findOutlookReadingPaneViaIframe();
   if (viaIframe) { console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 4 (iframe, last resort)"); return viaIframe; }
+  const viaBody = findOutlookReadingPaneViaBody();
+  if (viaBody) { console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 5 (body landmark, Search/compact fallback)"); return viaBody; }
   console.debug("[AEGIS] findOutlookReadingPane: no tier matched — no message appears to be open");
   return null;
 }
@@ -820,6 +854,37 @@ function extractSendersOutlook() {
 
   const seenContainers = new Set();
   const results = [];
+  // Outlook Search Results and some enterprise layouts display only a
+  // sender name, withholding the actual address until a contact card is
+  // opened. Do a safe partial scan instead of showing nothing at all.
+  if (pane && candidates.length === 0) {
+    const bodyEl = findMessageBodyElOutlook(pane);
+    if (bodyEl) {
+      const bodyText = getOutlookBodyText(bodyEl).slice(0, 2000);
+      const subjectEl = Array.from(pane.querySelectorAll('[role="heading"], h1, h2, [data-testid*="subject" i]'))
+        .find(el => !isInsideMessageList(el) && !bodyEl.contains(el) && (el.textContent || "").trim().length > 2);
+      const subject = (subjectEl?.textContent || "Outlook message").trim();
+      const fromEl = pane.querySelector('[aria-label^="From:" i], [title^="From:" i], [data-testid*="sender" i], [data-testid*="from" i]');
+      const senderLabel = ((fromEl?.getAttribute("aria-label") || fromEl?.getAttribute("title") || fromEl?.textContent || "Sender address hidden by Outlook")
+        .replace(/^From:\s*/i, "").trim());
+      results.push({
+        email: `unresolved-outlook:${subject.slice(0, 80)}`,
+        senderLabel,
+        senderAddressUnavailable: true,
+        subject,
+        containerEl: pane,
+        bodyEl,
+        keyEl: pane,
+        contentText: `${subject} ${bodyText}`,
+        links: getOutlookBodyLinks(bodyEl, pane),
+        attachments: extractAttachmentsFrom(pane),
+        nativeSpamFlag: isOutlookJunkContext(),
+        isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
+      });
+      console.debug("[AEGIS] extractSendersOutlook: sender address hidden; created partial-scan candidate");
+      return results;
+    }
+  }
   for (const el of candidates) {
     try {
       const raw = el.getAttribute("title") || el.getAttribute("aria-label") ||
@@ -1006,15 +1071,16 @@ async function logToZone(email, subject, result) {
 // Issue #6 fix: store per-email so the popup can look up the specific
 // email it's viewing instead of a single global key that any other
 // message on the page (e.g. an older thread message) can overwrite.
-async function storeResultForEmail(email, result) {
+async function storeResultForEmail(email, subject, result) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
-  scanResultsByEmail[email.toLowerCase()] = { ...result, ts: Date.now() };
+  const engineVersion = chrome.runtime.getManifest().version;
+  scanResultsByEmail[email.toLowerCase()] = { ...result, ts: Date.now(), engineVersion, subjectKey: normalizeSubject(subject) };
   const entries = Object.entries(scanResultsByEmail);
   if (entries.length > 50) {
     entries.sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0));
     for (const [k] of entries.slice(0, entries.length - 50)) delete scanResultsByEmail[k];
   }
-  await chrome.storage.local.set({ scanResultsByEmail, lastScan: { email, ...result } });
+  await chrome.storage.local.set({ scanResultsByEmail, lastScan: { email, ...result, engineVersion, subjectKey: normalizeSubject(subject) } });
 }
 
 // ---------- UI: segmented score bar ----------
@@ -1169,6 +1235,23 @@ function buildNotScannedHeader(onConfirmScan) {
 
   header.appendChild(summaryRow);
   header.appendChild(consent);
+  return header;
+}
+
+function buildScanFailedHeader(errorMessage, onRetry) {
+  const header = document.createElement("div");
+  header.className = "pd-header-bar pd-header-warning_banner";
+  const summaryRow = document.createElement("div");
+  summaryRow.className = "pd-header-summary";
+  summaryRow.innerHTML = `
+    <span class="pd-header-icon">⚠️</span>
+    <span class="pd-header-title">Scan could not be completed</span>
+    <span class="pd-header-message">Outlook/Gmail did not expose the expected message structure. Retry or open the extension for diagnostics.</span>
+    <button class="pd-header-scan-btn pd-header-scan-btn-primary" type="button">Retry</button>
+  `;
+  summaryRow.querySelector("button").addEventListener("click", () => Promise.resolve(onRetry()));
+  header.dataset.pdError = String(errorMessage || "Unknown scan error");
+  header.appendChild(summaryRow);
   return header;
 }
 
@@ -1333,7 +1416,7 @@ async function renderCachedHeaderAndGuard(sender, cached) {
 // reinsert it. If nothing is cached yet (shouldn't normally happen once
 // pdScanned is set, but be defensive), fall through to a real rescan.
 async function reattachHeaderFromCache(sender) {
-  const cached = await getCachedScanResult(sender.email);
+  const cached = await getCachedScanResult(sender.email, sender.subject);
   if (!cached) {
     sender.containerEl.dataset.pdScanned = "";
     await processOpenMessage(sender, true);
@@ -1343,7 +1426,7 @@ async function reattachHeaderFromCache(sender) {
 }
 
 async function processOpenMessage(sender, force = false) {
-  const { email, containerEl, bodyEl } = sender;
+  const { email, subject, containerEl, bodyEl } = sender;
   if (!email || !containerEl) {
     // round-16: this used to bail completely silently — no header, no
     // console line, nothing — which made "this particular email never gets
@@ -1364,7 +1447,7 @@ async function processOpenMessage(sender, force = false) {
   if (isOutlook && !force) {
     if (outlookInFlightScans.has(email)) return;
     if (containerEl.dataset.pdScanned !== email) {
-      const cached = await getCachedScanResult(email);
+      const cached = await getCachedScanResult(email, subject);
       if (cached) {
         await renderCachedHeaderAndGuard(sender, cached);
         return;
@@ -1406,13 +1489,25 @@ async function processOpenMessage(sender, force = false) {
     // or fail silently with nothing in the console — the placeholder above
     // stays visible, and the real error is now traceable.
     console.error("[AEGIS] scan failed for", email, err);
+    const diagnostic = {
+      email,
+      subject: sender.subject || "",
+      platform: isOutlook ? "Outlook Web" : "Gmail",
+      error: String(err && (err.stack || err.message) || err),
+      version: chrome.runtime.getManifest().version,
+      page: location.hostname,
+      ts: Date.now()
+    };
+    await chrome.storage.local.set({ lastScanError: diagnostic });
+    const failedHeader = buildScanFailedHeader(diagnostic.error, () => processOpenMessage(sender, true));
+    insertHeader(containerEl, bodyEl, failedHeader);
   } finally {
     if (isOutlook) outlookInFlightScans.delete(email);
   }
 }
 
 async function processOpenMessageInner(sender, force = false) {
-  const { email, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
+  const { email, senderLabel, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
 
   const whitelist = await getContactWhitelist();
   const isKnownContact = whitelist.has(email.toLowerCase());
@@ -1429,11 +1524,15 @@ async function processOpenMessageInner(sender, force = false) {
   async function runFullScan() {
     containerEl.dataset.pdScanned = email;
     const result = await scoreSenderAsync({
-      senderEmail: email, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
+      senderEmail: email, senderAddressUnavailable, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
       forceFresh: true
     });
     if (!result) return;
+    await chrome.storage.local.remove("lastScanError");
     result.email = email;
+    result.senderLabel = senderLabel;
+    result.senderAddressUnavailable = !!senderAddressUnavailable;
+    result.subject = subject;
     result.links = links;
     result.attachments = attachments;
 
@@ -1451,7 +1550,7 @@ async function processOpenMessageInner(sender, force = false) {
     }
 
     await logToZone(email, subject, result);
-    await storeResultForEmail(email, result);
+    await storeResultForEmail(email, subject, result);
   }
 
   if (force) {
@@ -1543,11 +1642,15 @@ async function scanAll() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   try {
     if (message.type === "GET_OPEN_EMAILS") {
-      sendResponse({ emails: extractSenders().map(s => s.email) });
+      const messages = extractSenders().map(s => ({ email: s.email, subject: s.subject || "" }));
+      sendResponse({ messages, emails: messages.map(m => m.email) });
       return;
     }
     if (message.type === "MANUAL_SCAN") {
-      const target = findSenderByEmail(message.email);
+      const target = extractSenders().find(s =>
+        s.email.toLowerCase() === String(message.email || "").toLowerCase() &&
+        (!message.subject || normalizeSubject(s.subject) === normalizeSubject(message.subject))
+      ) || findSenderByEmail(message.email);
       if (target) {
         processOpenMessage(target, true)
           .then(() => sendResponse({ ok: true }))

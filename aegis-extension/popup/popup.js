@@ -41,10 +41,15 @@ const zoneList = document.getElementById("zoneList");
 const zoneEmpty = document.getElementById("zoneEmpty");
 const dangerCountEl = document.getElementById("dangerCount");
 const moderateCountEl = document.getElementById("moderateCount");
+const trustedSenderList = document.getElementById("trustedSenderList");
+const trustedSenderEmpty = document.getElementById("trustedSenderEmpty");
 
 let activeTabId = null;
 let currentEmail = null;
+let currentSubject = "";
 let currentZone = "danger";
+let currentResult = null;
+const ENGINE_VERSION = chrome.runtime.getManifest().version;
 
 // ---------- Tab navigation ----------
 
@@ -107,7 +112,7 @@ function renderSummaryRows(summary) {
     .map(([key, items]) => `
       <div class="pd-summary-row">
         <span class="pd-summary-label">${CATEGORY_ICONS[key] || ""} ${CATEGORY_LABELS[key] || key}</span>
-        <ul class="pd-summary-items">${items.map(i => `<li>${escapeHtml(i.label)}</li>`).join("")}</ul>
+        <ul class="pd-summary-items">${items.map(i => `<li>${escapeHtml(i.label)}${typeof i.delta === "number" ? ` <strong class="pd-score-delta">${i.delta > 0 ? "+" : ""}${i.delta}</strong>` : ""}</li>`).join("")}</ul>
       </div>
     `).join("");
 }
@@ -124,13 +129,31 @@ function renderStats(stats) {
     <div class="pd-summary-row">
       <span class="pd-summary-label">📊 Stats</span>
       <ul class="pd-summary-items">
-        <li>Links scanned: ${stats.linksScanned} · flagged: ${stats.linksFlagged}</li>
+        <li>Links scanned: ${stats.linksScanned} · unique risky links: ${stats.riskyLinks ?? stats.linksFlagged ?? 0} · risk signals: ${stats.linkRiskSignals ?? stats.linksFlagged ?? 0}</li>
         <li>Attachments scanned: ${stats.attachmentsScanned} · flagged: ${stats.attachmentsFlagged}</li>
         <li>Sender domain age: ${ageText}</li>
         <li>Known to A.E.G.I.S. for: ${seenText}</li>
         <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
         <li>Severity: ${stats.severity}</li>
       </ul>
+    </div>
+  `;
+}
+
+function renderScoreCalculation(result) {
+  const deductions = (result.breakdown || []).filter(item => typeof item.delta === "number" && item.delta < 0);
+  const rows = deductions.map(item => `
+    <li><span>${escapeHtml(item.label)}</span><strong>${item.delta}</strong></li>
+  `).join("");
+  return `
+    <div class="pd-dashboard-section pd-calculation-section">
+      <h2>🧮 How the score was calculated</h2>
+      <ul class="pd-calculation-list">
+        <li><span>Starting trust score</span><strong>100</strong></li>
+        ${rows || '<li><span>No deductions applied</span><strong>0</strong></li>'}
+        <li class="pd-calculation-total"><span>Final trust score</span><strong>${result.score}</strong></li>
+      </ul>
+      ${result.isKnownContact ? '<p class="muted small">Trusted sender reputation was accepted, while links, message content and attachments were still checked.</p>' : ''}
     </div>
   `;
 }
@@ -157,13 +180,13 @@ function renderAuthSection(stats) {
   if (!stats) return "";
   return `
     <div class="pd-dashboard-section">
-      <h2>🔐 Authentication (SPF / DKIM / DMARC)</h2>
+      <h2>🔐 Domain authentication posture</h2>
       <div class="pd-auth-row">
         ${authBadge("SPF", stats.spfStatus)}
         ${authBadge("DKIM", stats.dkimStatus)}
         ${authBadge("DMARC", stats.dmarcStatus)}
       </div>
-      <p class="muted small pd-auth-note">DKIM can't be verified from a webmail tab — it requires the raw message headers, which Gmail/Outlook don't expose to extensions. SPF and DMARC are checked live against the sending domain's public DNS.</p>
+      <p class="muted small pd-auth-note">“Published” confirms that the domain advertises an SPF/DMARC policy; it does not prove this individual message passed authentication. DKIM and per-message SPF/DMARC alignment require raw message headers, which are not available to this client-side version.</p>
     </div>
   `;
 }
@@ -184,10 +207,17 @@ function renderAttachmentsSection(result) {
 }
 
 function renderResult(result) {
+  currentResult = result;
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   const label = OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
   const stats = result.stats || {};
+  const coverage = result.scanCoverage || {
+    mode: result.senderAddressUnavailable ? "partial" : "full",
+    completed: result.senderAddressUnavailable ? ["Message content", "Links", "Attachment filenames"] : ["Sender", "Domain posture", "Content", "Links", "Attachments"],
+    unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
+  };
+  const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : "Full scan";
 
   const linksHtml = (result.links && result.links.length)
     ? `<div class="pd-dashboard-section pd-links-section">
@@ -204,7 +234,15 @@ function renderResult(result) {
     : "";
 
   contentEl.innerHTML = `
-    <div class="sender">${escapeHtml(result.email)}</div>
+    <div class="sender">${escapeHtml(result.senderLabel || result.email)}</div>
+    ${result.senderAddressUnavailable ? '<p class="pd-partial-scan-note">Partial scan: Outlook hid the sender address in this view, so domain checks were unavailable.</p>' : ''}
+    <div class="pd-coverage-card ${coverage.mode === "partial" ? "pd-coverage-partial" : ""}">
+      <strong>${coverageLabel}</strong>
+      <span>${coverage.completed.length} checks completed${coverage.unavailable.length ? ` · ${coverage.unavailable.length} unavailable` : ""}</span>
+      <span>${typeof result.scanDurationMs === "number" ? `Completed in ${result.scanDurationMs} ms` : "Duration unavailable"}</span>
+      <small>Checked: ${coverage.completed.map(escapeHtml).join(" · ")}</small>
+      ${coverage.unavailable.length ? `<small>Unavailable: ${coverage.unavailable.map(escapeHtml).join(" · ")}</small>` : ""}
+    </div>
     <div class="pd-gauge-wrap">
       ${buildGaugeSVG(result.score)}
       <div class="pd-gauge-score" style="color:${color}">${result.score}</div>
@@ -215,14 +253,111 @@ function renderResult(result) {
       <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
     </div>
     ${renderAuthSection(stats)}
+    ${renderScoreCalculation(result)}
     <div class="pd-dashboard-section">
       <h2>🕵️ Risk factor breakdown</h2>
       <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(stats)}</div>
     </div>
     ${linksHtml}
     ${renderAttachmentsSection(result)}
+    <div class="pd-result-actions">
+      ${result.isKnownContact ? '<button id="removeCurrentTrustBtn" class="pd-btn" type="button">Remove trust</button>' : ''}
+      <button id="exportReportBtn" class="pd-btn pd-btn-primary" type="button">Export scan report</button>
+    </div>
   `;
+  document.getElementById("removeCurrentTrustBtn")?.addEventListener("click", () => removeTrust(result.email, true));
+  document.getElementById("exportReportBtn")?.addEventListener("click", () => exportScanReport(result));
   scanBtn.textContent = "Rescan this email";
+}
+
+async function removeTrust(email, rescanCurrent = false) {
+  const latest = await chrome.storage.local.get(["contactWhitelist", "scanResultsByEmail"]);
+  const updated = (latest.contactWhitelist || []).filter(itemEmail => itemEmail.toLowerCase() !== email.toLowerCase());
+  const results = latest.scanResultsByEmail || {};
+  delete results[email.toLowerCase()];
+  await chrome.storage.local.set({ contactWhitelist: updated, scanResultsByEmail: results });
+  await chrome.storage.local.remove("lastScan");
+  await renderTrustedSenders();
+  if (rescanCurrent && activeTabId && currentEmail?.toLowerCase() === email.toLowerCase()) {
+    renderEmpty("Trust removed. Rescanning with normal sender checks…");
+    chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, loadAndRenderCurrentEmail);
+  }
+}
+
+function exportScanReport(result) {
+  const linkHosts = (result.links || []).map(link => {
+    try { return new URL(link.href || link).hostname; } catch (e) { return "unparseable-link"; }
+  });
+  const report = {
+    product: "A.E.G.I.S.",
+    version: ENGINE_VERSION,
+    exportedAt: new Date().toISOString(),
+    sender: result.senderAddressUnavailable ? result.senderLabel : result.email,
+    subject: result.subject || currentSubject,
+    coverage: result.scanCoverage || { mode: result.senderAddressUnavailable ? "partial" : "full" },
+    scanDurationMs: result.scanDurationMs ?? null,
+    score: result.score,
+    outcome: result.outcome,
+    verdict: result.verdict,
+    deductions: (result.breakdown || []).filter(item => typeof item.delta === "number" && item.delta < 0),
+    statistics: result.stats,
+    linkHosts,
+    attachmentNames: (result.attachments || []).map(item => item.name || "unnamed")
+  };
+  const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `AEGIS-scan-report-${Date.now()}.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderScanFailure(diagnostic) {
+  currentResult = null;
+  contentEl.innerHTML = `
+    <div class="pd-failure-card">
+      <h2>⚠️ Scan could not be completed</h2>
+      <p>A.E.G.I.S. could not read the expected message structure. Retry the scan or copy diagnostics for troubleshooting.</p>
+      <div class="pd-result-actions">
+        <button id="retryFailedScanBtn" class="pd-btn pd-btn-primary" type="button">Retry scan</button>
+        <button id="copyDiagnosticsBtn" class="pd-btn" type="button">Copy diagnostics</button>
+      </div>
+    </div>
+  `;
+  document.getElementById("retryFailedScanBtn").addEventListener("click", () => {
+    renderEmpty("Retrying scan…");
+    chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, loadAndRenderCurrentEmail);
+  });
+  document.getElementById("copyDiagnosticsBtn").addEventListener("click", async (event) => {
+    const safeDiagnostic = { ...diagnostic, email: diagnostic.email ? "[redacted]" : undefined, subject: diagnostic.subject ? "[redacted]" : undefined };
+    const text = JSON.stringify(safeDiagnostic, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      event.target.textContent = "Copied";
+    } catch (error) {
+      window.prompt("Copy these diagnostics:", text);
+    }
+  });
+}
+
+async function renderTrustedSenders() {
+  const { contactWhitelist = [] } = await chrome.storage.local.get("contactWhitelist");
+  trustedSenderList.innerHTML = "";
+  trustedSenderEmpty.classList.toggle("pd-hidden", contactWhitelist.length > 0);
+  for (const email of contactWhitelist.sort((a, b) => a.localeCompare(b))) {
+    const item = document.createElement("li");
+    item.className = "pd-trusted-item";
+    const label = document.createElement("span");
+    label.textContent = email;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "pd-btn pd-remove-trust";
+    remove.textContent = "Remove trust";
+    remove.addEventListener("click", () => removeTrust(email, false));
+    item.append(label, remove);
+    trustedSenderList.appendChild(item);
+  }
 }
 
 function renderEmpty(msg) {
@@ -250,7 +385,7 @@ async function loadAndRenderCurrentEmail() {
   if (!currentEmail) return;
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
   const result = scanResultsByEmail[currentEmail.toLowerCase()];
-  if (result) {
+  if (result && result.engineVersion === ENGINE_VERSION && result.subjectKey === String(currentSubject || "").trim().toLowerCase()) {
     renderResult(result);
     renderHistory(currentEmail);
     renderZoneList();
@@ -271,7 +406,7 @@ async function renderZoneList() {
     return;
   }
   zoneEmpty.classList.add("pd-hidden");
-  zoneList.innerHTML = items.map(item => `
+  zoneList.innerHTML = items.map((item, index) => `
     <li class="pd-zone-item ${currentZone === "moderate" ? "pd-zone-item-moderate" : ""}">
       <div class="pd-zone-item-email">${escapeHtml(item.email)}</div>
       <div class="pd-zone-item-subject">${escapeHtml(item.subject) || "(no subject captured)"}</div>
@@ -279,9 +414,24 @@ async function renderZoneList() {
         <span>Score: ${item.score}/100</span>
         <span>${new Date(item.ts).toLocaleString()}</span>
       </div>
+      <button class="pd-zone-delete pd-btn" data-index="${index}" type="button">Delete</button>
     </li>
   `).join("");
+  zoneList.querySelectorAll(".pd-zone-delete").forEach(button => {
+    button.addEventListener("click", async () => {
+      const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
+      const stored = await chrome.storage.local.get(key);
+      const updated = stored[key] || [];
+      updated.splice(Number(button.dataset.index), 1);
+      await chrome.storage.local.set({ [key]: updated });
+    });
+  });
 }
+
+document.getElementById("clearZoneBtn").addEventListener("click", async () => {
+  const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
+  await chrome.storage.local.set({ [key]: [] });
+});
 
 // ---------- Live updates while popup is open ----------
 // Fixes the "stuck on Scanning…" issue: previously the popup checked
@@ -291,6 +441,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.scanResultsByEmail) loadAndRenderCurrentEmail();
   if (changes.dangerZoneLog || changes.moderateZoneLog) renderZoneList();
+  if (changes.contactWhitelist) renderTrustedSenders();
+  if (changes.lastScanError?.newValue && currentEmail && changes.lastScanError.newValue.email === currentEmail) {
+    renderScanFailure(changes.lastScanError.newValue);
+  }
 });
 
 // ---------- Init ----------
@@ -323,14 +477,18 @@ async function init() {
       renderEmpty("Open an email in Gmail or Outlook to see its trust score here.");
       return;
     }
-    currentEmail = response.emails[0];
+    const currentMessage = response.messages?.[0] || { email: response.emails[0], subject: "" };
+    currentEmail = currentMessage.email;
+    currentSubject = currentMessage.subject || "";
 
-    const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
+    const { scanResultsByEmail = {}, lastScanError = null } = await chrome.storage.local.get(["scanResultsByEmail", "lastScanError"]);
     const existing = scanResultsByEmail[currentEmail.toLowerCase()];
-    if (existing) {
+    if (existing && existing.engineVersion === ENGINE_VERSION && existing.subjectKey === currentSubject.trim().toLowerCase()) {
       renderResult(existing);
+    } else if (lastScanError && lastScanError.email === currentEmail) {
+      renderScanFailure(lastScanError);
     } else if (autoScanEnabled) {
-      renderEmpty("Scanning…");
+      renderEmpty("Scanning sender, message content, links and public domain records…");
     } else {
       renderEmpty("Not yet scanned. Click the header inside the email, or use the Scan tab below, to check it.");
     }
@@ -338,6 +496,7 @@ async function init() {
   });
 
   renderZoneList();
+  renderTrustedSenders();
 }
 
 // ---------- Scan + consent flow ----------
@@ -354,8 +513,8 @@ document.getElementById("consentDeny").addEventListener("click", () => {
 
 document.getElementById("consentAllow").addEventListener("click", () => {
   consentPanel.classList.add("pd-hidden");
-  renderEmpty("Scanning…");
-  chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail }, async () => {
+  renderEmpty("Scanning sender, message content, links and public domain records…");
+  chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, async () => {
     await loadAndRenderCurrentEmail();
   });
 });

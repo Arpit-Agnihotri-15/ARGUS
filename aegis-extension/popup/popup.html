@@ -32,6 +32,7 @@
       <button class="pd-zone-btn pd-zone-btn-active" data-zone="danger">🚫 Danger Zone <span id="dangerCount" class="pd-zone-count">0</span></button>
       <button class="pd-zone-btn" data-zone="moderate">⚠️ Moderate Zone <span id="moderateCount" class="pd-zone-count">0</span></button>
     </div>
+    <button id="clearZoneBtn" class="pd-btn pd-zone-clear" type="button">Clear current zone</button>
     <ul id="zoneList" class="pd-zone-list"></ul>
     <p id="zoneEmpty" class="muted small pd-hidden">Nothing here yet — flagged senders from your inbox will show up as you scan.</p>
   </section>
@@ -42,8 +43,8 @@
     <div id="consentPanel" class="pd-consent-panel pd-hidden">
       <p class="pd-consent-title">Allow this scan?</p>
       <p class="pd-consent-body">
-        This checks <strong id="consentEmail"></strong>'s sending domain against two anonymous,
-        content-free lookups (SPF record + domain age), scans links, and runs a local typosquat
+        This checks <strong id="consentEmail"></strong>'s sending domain using anonymous,
+        content-free DNS/RDAP lookups, scans links, and runs a local typosquat
         check. No email content is sent anywhere. Access applies only to this email while it stays open.
       </p>
       <div class="pd-consent-actions">
@@ -72,6 +73,10 @@
     <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
     <button id="clearCacheBtn" class="pd-btn" type="button">Clear scan cache</button>
     <p class="muted small">Every sender's score is cached so repeat opens don't re-scan. If a score looks stuck or wrong for a sender, clear the cache and reopen the email to force a fresh scan. This does not change your trusted-contacts whitelist.</p>
+    <h2>Trusted senders</h2>
+    <p class="muted small">Remove trust at any time. The next scan will apply normal sender checks again.</p>
+    <ul id="trustedSenderList" class="pd-trusted-list"></ul>
+    <p id="trustedSenderEmpty" class="muted small">No trusted senders saved.</p>
   </section>
 
   <!-- ABOUT TAB -->
@@ -86,9 +91,9 @@
       messages to an overly aggressive filter.
     </p>
     <h2>How it works</h2>
-    <p class="small">Four membranes, entirely local — no email content is ever sent to a server:</p>
+    <p class="small">Layered protection with local message analysis — no email body content is sent to an A.E.G.I.S. server:</p>
     <ul class="pd-about-list">
-      <li><strong>Membrane 0 — Whitelist:</strong> known contacts bypass all checks.</li>
+      <li><strong>Membrane 0 — Trusted sender:</strong> known contacts skip sender-reputation penalties, while risky message content is still checked.</li>
       <li><strong>Membrane 1 — Authentication:</strong> SPF &amp; DMARC record checks via DNS-over-HTTPS (DKIM can't be verified from a webmail tab — see the Home tab for why).</li>
       <li><strong>Membrane 2 — Visual similarity:</strong> typosquat &amp; brand-impersonation detection on sender domain and links.</li>
       <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
