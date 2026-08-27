@@ -30,6 +30,200 @@ function escapeHtml(str) {
   ));
 }
 
+// ---------- Interactive detail modal ----------
+// Powers the "tap a block for a better explanation" behavior on the
+// Domain authentication posture chips, the AI language analysis card,
+// the score-calculation rows and the risk-factor breakdown items.
+
+const detailModalOverlay = document.getElementById("detailModalOverlay");
+const detailModalBody = document.getElementById("detailModalBody");
+const detailModalClose = document.getElementById("detailModalClose");
+
+function openDetailModal(html) {
+  if (!detailModalOverlay || !detailModalBody) return;
+  detailModalBody.innerHTML = html;
+  detailModalOverlay.classList.remove("pd-hidden");
+}
+
+function closeDetailModal() {
+  detailModalOverlay?.classList.add("pd-hidden");
+  if (detailModalBody) detailModalBody.innerHTML = "";
+}
+
+detailModalClose?.addEventListener("click", closeDetailModal);
+detailModalOverlay?.addEventListener("click", (event) => {
+  if (event.target === detailModalOverlay) closeDetailModal();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeDetailModal();
+    closeChatPanel();
+  }
+});
+
+function modalStatusClass(status) {
+  if (["pass", "published", "quarantine", "reject"].includes(status)) return "pd-modal-status-pass";
+  if (["fail"].includes(status)) return "pd-modal-status-fail";
+  if (["none", "neutral", "temperror", "policy", "warn"].includes(status)) return "pd-modal-status-warn";
+  return "pd-modal-status-unknown";
+}
+
+// Plain-English explanations for each authentication protocol, keyed by
+// whether we're describing DNS-published posture or a provider's
+// per-message verification result, then by the status value itself.
+const AUTH_EXPLAINERS = {
+  SPF: {
+    what: "SPF (Sender Policy Framework) is a DNS record that lists which mail servers are allowed to send email for a domain. Receiving servers check the sending server's IP against this list.",
+    posture: {
+      published: "This domain publishes an SPF record, meaning it has explicitly listed its approved sending servers. That's a good sign of a maintained, legitimate domain — though it only proves the domain's DNS posture, not that this specific email came from an approved server.",
+      fail: "No SPF record was found for this domain. Domains with no SPF record make it easier for someone to send forged mail claiming to be from that domain, since there's no published list to check against.",
+      none: "SPF status could not be confirmed for this domain (monitor-only / soft state). Treat this the same as an unpublished record until it resolves.",
+      unknown: "A.E.G.I.S. wasn't able to determine this domain's SPF posture during this scan."
+    },
+    message: {
+      pass: "The mail provider confirmed this specific message was sent from a server listed in the sender domain's SPF record. This is a strong per-message signal.",
+      fail: "The mail provider found this message did NOT come from a server authorized in the domain's SPF record — a notable red flag for spoofing.",
+      none: "The sender domain has no SPF policy for the provider to check against.",
+      neutral: "The SPF check returned a neutral result — the domain's policy explicitly doesn't assert pass or fail.",
+      temperror: "A temporary error prevented the SPF check from completing for this message.",
+      unknown: "Provider SPF result unavailable for this message."
+    }
+  },
+  DKIM: {
+    what: "DKIM (DomainKeys Identified Mail) attaches a cryptographic signature to outgoing mail, generated with the sending domain's private key. The receiving server verifies it with the domain's public key — proving the message wasn't altered in transit and really came from that domain's mail system.",
+    posture: {
+      published: "Deeper DKIM signature validation is on the A.E.G.I.S. roadmap as a header-forensics upgrade (see Roadmap). Today's scan doesn't independently verify DKIM signatures — this chip reflects general posture only, not a cryptographic check.",
+      fail: "DKIM posture look-up wasn't available for this domain in the current build.",
+      none: "DKIM posture look-up wasn't available for this domain in the current build.",
+      unknown: "DKIM signature validation is not part of the current on-device scan — this is scoped as a future milestone (Roadmap item 02)."
+    },
+    message: {
+      pass: "The mail provider verified this message's DKIM signature cryptographically and it checked out — strong evidence the message wasn't tampered with and really originated from this domain's mail system.",
+      fail: "The mail provider's DKIM signature check FAILED for this message. This can indicate the message was altered in transit or wasn't actually sent by this domain.",
+      none: "This message had no DKIM signature for the provider to verify.",
+      neutral: "DKIM check returned neutral for this message.",
+      temperror: "A temporary error prevented the DKIM check from completing.",
+      unknown: "Provider DKIM result unavailable for this message."
+    }
+  },
+  DMARC: {
+    what: "DMARC (Domain-based Message Authentication, Reporting & Conformance) is a policy record that tells receiving servers what to do when SPF or DKIM checks fail for a domain's mail — quarantine it, reject it, or take no action.",
+    posture: {
+      published: "This domain publishes a DMARC policy, meaning it has told receiving mail servers what to do if a forged email claiming to be from this domain fails SPF/DKIM. That's a sign of a well-maintained domain.",
+      quarantine: "This domain's DMARC policy is set to 'quarantine' — mail servers are asked to send failing messages to spam rather than the inbox.",
+      reject: "This domain's DMARC policy is set to 'reject' — the strongest setting. Mail servers are asked to refuse failing messages outright.",
+      fail: "No DMARC record was found for this domain. Without one, receiving servers have no instruction on what to do with mail that fails SPF/DKIM for this domain, which makes spoofing easier.",
+      none: "DMARC posture could not be confirmed for this domain.",
+      unknown: "A.E.G.I.S. wasn't able to determine this domain's DMARC posture during this scan."
+    },
+    message: {
+      pass: "This message passed the sending domain's DMARC alignment check for this delivery.",
+      fail: "This message FAILED DMARC alignment — SPF and/or DKIM didn't line up with the domain in the visible From address. This is one of the stronger spoofing indicators available.",
+      none: "No DMARC policy applied to this message.",
+      neutral: "DMARC check returned a neutral result.",
+      temperror: "A temporary error prevented the DMARC check from completing.",
+      unknown: "Provider DMARC result unavailable for this message."
+    }
+  }
+};
+
+function buildAuthModalHtml(protocol, status, kind) {
+  const meta = AUTH_EXPLAINERS[protocol];
+  if (!meta) return "";
+  const label = (kind === "message" ? MESSAGE_AUTH_BADGE_META : AUTH_BADGE_META)[status]?.label
+    || (kind === "message" ? MESSAGE_AUTH_BADGE_META.unknown.label : AUTH_BADGE_META.unknown.label);
+  const explanation = (kind === "message" ? meta.message : meta.posture)[status]
+    || (kind === "message" ? meta.message.unknown : meta.posture.unknown);
+  return `
+    <h3>🔐 ${protocol}${kind === "message" ? " — this message" : " — domain posture"}</h3>
+    <span class="pd-modal-status ${modalStatusClass(status)}">${escapeHtml(label)}</span>
+    <p><strong>What it checks:</strong> ${meta.what}</p>
+    <p><strong>What this result means:</strong> ${explanation}</p>
+    <div class="pd-modal-section-title">Why it matters</div>
+    <p>${kind === "message"
+      ? "Per-message results come straight from the mail provider's own delivery checks, so they're a stronger signal than DNS posture alone — but A.E.G.I.S. still treats it as one weighted signal among several, never the sole reason to quarantine a message."
+      : "Domain posture tells you whether a domain is set up to make spoofing harder in general. It doesn't confirm anything about this specific email — connect Gmail or Outlook Verified Header Mode in Settings to see a per-message result too."}</p>
+  `;
+}
+
+function attachAuthChipHandlers(root) {
+  root.querySelectorAll(".pd-auth-chip[data-protocol]").forEach(chip => {
+    chip.addEventListener("click", () => {
+      openDetailModal(buildAuthModalHtml(chip.dataset.protocol, chip.dataset.status, chip.dataset.kind));
+    });
+  });
+}
+
+// Risk-factor / score-calculation category explainers, matched against the
+// category key from result.summary or (as a fallback) keywords in the
+// deduction's own label text.
+const CATEGORY_EXPLAINERS = {
+  sender: {
+    title: "🪪 Sender identity",
+    body: "This factor covers who the message claims to be from: display-name spoofing, Reply-To mismatches, lookalike/confusable characters in the domain, and how long A.E.G.I.S. has seen this sender before. Mismatches here are a strong phishing indicator because they target the exact thing people glance at first."
+  },
+  content: {
+    title: "📝 Message content",
+    body: "This factor covers language patterns inside the message itself — urgency cues, requests for credentials or payment, and other phrasing commonly seen in social-engineering attempts. It's a local, rule-based keyword/pattern check, run entirely on-device."
+  },
+  ai: {
+    title: "🧠 AI language analysis",
+    body: "A local TF-IDF + Logistic Regression model scores the message's wording for how closely it resembles known phishing language, independent of the rule-based content checks. It runs on-device and is treated as one supporting signal, not a verdict on its own."
+  },
+  links: {
+    title: "🔗 Link reputation",
+    body: "Every link's destination is checked for redirects, punycode/homoglyph tricks, and general link-reputation risk. The visible anchor text is compared against where the link actually goes — a common phishing trick is to show a trusted-looking link that points somewhere else entirely."
+  },
+  attachments: {
+    title: "📎 Attachments",
+    body: "Attachment filenames and extensions are checked for executable, script, and macro-capable file types (like .exe, .js, .docm) and for double-extension tricks (e.g. invoice.pdf.exe) — a classic way to disguise a malicious file as a harmless one."
+  },
+  platform: {
+    title: "🏳️ Platform signal",
+    body: "Gmail or Outlook's own spam classification is factored in as one minor, low-weight signal alongside everything else A.E.G.I.S. checks — never as the deciding factor on its own."
+  }
+};
+
+function guessCategoryFromLabel(label) {
+  const text = String(label || "").toLowerCase();
+  if (/(spf|dkim|dmarc|domain age|newly[- ]registered|rdap|identity|display name|reply-to|lookalike|homoglyph|confusable)/.test(text)) return "sender";
+  if (/(ai|model|logistic|phishing-language|nlp)/.test(text)) return "ai";
+  if (/(link|url|redirect|punycode)/.test(text)) return "links";
+  if (/(attachment|extension|\.exe|\.js|\.docm|macro)/.test(text)) return "attachments";
+  if (/(spam|platform|gmail|outlook)\b/.test(text)) return "platform";
+  return "content";
+}
+
+function buildCategoryModalHtml(category, label, delta) {
+  const meta = CATEGORY_EXPLAINERS[category] || CATEGORY_EXPLAINERS.content;
+  return `
+    <h3>${meta.title}</h3>
+    ${label ? `<p><strong>This finding:</strong> ${escapeHtml(label)}${typeof delta === "number" ? ` <span class="pd-score-delta">${delta > 0 ? "+" : ""}${delta} pts</span>` : ""}</p>` : ""}
+    <div class="pd-modal-section-title">What this category means</div>
+    <p>${meta.body}</p>
+    <p class="muted small">Every deduction A.E.G.I.S. applies is named and weighted like this one — nothing is subtracted from the trust score silently.</p>
+  `;
+}
+
+function buildAiModalHtml(result) {
+  const ai = result.aiClassification;
+  if (!ai?.available) {
+    return `
+      <h3>🧠 AI language analysis</h3>
+      <p>The local AI model was unavailable for this scan, so this signal didn't contribute to the score. The rule-based content, link, sender and attachment checks still ran normally.</p>
+    `;
+  }
+  const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round((ai.probability || 0) * 1000) / 10;
+  const terms = (ai.strongestPhishingTerms || []).slice(0, 8).map(item => `<li>${escapeHtml(item.term)}</li>`).join("");
+  return `
+    <h3>🧠 AI language analysis</h3>
+    <span class="pd-modal-status ${percent >= 60 ? "pd-modal-status-fail" : percent >= 30 ? "pd-modal-status-warn" : "pd-modal-status-pass"}">${percent}% phishing-language · ${escapeHtml(ai.band || "unknown")} band</span>
+    <p>A local TF-IDF + Logistic Regression model — trained to recognize phishing-style wording — scored this message's text. It runs entirely on-device; the message body is never uploaded anywhere for this check.</p>
+    ${terms ? `<div class="pd-modal-section-title">Strongest contributing phrases</div><ul class="pd-modal-list">${terms}</ul>` : ""}
+    <p class="muted small">This is a supporting linguistic signal, not proof of fraud — it feeds into the weighted score alongside sender, link and attachment evidence, and can never quarantine a message by itself.</p>
+  `;
+}
+
 const contentEl = document.getElementById("content");
 const scanBtn = document.getElementById("scanBtn");
 const consentPanel = document.getElementById("consentPanel");
@@ -123,9 +317,49 @@ document.querySelectorAll(".pd-tab").forEach(tabBtn => {
     tabBtn.classList.add("pd-tab-active");
     document.getElementById(`tab-${tabBtn.dataset.tab}`).classList.add("pd-tab-panel-active");
     if (tabBtn.dataset.tab === "zones") renderZoneList();
-    if (tabBtn.dataset.tab === "privacy") renderPrivacyActivity();
   });
 });
+
+// ---------- Settings accordions (About + Privacy, moved out of their own tabs) ----------
+
+document.querySelectorAll(".pd-accordion-head").forEach(head => {
+  head.setAttribute("aria-expanded", "false");
+  head.addEventListener("click", () => {
+    const key = head.dataset.accordion;
+    const body = document.getElementById(`accordion-body-${key}`);
+    if (!body) return;
+    const isOpen = !body.classList.contains("pd-hidden");
+    body.classList.toggle("pd-hidden", isOpen);
+    head.setAttribute("aria-expanded", String(!isOpen));
+    if (!isOpen && key === "privacy") renderPrivacyActivity();
+  });
+});
+
+// ---------- Light / dark theme ----------
+
+const themeToggleBtn = document.getElementById("themeToggleBtn");
+const themeToggleIcon = document.getElementById("themeToggleIcon");
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+  if (themeToggleIcon) themeToggleIcon.textContent = theme === "dark" ? "☀️" : "🌙";
+  if (themeToggleBtn) themeToggleBtn.title = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+}
+
+async function initTheme() {
+  const { aegisTheme } = await chrome.storage.local.get("aegisTheme");
+  const preferredDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(aegisTheme || (preferredDark ? "dark" : "light"));
+}
+
+themeToggleBtn?.addEventListener("click", async () => {
+  const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  const next = current === "dark" ? "light" : "dark";
+  applyTheme(next);
+  await chrome.storage.local.set({ aegisTheme: next });
+});
+
+initTheme();
 
 document.querySelectorAll(".pd-zone-btn").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -170,7 +404,7 @@ function renderSummaryRows(summary) {
     .map(([key, items]) => `
       <div class="pd-summary-row">
         <span class="pd-summary-label">${CATEGORY_ICONS[key] || ""} ${CATEGORY_LABELS[key] || key}</span>
-        <ul class="pd-summary-items">${items.map(i => `<li>${escapeHtml(i.label)}${typeof i.delta === "number" ? ` <strong class="pd-score-delta">${i.delta > 0 ? "+" : ""}${i.delta}</strong>` : ""}</li>`).join("")}</ul>
+        <ul class="pd-summary-items">${items.map(i => `<li data-category="${key}" data-label="${escapeHtml(i.label)}" data-delta="${typeof i.delta === "number" ? i.delta : ""}">${escapeHtml(i.label)}${typeof i.delta === "number" ? ` <strong class="pd-score-delta">${i.delta > 0 ? "+" : ""}${i.delta}</strong>` : ""}</li>`).join("")}</ul>
       </div>
     `).join("");
 }
@@ -210,8 +444,8 @@ function renderAiSection(result) {
   const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round((ai.probability || 0) * 1000) / 10;
   const terms = (ai.strongestPhishingTerms || []).slice(0, 5).map(item => escapeHtml(item.term)).join(" · ");
   return `
-    <div class="pd-dashboard-section">
-      <h2>🧠 AI language analysis</h2>
+    <div class="pd-dashboard-section pd-ai-section-trigger" role="button" tabindex="0">
+      <h2>🧠 AI language analysis <span class="pd-section-hint">Tap for detail</span></h2>
       <p><strong>${percent}% phishing-language probability</strong> · ${escapeHtml(ai.band || "unknown")} band</p>
       ${terms ? `<p>Strongest phishing-language features: ${terms}</p>` : ""}
       <small>TF-IDF + Logistic Regression, executed locally. This is a supporting linguistic signal—not proof of fraud—and cannot quarantine a message by itself.</small>
@@ -221,11 +455,11 @@ function renderAiSection(result) {
 function renderScoreCalculation(result) {
   const deductions = (result.breakdown || []).filter(item => typeof item.delta === "number" && item.delta < 0);
   const rows = deductions.map(item => `
-    <li><span>${escapeHtml(item.label)}</span><strong>${item.delta}</strong></li>
+    <li data-clickable="1" data-category="${guessCategoryFromLabel(item.label)}" data-label="${escapeHtml(item.label)}" data-delta="${item.delta}"><span>${escapeHtml(item.label)}</span><strong>${item.delta}</strong></li>
   `).join("");
   return `
     <div class="pd-dashboard-section pd-calculation-section">
-      <h2>🧮 How the score was calculated</h2>
+      <h2>🧮 How the score was calculated <span class="pd-section-hint">Tap a line for detail</span></h2>
       <ul class="pd-calculation-list">
         <li><span>Starting trust score</span><strong>100</strong></li>
         ${rows || '<li><span>No deductions applied</span><strong>0</strong></li>'}
@@ -262,19 +496,23 @@ const MESSAGE_AUTH_BADGE_META = {
 
 function authBadge(name, status) {
   const meta = AUTH_BADGE_META[status] || AUTH_BADGE_META.unknown;
-  return `<div class="pd-auth-chip ${meta.cls}"><span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span></div>`;
+  return `<button type="button" class="pd-auth-chip ${meta.cls}" data-protocol="${name}" data-status="${status || "unknown"}" data-kind="posture">
+    <span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span><span class="pd-auth-tap-hint">Tap for detail</span>
+  </button>`;
 }
 
 function messageAuthBadge(name, status) {
   const meta = MESSAGE_AUTH_BADGE_META[status] || MESSAGE_AUTH_BADGE_META.unknown;
-  return `<div class="pd-auth-chip ${meta.cls}"><span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span></div>`;
+  return `<button type="button" class="pd-auth-chip ${meta.cls}" data-protocol="${name}" data-status="${status || "unknown"}" data-kind="message">
+    <span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span><span class="pd-auth-tap-hint">Tap for detail</span>
+  </button>`;
 }
 
 function renderAuthSection(stats) {
   if (!stats) return "";
   return `
     <div class="pd-dashboard-section">
-      <h2>🔐 Domain authentication posture</h2>
+      <h2>🔐 Domain authentication posture <span class="pd-section-hint">Tap SPF / DKIM / DMARC</span></h2>
       <div class="pd-auth-row">
         ${authBadge("SPF", stats.spfStatus)}
         ${authBadge("DKIM", stats.dkimStatus)}
@@ -300,7 +538,7 @@ function renderMessageAuthSection(result) {
   }
   return `
     <div class="pd-dashboard-section pd-provider-auth">
-      <h2>🧾 This message — ${escapeHtml(provider)} provider results</h2>
+      <h2>🧾 This message — ${escapeHtml(provider)} provider results <span class="pd-section-hint">Tap for detail</span></h2>
       <div class="pd-auth-row">
         ${messageAuthBadge("SPF", stats.messageSpfStatus)}
         ${messageAuthBadge("DKIM", stats.messageDkimStatus)}
@@ -377,7 +615,7 @@ function renderResult(result) {
     ${renderAiSection(result)}
     ${renderScoreCalculation(result)}
     <div class="pd-dashboard-section">
-      <h2>🕵️ Risk factor breakdown</h2>
+      <h2>🕵️ Risk factor breakdown <span class="pd-section-hint">Tap a finding for detail</span></h2>
       <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(stats)}</div>
     </div>
     ${linksHtml}
@@ -394,6 +632,33 @@ function renderResult(result) {
   document.getElementById("exportPdfReportBtn")?.addEventListener("click", () => exportPdfScanReport(result));
   document.getElementById("exportJsonReportBtn")?.addEventListener("click", () => exportScanReport(result));
   scanBtn.textContent = "Rescan this email";
+
+  // ---- Make the score/risk sections interactive: wire up click handlers
+  // now that the fresh markup for this scan is in the DOM. ----
+  attachAuthChipHandlers(contentEl);
+
+  const aiTrigger = contentEl.querySelector(".pd-ai-section-trigger");
+  aiTrigger?.addEventListener("click", () => openDetailModal(buildAiModalHtml(result)));
+  aiTrigger?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openDetailModal(buildAiModalHtml(result));
+    }
+  });
+
+  contentEl.querySelectorAll(".pd-calculation-list li[data-clickable=\"1\"]").forEach(row => {
+    row.addEventListener("click", () => {
+      const delta = row.dataset.delta === "" ? undefined : Number(row.dataset.delta);
+      openDetailModal(buildCategoryModalHtml(row.dataset.category, row.dataset.label, delta));
+    });
+  });
+
+  contentEl.querySelectorAll(".pd-summary-items li[data-category]").forEach(row => {
+    row.addEventListener("click", () => {
+      const delta = row.dataset.delta === "" ? undefined : Number(row.dataset.delta);
+      openDetailModal(buildCategoryModalHtml(row.dataset.category, row.dataset.label, delta));
+    });
+  });
 }
 
 function getTrustedMessageKey(email, subject) {
@@ -752,6 +1017,166 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.lastScanError?.newValue && diagnosticMatchesCurrentMessage(changes.lastScanError.newValue)) {
     renderScanFailure(changes.lastScanError.newValue);
   }
+});
+
+// ---------- Help chatbot (replaces the old Help tab) ----------
+// Rule-based, no external API: answers are generated from this popup's own
+// live state (currentResult, currentEmail, zone counts, settings) plus the
+// same knowledge that used to live in the About/Help tabs.
+
+const chatFabBtn = document.getElementById("chatFabBtn");
+const chatFabDot = document.getElementById("chatFabDot");
+const chatPanel = document.getElementById("chatPanel");
+const chatCloseBtn = document.getElementById("chatCloseBtn");
+const chatMessages = document.getElementById("chatMessages");
+const chatQuickReplies = document.getElementById("chatQuickReplies");
+const chatForm = document.getElementById("chatForm");
+const chatInput = document.getElementById("chatInput");
+
+let chatOpened = false;
+
+function chatAppend(text, who = "bot") {
+  if (!chatMessages) return;
+  const bubble = document.createElement("div");
+  bubble.className = `pd-chat-msg pd-chat-msg-${who}`;
+  bubble.textContent = text;
+  chatMessages.appendChild(bubble);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+const CHAT_QUICK_REPLIES = [
+  { label: "What's my score?", q: "what is my score" },
+  { label: "Why was this flagged?", q: "why was this flagged" },
+  { label: "What does SPF/DKIM/DMARC mean?", q: "what does spf dkim dmarc mean" },
+  { label: "How do I trust a sender?", q: "how do i trust a sender" },
+  { label: "Is my data private?", q: "is my data private" },
+  { label: "How do I scan an email?", q: "how do i scan an email" }
+];
+
+function renderChatQuickReplies() {
+  if (!chatQuickReplies) return;
+  chatQuickReplies.innerHTML = "";
+  CHAT_QUICK_REPLIES.forEach(item => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pd-chat-quick-reply";
+    btn.textContent = item.label;
+    btn.addEventListener("click", () => handleChatQuestion(item.q, item.label));
+    chatQuickReplies.appendChild(btn);
+  });
+}
+
+function openChatPanel() {
+  chatPanel?.classList.remove("pd-hidden");
+  chatFabDot?.classList.add("pd-hidden");
+  if (!chatOpened) {
+    chatOpened = true;
+    chatAppend(
+      "Hi! I'm the A.E.G.I.S. assistant. I can explain the currently scanned email, what SPF/DKIM/DMARC and the trust score mean, or how to use the extension — all answered locally from this popup, no data leaves your device.",
+      "bot"
+    );
+    renderChatQuickReplies();
+  }
+  chatInput?.focus();
+}
+
+function closeChatPanel() {
+  chatPanel?.classList.add("pd-hidden");
+}
+
+chatFabBtn?.addEventListener("click", () => {
+  const isOpen = !chatPanel?.classList.contains("pd-hidden");
+  if (isOpen) closeChatPanel(); else openChatPanel();
+});
+chatCloseBtn?.addEventListener("click", closeChatPanel);
+
+function currentScoreSummary() {
+  if (!currentResult) return null;
+  const r = currentResult;
+  const label = OUTCOME_LABELS[r.outcome] || r.outcome;
+  return { score: r.score, label, sender: r.senderLabel || r.email, verdict: r.verdict };
+}
+
+function chatAnswerFor(question) {
+  const q = question.toLowerCase();
+
+  // Live-data questions first (these need currentResult context).
+  if (/(my score|current score|trust score|what.*score)/.test(q)) {
+    const summary = currentScoreSummary();
+    if (!summary) return "No email is scanned yet in this popup. Open an email in Gmail or Outlook, or use the Scan tab, and I can tell you its score.";
+    return `The currently open email from ${summary.sender} scored ${summary.score}/100 — "${summary.label}". ${summary.verdict?.message || ""}`.trim();
+  }
+  if (/(why.*flagged|why.*quarantine|why.*warning|why.*risky|why.*suspicious)/.test(q)) {
+    const r = currentResult;
+    if (!r) return "No email is scanned yet, so there's nothing flagged right now. Open or scan an email first.";
+    const deductions = (r.breakdown || []).filter(d => typeof d.delta === "number" && d.delta < 0);
+    if (!deductions.length) return `This email scored ${r.score}/100 with no deductions applied — nothing was flagged.`;
+    const top = deductions.slice(0, 3).map(d => `${d.label} (${d.delta})`).join(", ");
+    return `It scored ${r.score}/100 mainly because of: ${top}${deductions.length > 3 ? `, and ${deductions.length - 3} more` : ""}. Open the "How the score was calculated" and "Risk factor breakdown" cards on the Home tab and tap any line for a full explanation.`;
+  }
+  if (/(spf|dkim|dmarc)/.test(q)) {
+    const stats = currentResult?.stats;
+    let live = "";
+    if (stats) {
+      live = ` For the currently open email: SPF ${stats.spfStatus || "unknown"}, DKIM ${stats.dkimStatus || "unknown"}, DMARC ${stats.dmarcStatus || "unknown"}. Tap the SPF/DKIM/DMARC chip in the Home tab's "Domain authentication posture" card for a full breakdown.`;
+    }
+    return "SPF, DKIM and DMARC are email authentication standards. SPF lists which servers may send for a domain, DKIM cryptographically signs messages so tampering can be detected, and DMARC tells receiving servers what to do when SPF/DKIM fail." + live;
+  }
+  if (/(danger zone|moderate zone|zones? tab|flagged senders)/.test(q)) {
+    return "The Zones tab groups every flagged sender into a Danger Zone (high risk) or Moderate Zone (worth a second look) instead of moving mail into a real folder. Open the Zones tab to browse or clear them.";
+  }
+  if (/(trust.*sender|whitelist|remove trust)/.test(q)) {
+    return "On a scanned email's result, use \"Trust this sender\" (or, if already trusted, \"Remove trust\") to add or remove them from your whitelist. Trusted senders skip reputation penalties, but their links, content and attachments are still checked. Manage the full list under Settings → Trusted senders.";
+  }
+  if (/(scan|rescan).*email|how do i scan/.test(q)) {
+    return "Open the email in Gmail or Outlook — if auto-scan is on (Settings tab) it scans automatically. Otherwise, use the \"Scan this email\" button on the Scan tab, or the Rescan control in the email header itself.";
+  }
+  if (/(private|privacy|data|upload|sent.*server)/.test(q)) {
+    return "No email body content is ever uploaded. Domain checks use anonymous DNS/RDAP lookups on the sending domain only. Optional Gmail/Outlook Verified Header Mode reads only specific metadata headers with your consent. See Settings → 🔒 Privacy activity log for every A.E.G.I.S.-initiated network request.";
+  }
+  if (/(ai|model|logistic|language analysis)/.test(q)) {
+    const ai = currentResult?.aiClassification;
+    if (ai?.available) {
+      const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round((ai.probability || 0) * 1000) / 10;
+      return `A local TF-IDF + Logistic Regression model checks message wording for phishing-style language, entirely on-device. For the current email it estimated ${percent}% phishing-language probability (${ai.band || "unknown"} band). It's one supporting signal among several, never the sole reason for a verdict.`;
+    }
+    return "AI language analysis runs a local TF-IDF + Logistic Regression model over the message text, entirely on-device, to estimate how closely the wording resembles known phishing language. It's a supporting signal, not a verdict on its own.";
+  }
+  if (/(about|what is aegis|what does aegis do)/.test(q)) {
+    return "A.E.G.I.S. (Anti-Phishing Email Gateway & Intelligence System) checks Gmail/Outlook mail for spoofing and phishing on-device, giving every email a 0–100 explainable trust score instead of a binary block/allow. See Settings → ℹ️ About A.E.G.I.S. for the full breakdown.";
+  }
+  if (/(dashboard|website|web app)/.test(q)) {
+    return "The web dashboard (button in the top-right of this popup) has more background on the project and its architecture.";
+  }
+  if (/(dark mode|light mode|theme)/.test(q)) {
+    return "Use the 🌙/☀️ toggle next to the Dashboard button in the header to switch between light and dark appearance — it's remembered for next time.";
+  }
+  if (/(attachment)/.test(q)) {
+    return "Attachments are checked by filename/extension only — for executable, script, and macro-capable file types, and for double-extension tricks. Tap an attachment-related line in the Risk factor breakdown for detail.";
+  }
+  if (/(link|url)/.test(q)) {
+    return "Links are checked for their real destination, redirects, and punycode/homoglyph lookalikes. \"Protected Click\" pauses before you navigate to a suspicious link and shows you the real destination first.";
+  }
+  return null;
+}
+
+function handleChatQuestion(question, displayText) {
+  chatAppend(displayText || question, "user");
+  const answer = chatAnswerFor(question);
+  window.setTimeout(() => {
+    chatAppend(
+      answer || "I'm not sure about that one — I can only answer from this popup's own data and the built-in help topics. Try asking about your score, SPF/DKIM/DMARC, zones, trusting a sender, or privacy.",
+      "bot"
+    );
+  }, 220);
+}
+
+chatForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text) return;
+  chatInput.value = "";
+  handleChatQuestion(text);
 });
 
 // ---------- Init ----------
