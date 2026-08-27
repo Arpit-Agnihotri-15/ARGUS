@@ -8,8 +8,9 @@ const OUTCOME_LABELS = {
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
-const CATEGORY_ICONS = { sender: "🪪", content: "📝", links: "🔗", attachments: "📎", platform: "🏳️" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", ai: "AI language", links: "Links", attachments: "Attachments", platform: "Platform" };
+const CATEGORY_ICONS = { sender: "🪪", content: "📝", ai: "🧠", links: "🔗", attachments: "📎", platform: "🏳️" };
+const AEGIS_DASHBOARD_URL = "https://argus-theta-three.vercel.app/";
 
 // BUG FIX (round-7, security): every place below that builds HTML via a
 // template string and inserts it with .innerHTML now escapes user/attacker
@@ -43,13 +44,75 @@ const dangerCountEl = document.getElementById("dangerCount");
 const moderateCountEl = document.getElementById("moderateCount");
 const trustedSenderList = document.getElementById("trustedSenderList");
 const trustedSenderEmpty = document.getElementById("trustedSenderEmpty");
+const trustedMessageList = document.getElementById("trustedMessageList");
+const trustedMessageEmpty = document.getElementById("trustedMessageEmpty");
+const privacyActivityList = document.getElementById("privacyActivityList");
+const privacyActivityEmpty = document.getElementById("privacyActivityEmpty");
+const clearPrivacyLogBtn = document.getElementById("clearPrivacyLogBtn");
+const gmailOAuthStatusEl = document.getElementById("gmailOAuthStatus");
+const gmailOAuthDot = document.getElementById("gmailOAuthDot");
+const gmailOAuthMessage = document.getElementById("gmailOAuthMessage");
+const connectGmailBtn = document.getElementById("connectGmailBtn");
+const disconnectGmailBtn = document.getElementById("disconnectGmailBtn");
+const outlookOAuthStatusEl = document.getElementById("outlookOAuthStatus");
+const outlookOAuthDot = document.getElementById("outlookOAuthDot");
+const outlookOAuthMessage = document.getElementById("outlookOAuthMessage");
+const connectOutlookBtn = document.getElementById("connectOutlookBtn");
+const disconnectOutlookBtn = document.getElementById("disconnectOutlookBtn");
 
 let activeTabId = null;
+let activeTabUrl = "";
 let currentEmail = null;
 let currentSubject = "";
 let currentZone = "danger";
 let currentResult = null;
 const ENGINE_VERSION = chrome.runtime.getManifest().version;
+
+function sameMessageText(a, b) {
+  return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+}
+
+function diagnosticMatchesCurrentMessage(diagnostic) {
+  return !!diagnostic && sameMessageText(diagnostic.email, currentEmail) &&
+    sameMessageText(diagnostic.subject, currentSubject);
+}
+
+function requestManualScan(statusMessage = "Scanning…") {
+  if (!activeTabId || !currentEmail) return Promise.resolve(false);
+  renderEmpty(statusMessage);
+  return new Promise(resolve => {
+    chrome.tabs.sendMessage(
+      activeTabId,
+      { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject },
+      async response => {
+        const runtimeMessage = chrome.runtime.lastError?.message;
+        if (runtimeMessage || !response?.ok) {
+          renderScanFailure({
+            email: currentEmail,
+            subject: currentSubject,
+            platform: "Gmail/Outlook Web",
+            error: runtimeMessage || "The currently open message could not be matched for scanning.",
+            version: ENGINE_VERSION,
+            ts: Date.now()
+          });
+          resolve(false);
+          return;
+        }
+        // Render the exact result returned by the forced scan. Outlook's
+        // reading pane and storage notifications can race one another; using
+        // the direct response prevents the popup from retaining the old score.
+        if (response.result) {
+          renderResult(response.result);
+          await renderHistory(currentEmail);
+          await renderZoneList();
+        } else {
+          await loadAndRenderCurrentEmail();
+        }
+        resolve(true);
+      }
+    );
+  });
+}
 
 // ---------- Tab navigation ----------
 
@@ -60,6 +123,7 @@ document.querySelectorAll(".pd-tab").forEach(tabBtn => {
     tabBtn.classList.add("pd-tab-active");
     document.getElementById(`tab-${tabBtn.dataset.tab}`).classList.add("pd-tab-panel-active");
     if (tabBtn.dataset.tab === "zones") renderZoneList();
+    if (tabBtn.dataset.tab === "privacy") renderPrivacyActivity();
   });
 });
 
@@ -75,32 +139,26 @@ document.querySelectorAll(".pd-zone-btn").forEach(btn => {
 // ---------- Gauge (speedometer) ----------
 
 function buildGaugeSVG(score) {
-  const angle = 180 - (score / 100) * 180;
+  const boundedScore = Math.max(0, Math.min(100, Number(score) || 0));
+  const angle = 180 - (boundedScore / 100) * 180;
   const rad = (angle * Math.PI) / 180;
-  const cx = 90, cy = 90, r = 72;
+  const cx = 110, cy = 84, r = 70;
   const needleX = cx + r * Math.cos(rad);
   const needleY = cy - r * Math.sin(rad);
 
-  const arc = (startAngle, endAngle, color) => {
-    const toXY = (deg) => {
-      const a = (deg * Math.PI) / 180;
-      return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
-    };
-    const [x1, y1] = toXY(startAngle);
-    const [x2, y2] = toXY(endAngle);
-    const largeArc = Math.abs(startAngle - endAngle) > 180 ? 1 : 0;
-    return `<path d="M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 0 ${x2} ${y2}" stroke="${color}" stroke-width="16" fill="none" stroke-linecap="round"/>`;
-  };
-
   return `
-    <svg viewBox="0 0 180 100" width="180" height="100">
-      ${arc(180, 108, "#c0392b")}
-      ${arc(108, 72, "#c9962c")}
-      ${arc(72, 0, "#1e7d4b")}
-      <line x1="${cx}" y1="${cy}" x2="${needleX}" y2="${needleY}" stroke="#182a4e" stroke-width="4" stroke-linecap="round"/>
+    <svg viewBox="0 0 220 112" role="img" aria-label="Trust score ${boundedScore} out of 100">
+      <path d="M 28 82 Q 56 67 61 27" stroke="#c9362b" stroke-width="17" fill="none" stroke-linecap="round"/>
+      <path d="M 72 25 Q 110 36 148 25" stroke="#d09a20" stroke-width="17" fill="none" stroke-linecap="round"/>
+      <path d="M 159 27 Q 164 67 192 82" stroke="#1d8548" stroke-width="17" fill="none" stroke-linecap="round"/>
+      <line x1="${cx}" y1="${cy}" x2="${needleX.toFixed(2)}" y2="${needleY.toFixed(2)}" stroke="#182a4e" stroke-width="4" stroke-linecap="round"/>
       <circle cx="${cx}" cy="${cy}" r="6" fill="#182a4e"/>
     </svg>
   `;
+}
+
+function openAegisDashboard() {
+  chrome.tabs.create({ url: AEGIS_DASHBOARD_URL });
 }
 
 // ---------- Home tab rendering ----------
@@ -131,6 +189,8 @@ function renderStats(stats) {
       <ul class="pd-summary-items">
         <li>Links scanned: ${stats.linksScanned} · unique risky links: ${stats.riskyLinks ?? stats.linksFlagged ?? 0} · risk signals: ${stats.linkRiskSignals ?? stats.linksFlagged ?? 0}</li>
         <li>Attachments scanned: ${stats.attachmentsScanned} · flagged: ${stats.attachmentsFlagged}</li>
+        <li>Sender identity mismatches: ${stats.identityMismatchCount ?? 0}</li>
+        <li>Unicode lookalike characters: ${stats.unicodeConfusableCount ?? 0}</li>
         <li>Sender domain age: ${ageText}</li>
         <li>Known to A.E.G.I.S. for: ${seenText}</li>
         <li>Risk phrases matched: ${stats.contentPhraseCount}</li>
@@ -138,6 +198,24 @@ function renderStats(stats) {
       </ul>
     </div>
   `;
+}
+
+function renderAiSection(result) {
+  const ai = result.aiClassification;
+  if (!ai?.available) return `
+    <div class="pd-dashboard-section">
+      <h2>🧠 AI language analysis</h2>
+      <p>Local model unavailable for this scan. The forensic and rule-based checks still completed.</p>
+    </div>`;
+  const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round((ai.probability || 0) * 1000) / 10;
+  const terms = (ai.strongestPhishingTerms || []).slice(0, 5).map(item => escapeHtml(item.term)).join(" · ");
+  return `
+    <div class="pd-dashboard-section">
+      <h2>🧠 AI language analysis</h2>
+      <p><strong>${percent}% phishing-language probability</strong> · ${escapeHtml(ai.band || "unknown")} band</p>
+      ${terms ? `<p>Strongest phishing-language features: ${terms}</p>` : ""}
+      <small>TF-IDF + Logistic Regression, executed locally. This is a supporting linguistic signal—not proof of fraud—and cannot quarantine a message by itself.</small>
+    </div>`;
 }
 
 function renderScoreCalculation(result) {
@@ -171,8 +249,24 @@ const AUTH_BADGE_META = {
   unavailable: { cls: "pd-auth-unknown", label: "Not available" }
 };
 
+const MESSAGE_AUTH_BADGE_META = {
+  pass: { cls: "pd-auth-pass", label: "Pass" },
+  fail: { cls: "pd-auth-fail", label: "Fail" },
+  none: { cls: "pd-auth-warn", label: "None" },
+  neutral: { cls: "pd-auth-warn", label: "Neutral" },
+  temperror: { cls: "pd-auth-warn", label: "Temporary error" },
+  policy: { cls: "pd-auth-warn", label: "Policy" },
+  unknown: { cls: "pd-auth-unknown", label: "Unknown" },
+  unavailable: { cls: "pd-auth-unknown", label: "Not available" }
+};
+
 function authBadge(name, status) {
   const meta = AUTH_BADGE_META[status] || AUTH_BADGE_META.unknown;
+  return `<div class="pd-auth-chip ${meta.cls}"><span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span></div>`;
+}
+
+function messageAuthBadge(name, status) {
+  const meta = MESSAGE_AUTH_BADGE_META[status] || MESSAGE_AUTH_BADGE_META.unknown;
   return `<div class="pd-auth-chip ${meta.cls}"><span class="pd-auth-name">${name}</span><span class="pd-auth-status">${meta.label}</span></div>`;
 }
 
@@ -186,7 +280,33 @@ function renderAuthSection(stats) {
         ${authBadge("DKIM", stats.dkimStatus)}
         ${authBadge("DMARC", stats.dmarcStatus)}
       </div>
-      <p class="muted small pd-auth-note">“Published” confirms that the domain advertises an SPF/DMARC policy; it does not prove this individual message passed authentication. DKIM and per-message SPF/DMARC alignment require raw message headers, which are not available to this client-side version.</p>
+      <p class="muted small pd-auth-note">“Published” means the sender domain advertises an SPF/DMARC policy. This is DNS posture, not proof that this particular email passed.</p>
+    </div>
+  `;
+}
+
+function renderMessageAuthSection(result) {
+  const auth = result?.messageAuthentication;
+  const stats = result?.stats || {};
+  const provider = auth?.provider || stats.messageAuthProvider || "Mail provider";
+  if (!auth) return "";
+  if (!auth.available) {
+    return `
+      <div class="pd-dashboard-section pd-provider-auth-unavailable">
+        <h2>🧾 ${escapeHtml(provider)} Verified Header Mode</h2>
+        <p class="muted small pd-auth-note">Provider authentication results were unavailable for this scan. ${escapeHtml(auth.reason || `Reconnect ${provider} or open a fully loaded message and rescan.`)}</p>
+      </div>
+    `;
+  }
+  return `
+    <div class="pd-dashboard-section pd-provider-auth">
+      <h2>🧾 This message — ${escapeHtml(provider)} provider results</h2>
+      <div class="pd-auth-row">
+        ${messageAuthBadge("SPF", stats.messageSpfStatus)}
+        ${messageAuthBadge("DKIM", stats.messageDkimStatus)}
+        ${messageAuthBadge("DMARC", stats.messageDmarcStatus)}
+      </div>
+      <p class="muted small pd-auth-note">Reported by ${escapeHtml(stats.messageAuthSource || provider)} from selected metadata headers. A.E.G.I.S. stores only this result summary, not the original header or email body. This is provider verification, not independent DKIM cryptography.</p>
     </div>
   `;
 }
@@ -217,7 +337,7 @@ function renderResult(result) {
     completed: result.senderAddressUnavailable ? ["Message content", "Links", "Attachment filenames"] : ["Sender", "Domain posture", "Content", "Links", "Attachments"],
     unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
   };
-  const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : "Full scan";
+  const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : coverage.mode === "trusted-message" ? "Trusted-message scan" : coverage.mode === "verified" ? "Verified Outlook scan" : "Full scan";
 
   const linksHtml = (result.links && result.links.length)
     ? `<div class="pd-dashboard-section pd-links-section">
@@ -253,6 +373,8 @@ function renderResult(result) {
       <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
     </div>
     ${renderAuthSection(stats)}
+    ${renderMessageAuthSection(result)}
+    ${renderAiSection(result)}
     ${renderScoreCalculation(result)}
     <div class="pd-dashboard-section">
       <h2>🕵️ Risk factor breakdown</h2>
@@ -261,38 +383,53 @@ function renderResult(result) {
     ${linksHtml}
     ${renderAttachmentsSection(result)}
     <div class="pd-result-actions">
-      ${result.isKnownContact ? '<button id="removeCurrentTrustBtn" class="pd-btn" type="button">Remove trust</button>' : ''}
-      <button id="exportReportBtn" class="pd-btn pd-btn-primary" type="button">Export scan report</button>
+      ${(result.isKnownContact || result.isTrustedMessage) ? `<button id="removeCurrentTrustBtn" class="pd-btn" type="button">${result.isTrustedMessage ? "Remove message trust" : "Remove trust"}</button>` : ''}
+      <button id="exportPdfReportBtn" class="pd-btn pd-btn-primary" type="button">Export PDF report</button>
+      <button id="exportJsonReportBtn" class="pd-btn" type="button">Export JSON</button>
     </div>
   `;
-  document.getElementById("removeCurrentTrustBtn")?.addEventListener("click", () => removeTrust(result.email, true));
-  document.getElementById("exportReportBtn")?.addEventListener("click", () => exportScanReport(result));
+  document.getElementById("removeCurrentTrustBtn")?.addEventListener("click", () =>
+    removeTrust(result.email, true, !!result.isTrustedMessage, result.subject, result.scanCacheKeyEmail)
+  );
+  document.getElementById("exportPdfReportBtn")?.addEventListener("click", () => exportPdfScanReport(result));
+  document.getElementById("exportJsonReportBtn")?.addEventListener("click", () => exportScanReport(result));
   scanBtn.textContent = "Rescan this email";
 }
 
-async function removeTrust(email, rescanCurrent = false) {
-  const latest = await chrome.storage.local.get(["contactWhitelist", "scanResultsByEmail"]);
+function getTrustedMessageKey(email, subject) {
+  return `${String(email || "").trim().toLowerCase()}|${String(subject || "").trim().toLowerCase()}`;
+}
+
+async function removeTrust(email, rescanCurrent = false, isTrustedMessage = false, subject = "", scanCacheKeyEmail = "") {
+  const latest = await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides", "scanResultsByEmail"]);
   const updated = (latest.contactWhitelist || []).filter(itemEmail => itemEmail.toLowerCase() !== email.toLowerCase());
+  const updatedMessages = (latest.trustedMessageOverrides || []).filter(key => key !== getTrustedMessageKey(email, subject));
   const results = latest.scanResultsByEmail || {};
   delete results[email.toLowerCase()];
-  await chrome.storage.local.set({ contactWhitelist: updated, scanResultsByEmail: results });
+  if (scanCacheKeyEmail) delete results[String(scanCacheKeyEmail).toLowerCase()];
+  await chrome.storage.local.set({ contactWhitelist: updated, trustedMessageOverrides: updatedMessages, scanResultsByEmail: results });
   await chrome.storage.local.remove("lastScan");
   await renderTrustedSenders();
-  if (rescanCurrent && activeTabId && currentEmail?.toLowerCase() === email.toLowerCase()) {
-    renderEmpty("Trust removed. Rescanning with normal sender checks…");
-    chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, loadAndRenderCurrentEmail);
+  const currentKey = currentEmail?.toLowerCase();
+  if (rescanCurrent && activeTabId && (currentKey === email.toLowerCase() || currentKey === String(scanCacheKeyEmail).toLowerCase())) {
+    await requestManualScan(isTrustedMessage ? "Message trust removed. Restoring Outlook partial-scan checks…" : "Trust removed. Rescanning with normal sender checks…");
   }
 }
 
-function exportScanReport(result) {
+function buildScanReport(result) {
   const linkHosts = (result.links || []).map(link => {
     try { return new URL(link.href || link).hostname; } catch (e) { return "unparseable-link"; }
   });
-  const report = {
+  return {
     product: "A.E.G.I.S.",
     version: ENGINE_VERSION,
     exportedAt: new Date().toISOString(),
+    reportId: `AEGIS-${Date.now()}-${Math.random().toString(16).slice(2, 8).toUpperCase()}`,
     sender: result.senderAddressUnavailable ? result.senderLabel : result.email,
+    senderDisplayName: result.senderDisplayName || null,
+    visibleReplyTo: result.replyToEmail || null,
+    senderIdentityEvidence: result.senderIdentity || null,
+    unicodeEvidence: result.unicodeEvidence || null,
     subject: result.subject || currentSubject,
     coverage: result.scanCoverage || { mode: result.senderAddressUnavailable ? "partial" : "full" },
     scanDurationMs: result.scanDurationMs ?? null,
@@ -301,16 +438,28 @@ function exportScanReport(result) {
     verdict: result.verdict,
     deductions: (result.breakdown || []).filter(item => typeof item.delta === "number" && item.delta < 0),
     statistics: result.stats,
+    aiClassification: result.aiClassification || null,
     linkHosts,
     attachmentNames: (result.attachments || []).map(item => item.name || "unnamed")
   };
-  const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+}
+
+function downloadLocalReport(bytes, mimeType, filename) {
+  const blob = new Blob([bytes], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `AEGIS-scan-report-${Date.now()}.json`;
+  anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportScanReport(result) {
+  downloadLocalReport(JSON.stringify(buildScanReport(result), null, 2), "application/json", `AEGIS-scan-report-${Date.now()}.json`);
+}
+
+function exportPdfScanReport(result) {
+  downloadLocalReport(createAegisPdfBytes(buildScanReport(result)), "application/pdf", `AEGIS-forensic-report-${Date.now()}.pdf`);
 }
 
 function renderScanFailure(diagnostic) {
@@ -326,8 +475,7 @@ function renderScanFailure(diagnostic) {
     </div>
   `;
   document.getElementById("retryFailedScanBtn").addEventListener("click", () => {
-    renderEmpty("Retrying scan…");
-    chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, loadAndRenderCurrentEmail);
+    requestManualScan("Retrying scan…");
   });
   document.getElementById("copyDiagnosticsBtn").addEventListener("click", async (event) => {
     const safeDiagnostic = { ...diagnostic, email: diagnostic.email ? "[redacted]" : undefined, subject: diagnostic.subject ? "[redacted]" : undefined };
@@ -358,6 +506,163 @@ async function renderTrustedSenders() {
     item.append(label, remove);
     trustedSenderList.appendChild(item);
   }
+}
+
+function parseTrustedMessageKey(key) {
+  const value = String(key || "");
+  const divider = value.indexOf("|");
+  return {
+    emailKey: divider >= 0 ? value.slice(0, divider) : value,
+    subject: divider >= 0 ? value.slice(divider + 1) : "Outlook message"
+  };
+}
+
+async function renderTrustedMessages() {
+  if (!trustedMessageList || !trustedMessageEmpty) return;
+  const { trustedMessageOverrides = [] } = await chrome.storage.local.get("trustedMessageOverrides");
+  trustedMessageList.innerHTML = "";
+  trustedMessageEmpty.classList.toggle("pd-hidden", trustedMessageOverrides.length > 0);
+
+  for (const key of trustedMessageOverrides.slice().reverse()) {
+    const parsed = parseTrustedMessageKey(key);
+    const item = document.createElement("li");
+    item.className = "pd-trusted-item";
+    const label = document.createElement("span");
+    label.className = "pd-trusted-message-label";
+    const title = document.createElement("strong");
+    title.textContent = "Outlook message";
+    const subject = document.createElement("small");
+    subject.textContent = parsed.subject || "Subject unavailable";
+    label.append(title, subject);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "pd-btn pd-remove-trust";
+    remove.textContent = "Remove trust";
+    remove.addEventListener("click", async () => {
+      const latest = await chrome.storage.local.get(["trustedMessageOverrides", "scanResultsByEmail"]);
+      const updated = (latest.trustedMessageOverrides || []).filter(itemKey => itemKey !== key);
+      const results = latest.scanResultsByEmail || {};
+      delete results[String(parsed.emailKey || "").toLowerCase()];
+      await chrome.storage.local.set({ trustedMessageOverrides: updated, scanResultsByEmail: results });
+      await chrome.storage.local.remove("lastScan");
+      await renderTrustedMessages();
+    });
+    item.append(label, remove);
+    trustedMessageList.appendChild(item);
+  }
+}
+
+function privacyActivityDescription(event) {
+  if (event.type === "DNS_LOOKUP") return `SPF/DMARC publication lookup · ${event.domain || "domain unavailable"}`;
+  if (event.type === "RDAP_LOOKUP") return `${event.purpose || "Domain age"} lookup · ${event.domain || "domain unavailable"}`;
+  if (event.type === "GMAIL_HEADER_LOOKUP") return "Gmail provider authentication header lookup";
+  if (event.type === "OUTLOOK_MESSAGE_MATCH_LOOKUP") return "Outlook subject-search message identification";
+  if (event.type === "OUTLOOK_HEADER_LOOKUP") return "Outlook provider sender/authentication header lookup";
+  return `Local message scan${event.platform ? ` · ${event.platform}` : ""}`;
+}
+
+async function renderPrivacyActivity() {
+  if (!privacyActivityList || !privacyActivityEmpty) return;
+  const { privacyActivityLog = [] } = await chrome.storage.local.get("privacyActivityLog");
+  privacyActivityList.innerHTML = "";
+  privacyActivityEmpty.classList.toggle("pd-hidden", privacyActivityLog.length > 0);
+
+  for (const event of privacyActivityLog.slice(0, 30)) {
+    const item = document.createElement("li");
+    item.className = `pd-privacy-item pd-privacy-${String(event.type || "local").toLowerCase()}`;
+    const title = document.createElement("strong");
+    title.textContent = privacyActivityDescription(event);
+    const meta = document.createElement("span");
+    meta.textContent = `${event.provider || "A.E.G.I.S."} · ${new Date(event.ts || Date.now()).toLocaleString()}`;
+    const boundary = document.createElement("small");
+    boundary.textContent = event.headerMetadataAccessed
+      ? "Email body: Not accessed · Provider metadata: Accessed · Raw MIME: Not accessed"
+      : "Email body uploaded: No · Header metadata: Not accessed";
+    item.append(title, meta, boundary);
+    privacyActivityList.appendChild(item);
+  }
+}
+
+function sendRuntimeRequest(type) {
+  return new Promise(resolve => {
+    chrome.runtime.sendMessage({ type }, response => {
+      const runtimeError = chrome.runtime.lastError?.message;
+      if (runtimeError) resolve({ ok: false, error: runtimeError });
+      else resolve(response || { ok: false, error: "No response from the extension worker." });
+    });
+  });
+}
+
+function paintGmailOAuthStatus(status, overrideMessage = "") {
+  if (!gmailOAuthStatusEl || !gmailOAuthDot || !connectGmailBtn || !disconnectGmailBtn) return;
+  gmailOAuthDot.classList.remove("pd-oauth-dot-connected", "pd-oauth-dot-error");
+  connectGmailBtn.disabled = false;
+  connectGmailBtn.classList.remove("pd-hidden");
+  disconnectGmailBtn.classList.add("pd-hidden");
+
+  if (!status?.configured) {
+    gmailOAuthStatusEl.textContent = "Setup required";
+    gmailOAuthDot.classList.add("pd-oauth-dot-error");
+    connectGmailBtn.disabled = true;
+    gmailOAuthMessage.textContent = overrideMessage || "Add the public Google OAuth Client ID to manifest.json before connecting. Never add a client secret.";
+    return;
+  }
+  if (status.connected) {
+    gmailOAuthStatusEl.textContent = "Gmail connected";
+    gmailOAuthDot.classList.add("pd-oauth-dot-connected");
+    connectGmailBtn.classList.add("pd-hidden");
+    disconnectGmailBtn.classList.remove("pd-hidden");
+    gmailOAuthMessage.textContent = overrideMessage || "Verified Header Mode is active. New Gmail rescans can show provider SPF, DKIM and DMARC results.";
+    return;
+  }
+  gmailOAuthStatusEl.textContent = status.enabled ? "Reconnect required" : "Not connected";
+  if (status.enabled) gmailOAuthDot.classList.add("pd-oauth-dot-error");
+  gmailOAuthMessage.textContent = overrideMessage || status.error || "Standard local scanning remains active. Connect only if you want message-level Gmail authentication results.";
+}
+
+async function renderGmailOAuthStatus() {
+  const response = await sendRuntimeRequest("GMAIL_OAUTH_STATUS");
+  if (!response.ok) {
+    paintGmailOAuthStatus({ configured: true, connected: false, enabled: true }, response.error || "Could not check Gmail connection.");
+    return;
+  }
+  paintGmailOAuthStatus(response.status);
+}
+
+function paintOutlookOAuthStatus(status, overrideMessage = "") {
+  if (!outlookOAuthStatusEl || !outlookOAuthDot || !connectOutlookBtn || !disconnectOutlookBtn) return;
+  outlookOAuthDot.classList.remove("pd-oauth-dot-connected", "pd-oauth-dot-error");
+  connectOutlookBtn.disabled = false;
+  connectOutlookBtn.classList.remove("pd-hidden");
+  disconnectOutlookBtn.classList.add("pd-hidden");
+
+  if (!status?.configured) {
+    outlookOAuthStatusEl.textContent = "Setup required";
+    outlookOAuthDot.classList.add("pd-oauth-dot-error");
+    connectOutlookBtn.disabled = true;
+    outlookOAuthMessage.textContent = overrideMessage || `Create a Microsoft Entra public client and add its Application (client) ID. Redirect URI: ${status?.redirectUri || "the extension redirect URI in MICROSOFT_OAUTH_SETUP.md"}. Never add a client secret.`;
+    return;
+  }
+  if (status.connected) {
+    outlookOAuthStatusEl.textContent = "Outlook connected";
+    outlookOAuthDot.classList.add("pd-oauth-dot-connected");
+    connectOutlookBtn.classList.add("pd-hidden");
+    disconnectOutlookBtn.classList.remove("pd-hidden");
+    outlookOAuthMessage.textContent = overrideMessage || "Verified Header Mode is active for Outlook. Tokens remain only in this browser session.";
+    return;
+  }
+  outlookOAuthStatusEl.textContent = status.enabled ? "Reconnect required" : "Not connected";
+  if (status.enabled) outlookOAuthDot.classList.add("pd-oauth-dot-error");
+  outlookOAuthMessage.textContent = overrideMessage || status.error || "Standard local scanning remains active. Connect only if you want Microsoft-reported sender and authentication evidence.";
+}
+
+async function renderOutlookOAuthStatus() {
+  const response = await sendRuntimeRequest("OUTLOOK_OAUTH_STATUS");
+  if (!response.ok) {
+    paintOutlookOAuthStatus({ configured: true, connected: false, enabled: true }, response.error || "Could not check Outlook connection.");
+    return;
+  }
+  paintOutlookOAuthStatus(response.status);
 }
 
 function renderEmpty(msg) {
@@ -442,7 +747,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.scanResultsByEmail) loadAndRenderCurrentEmail();
   if (changes.dangerZoneLog || changes.moderateZoneLog) renderZoneList();
   if (changes.contactWhitelist) renderTrustedSenders();
-  if (changes.lastScanError?.newValue && currentEmail && changes.lastScanError.newValue.email === currentEmail) {
+  if (changes.trustedMessageOverrides) renderTrustedMessages();
+  if (changes.privacyActivityLog) renderPrivacyActivity();
+  if (changes.lastScanError?.newValue && diagnosticMatchesCurrentMessage(changes.lastScanError.newValue)) {
     renderScanFailure(changes.lastScanError.newValue);
   }
 });
@@ -460,6 +767,7 @@ async function init() {
   // "version" field) and every surface that shows a version reads from it.
   const versionEl = document.getElementById("aboutVersion");
   if (versionEl) versionEl.textContent = chrome.runtime.getManifest().version;
+  await Promise.all([renderGmailOAuthStatus(), renderOutlookOAuthStatus()]);
 
   // Issue #10: auto-scan (including URL scanning) now defaults ON, matching
   // content.js, so the open message scans itself without a click.
@@ -471,6 +779,7 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return renderEmpty("Open Gmail or Outlook Web to get started.");
   activeTabId = tab.id;
+  activeTabUrl = tab.url || "";
 
   chrome.tabs.sendMessage(tab.id, { type: "GET_OPEN_EMAILS" }, async (response) => {
     if (chrome.runtime.lastError || !response || !response.emails || response.emails.length === 0) {
@@ -485,7 +794,7 @@ async function init() {
     const existing = scanResultsByEmail[currentEmail.toLowerCase()];
     if (existing && existing.engineVersion === ENGINE_VERSION && existing.subjectKey === currentSubject.trim().toLowerCase()) {
       renderResult(existing);
-    } else if (lastScanError && lastScanError.email === currentEmail) {
+    } else if (diagnosticMatchesCurrentMessage(lastScanError)) {
       renderScanFailure(lastScanError);
     } else if (autoScanEnabled) {
       renderEmpty("Scanning sender, message content, links and public domain records…");
@@ -497,7 +806,12 @@ async function init() {
 
   renderZoneList();
   renderTrustedSenders();
+  renderTrustedMessages();
+  renderPrivacyActivity();
 }
+
+document.getElementById("openDashboardBtn")?.addEventListener("click", openAegisDashboard);
+document.getElementById("openDashboardAboutBtn")?.addEventListener("click", openAegisDashboard);
 
 // ---------- Scan + consent flow ----------
 
@@ -513,10 +827,7 @@ document.getElementById("consentDeny").addEventListener("click", () => {
 
 document.getElementById("consentAllow").addEventListener("click", () => {
   consentPanel.classList.add("pd-hidden");
-  renderEmpty("Scanning sender, message content, links and public domain records…");
-  chrome.tabs.sendMessage(activeTabId, { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject }, async () => {
-    await loadAndRenderCurrentEmail();
-  });
+  requestManualScan("Scanning sender, message content, links and public domain records…");
 });
 
 // ---------- Settings ----------
@@ -527,6 +838,70 @@ autoScanCheckbox.addEventListener("change", () => {
 
 autoScanListCheckbox.addEventListener("change", () => {
   chrome.storage.local.set({ autoScanListEnabled: autoScanListCheckbox.checked });
+});
+
+connectGmailBtn?.addEventListener("click", async () => {
+  connectGmailBtn.disabled = true;
+  gmailOAuthStatusEl.textContent = "Waiting for Google consent…";
+  gmailOAuthMessage.textContent = "Choose the Gmail account shown in the open permission window.";
+  const response = await sendRuntimeRequest("GMAIL_OAUTH_CONNECT");
+  if (!response.ok) {
+    paintGmailOAuthStatus({ configured: true, connected: false, enabled: false }, response.error || "Gmail connection was not completed.");
+    return;
+  }
+  paintGmailOAuthStatus(response.status, "Connected with metadata-only access. Rescanning the open Gmail message now…");
+  if (currentEmail && activeTabUrl.includes("mail.google.com")) {
+    await requestManualScan("Reading Gmail's provider authentication results and rescanning…");
+  }
+});
+
+disconnectGmailBtn?.addEventListener("click", async () => {
+  disconnectGmailBtn.disabled = true;
+  gmailOAuthStatusEl.textContent = "Disconnecting…";
+  const response = await sendRuntimeRequest("GMAIL_OAUTH_DISCONNECT");
+  if (!response.ok) {
+    disconnectGmailBtn.disabled = false;
+    gmailOAuthMessage.textContent = response.error || "Could not disconnect Gmail.";
+    return;
+  }
+  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  paintGmailOAuthStatus(response.status, "Gmail permission was revoked. Standard local scanning is still active.");
+  disconnectGmailBtn.disabled = false;
+  if (currentEmail && activeTabUrl.includes("mail.google.com")) {
+    await requestManualScan("Gmail disconnected. Rescanning in standard local mode…");
+  }
+});
+
+connectOutlookBtn?.addEventListener("click", async () => {
+  connectOutlookBtn.disabled = true;
+  outlookOAuthStatusEl.textContent = "Waiting for Microsoft consent…";
+  outlookOAuthMessage.textContent = "Choose your Microsoft account and approve Mail.ReadBasic in the permission window.";
+  const response = await sendRuntimeRequest("OUTLOOK_OAUTH_CONNECT");
+  if (!response.ok) {
+    paintOutlookOAuthStatus({ configured: true, connected: false, enabled: false }, response.error || "Outlook connection was not completed.");
+    return;
+  }
+  paintOutlookOAuthStatus(response.status, "Connected for this browser session. Rescanning the open Outlook message now…");
+  if (currentEmail && activeTabUrl.includes("outlook.")) {
+    await requestManualScan("Reading Microsoft provider headers and rescanning…");
+  }
+});
+
+disconnectOutlookBtn?.addEventListener("click", async () => {
+  disconnectOutlookBtn.disabled = true;
+  outlookOAuthStatusEl.textContent = "Disconnecting…";
+  const response = await sendRuntimeRequest("OUTLOOK_OAUTH_DISCONNECT");
+  if (!response.ok) {
+    disconnectOutlookBtn.disabled = false;
+    outlookOAuthMessage.textContent = response.error || "Could not disconnect Outlook.";
+    return;
+  }
+  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  paintOutlookOAuthStatus(response.status, "The local Outlook session token was cleared. Standard local scanning is still active.");
+  disconnectOutlookBtn.disabled = false;
+  if (currentEmail && activeTabUrl.includes("outlook.")) {
+    await requestManualScan("Outlook disconnected. Rescanning in standard local mode…");
+  }
 });
 
 const clearCacheBtn = document.getElementById("clearCacheBtn");
@@ -546,6 +921,14 @@ if (clearCacheBtn) {
       clearCacheBtn.disabled = false;
     }, 1500);
     if (currentEmail) await loadAndRenderCurrentEmail();
+  });
+}
+
+if (clearPrivacyLogBtn) {
+  clearPrivacyLogBtn.addEventListener("click", async () => {
+    await chrome.storage.local.set({ privacyActivityLog: [] });
+    clearPrivacyLogBtn.textContent = "Activity log cleared";
+    setTimeout(() => { clearPrivacyLogBtn.textContent = "Clear activity log"; }, 1500);
   });
 }
 

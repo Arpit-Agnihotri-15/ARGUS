@@ -101,6 +101,41 @@ unit("hidden Outlook sender produces a partial warning, not a silent miss", () =
   assert(result.summary.sender.some(item => /did not expose/.test(item.label)));
 });
 
+unit("trusted Outlook partial message removes only the unresolved-address penalty", () => {
+  const result = context.computeTrustScore({
+    ...cleanSignals(),
+    isKnownContact: false,
+    isTrustedMessage: true,
+    senderAddressUnavailable: true,
+    dkimSpfPass: null,
+    dmarc: null,
+    domainAgeDays: null
+  });
+  assert.equal(result.score, 100);
+  assert.equal(result.outcome, "SAFE_INBOX");
+  assert.equal(result.isTrustedMessage, true);
+  assert.match(result.verdict.title, /Message trusted/);
+  assert(!result.summary.sender.some(item => /did not expose/.test(item.label)));
+});
+
+unit("display-name brand impersonation is scored locally", () => {
+  const result = context.computeTrustScore({
+    ...cleanSignals(),
+    senderIdentity: {
+      claimedBrandMismatch: {
+        matched: true,
+        alias: "paypal",
+        officialDomain: "paypal.com",
+        senderDomain: "gmail.com"
+      }
+    }
+  });
+  assert.equal(result.score, 65);
+  assert.equal(result.outcome, "WARNING_BANNER");
+  assert.equal(result.stats.identityMismatchCount, 1);
+  assert(result.summary.sender.some(item => /Display name claims/.test(item.label)));
+});
+
 let tp = 0, fp = 0, tn = 0, fn = 0;
 const started = process.hrtime.bigint();
 for (const testCase of cases) {
@@ -124,5 +159,12 @@ console.table({
   localScoringMs: elapsedMs.toFixed(3)
 });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-link-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-identity-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-privacy-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-gmail-auth-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-outlook-auth-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-pdf-report-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-shared-scope-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-ai-classifier-tests.js")], { stdio: "inherit" });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-source-regressions.js")], { stdio: "inherit" });
-console.log(`\n${passed}/8 scoring unit tests passed.`);
+console.log(`\n${passed}/10 scoring unit tests passed.`);

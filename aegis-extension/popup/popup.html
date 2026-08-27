@@ -8,6 +8,7 @@
 <body>
   <div class="pd-header">
     <h1>A.E.G.I.S.</h1>
+    <button id="openDashboardBtn" class="pd-dashboard-link" type="button" title="Open the A.E.G.I.S. web dashboard">Dashboard ↗</button>
   </div>
 
   <nav class="pd-tabs">
@@ -15,6 +16,7 @@
     <button class="pd-tab" data-tab="zones">Zones</button>
     <button class="pd-tab" data-tab="scan">Scan</button>
     <button class="pd-tab" data-tab="settings">Settings</button>
+    <button class="pd-tab" data-tab="privacy">Privacy</button>
     <button class="pd-tab" data-tab="about">About</button>
     <button class="pd-tab" data-tab="help">Help</button>
   </nav>
@@ -73,16 +75,62 @@
     <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
     <button id="clearCacheBtn" class="pd-btn" type="button">Clear scan cache</button>
     <p class="muted small">Every sender's score is cached so repeat opens don't re-scan. If a score looks stuck or wrong for a sender, clear the cache and reopen the email to force a fresh scan. This does not change your trusted-contacts whitelist.</p>
+    <h2>Gmail Verified Header Mode (optional)</h2>
+    <div class="pd-oauth-card">
+      <div class="pd-oauth-heading">
+        <strong id="gmailOAuthStatus">Checking connection…</strong>
+        <span id="gmailOAuthDot" class="pd-oauth-dot"></span>
+      </div>
+      <p class="muted small">With your consent, A.E.G.I.S. reads only Gmail message metadata headers to show Gmail's SPF, DKIM and DMARC delivery results. It cannot read the email body through this permission.</p>
+      <p id="gmailOAuthMessage" class="pd-oauth-message small"></p>
+      <div class="pd-oauth-actions">
+        <button id="connectGmailBtn" class="pd-btn pd-btn-primary" type="button">Connect Gmail</button>
+        <button id="disconnectGmailBtn" class="pd-btn pd-hidden" type="button">Disconnect &amp; revoke</button>
+      </div>
+    </div>
+    <h2>Outlook Verified Header Mode (optional)</h2>
+    <div class="pd-oauth-card">
+      <div class="pd-oauth-heading">
+        <strong id="outlookOAuthStatus">Checking connection…</strong>
+        <span id="outlookOAuthDot" class="pd-oauth-dot"></span>
+      </div>
+      <p class="muted small">With your consent, A.E.G.I.S. requests only Microsoft Graph <strong>Mail.ReadBasic</strong>. It uses sender, Reply-To and delivery-authentication headers for the open message. If Outlook's URL ID is incompatible, it may inspect up to 100 sender-filtered basic metadata matches, exact-check them locally and refuse ambiguous results. It does not request the body, preview or attachments.</p>
+      <p id="outlookOAuthMessage" class="pd-oauth-message small"></p>
+      <div class="pd-oauth-actions">
+        <button id="connectOutlookBtn" class="pd-btn pd-btn-primary" type="button">Connect Outlook</button>
+        <button id="disconnectOutlookBtn" class="pd-btn pd-hidden" type="button">Disconnect Outlook</button>
+      </div>
+    </div>
     <h2>Trusted senders</h2>
     <p class="muted small">Remove trust at any time. The next scan will apply normal sender checks again.</p>
     <ul id="trustedSenderList" class="pd-trusted-list"></ul>
     <p id="trustedSenderEmpty" class="muted small">No trusted senders saved.</p>
+    <h2>Trusted Outlook messages</h2>
+    <p class="muted small">When Outlook hides the real sender address, trust applies only to that exact message. This prevents a copied display name from becoming a permanently trusted sender.</p>
+    <ul id="trustedMessageList" class="pd-trusted-list"></ul>
+    <p id="trustedMessageEmpty" class="muted small">No message-specific Outlook trust saved.</p>
+  </section>
+
+  <!-- PRIVACY TAB: A.E.G.I.S.-initiated activity only -->
+  <section id="tab-privacy" class="pd-tab-panel">
+    <h2>Privacy Activity Log</h2>
+    <p class="muted small">This records only network activity initiated by A.E.G.I.S., not Gmail/Outlook's own traffic.</p>
+    <div class="pd-privacy-proof">
+      <div><strong>No</strong><span>Email body uploaded</span></div>
+      <div><strong>Opt-in only</strong><span>Selected provider header metadata</span></div>
+      <div><strong>Domain only</strong><span>DNS/RDAP lookups</span></div>
+    </div>
+    <button id="clearPrivacyLogBtn" class="pd-btn pd-privacy-clear" type="button">Clear activity log</button>
+    <ul id="privacyActivityList" class="pd-privacy-list"></ul>
+    <p id="privacyActivityEmpty" class="muted small">No A.E.G.I.S. activity recorded yet. Scan an email to see local checks and domain-only lookups.</p>
+    <p class="muted small">The log stores lookup domains and timestamps only. It never stores message text, subjects, email addresses or full link URLs.</p>
   </section>
 
   <!-- ABOUT TAB -->
   <section id="tab-about" class="pd-tab-panel">
     <h2>A.E.G.I.S.</h2>
     <p class="small pd-about-tagline">Anti-Phishing Email Gateway &amp; Intelligence System</p>
+    <button id="openDashboardAboutBtn" class="pd-btn pd-btn-primary" type="button">Open web dashboard ↗</button>
     <p class="small">
       A.E.G.I.S. is a browser extension that checks incoming Gmail/Outlook mail for signs of
       spoofing, scams, and phishing — entirely on your device. Instead of a binary "block or
@@ -94,11 +142,13 @@
     <p class="small">Layered protection with local message analysis — no email body content is sent to an A.E.G.I.S. server:</p>
     <ul class="pd-about-list">
       <li><strong>Membrane 0 — Trusted sender:</strong> known contacts skip sender-reputation penalties, while risky message content is still checked.</li>
-      <li><strong>Membrane 1 — Authentication:</strong> SPF &amp; DMARC record checks via DNS-over-HTTPS (DKIM can't be verified from a webmail tab — see the Home tab for why).</li>
+      <li><strong>Membrane 1 — Authentication:</strong> SPF &amp; DMARC record publication via DNS-over-HTTPS, plus optional Gmail/Outlook provider-reported SPF/DKIM/DMARC results through OAuth.</li>
       <li><strong>Membrane 2 — Visual similarity:</strong> typosquat &amp; brand-impersonation detection on sender domain and links.</li>
       <li><strong>Membrane 3 — Domain age:</strong> RDAP lookup for newly-registered domains.</li>
       <li><strong>Membrane 4 — Attachments:</strong> filename/extension check for executable, script, and macro-capable file types.</li>
       <li><strong>Content &amp; link scan:</strong> keyword and link-reputation checks layered on top.</li>
+      <li><strong>Protected Click:</strong> suspicious links pause before navigation and reveal the real destination and reasons.</li>
+      <li><strong>Verified Header Mode:</strong> optional provider metadata access for Gmail and Outlook; A.E.G.I.S. stores the result summary, never the original header, body or long-lived OAuth token.</li>
     </ul>
     <p class="small">Gmail/Outlook's own spam classification is used only as one minor signal alongside all of the above — never as the deciding factor.</p>
     <p class="muted small">Version <span id="aboutVersion">—</span></p>
@@ -109,6 +159,7 @@
     <h2>Quick tips</h2>
     <ul class="pd-about-list">
       <li>Use "Rescan" in the email header for a fresh check without leaving Gmail or Outlook.</li>
+      <li>When a Protected Click warning appears, check the actual destination and choose Cancel unless you independently recognise it.</li>
       <li>Click the extension icon while an email is open to see its full Spam Score breakdown here in the popup.</li>
       <li>Check the Zones tab for a consolidated view of every flagged sender.</li>
       <li>"Trust this sender" on a quarantined email adds them to your whitelist.</li>
@@ -117,6 +168,7 @@
     </ul>
   </section>
 
+  <script src="../lib/pdfReport.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

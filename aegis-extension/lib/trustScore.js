@@ -83,6 +83,10 @@ const SCORE_WEIGHTS = {
   DOMAIN_AGE_UNDER_90D: -20,    // was -15
   UNVERIFIABLE_SENDER: -15,     // was -10
   UNRESOLVED_SENDER_ADDRESS: -16,
+  DISPLAY_NAME_BRAND_MISMATCH: -35,
+  DISPLAYED_ADDRESS_MISMATCH: -35,
+  REPLY_TO_DOMAIN_MISMATCH: -20,
+  SENDER_IDENTITY_RISK_CAP: -55,
   CONTENT_KEYWORD_PENALTY: -15, // was -12
   CONTENT_KEYWORD_CAP: -55,     // was -48
   LINK_IP_LITERAL: -30,         // was -25
@@ -106,10 +110,17 @@ const SCORE_WEIGHTS = {
   NATIVE_SPAM_FLAG: -12,        // was -8
   NO_DMARC_RECORD: -12,         // was -8
   DMARC_POLICY_NONE: -6,        // was -4
+  MESSAGE_DMARC_FAIL: -28,
+  MESSAGE_BOTH_PATHS_FAIL: -18,
+  MESSAGE_SINGLE_PATH_FAIL: -6,
   ATTACHMENT_HIGH_RISK: -40,    // was -35
   ATTACHMENT_MEDIUM_RISK: -18,  // was -15
   ATTACHMENT_DOUBLE_EXTENSION: -35, // was -30
   ATTACHMENT_RISK_CAP: -70,     // was -60
+  // The trained language classifier is deliberately supporting evidence.
+  // It cannot quarantine a message by itself and is suppressed for OTP mail.
+  AI_LANGUAGE_SUSPICIOUS: -6,
+  AI_LANGUAGE_HIGH: -12,
   // New in v0.18.1: an extra penalty applied once evidence lands in 2+
   // independent categories (sender / content / links / attachments) rather
   // than just one — see the changelog note above for why.
@@ -158,12 +169,21 @@ function scanContentRisk(text) {
 }
 
 function severityLabel(score) {
-  if (score >= 80) return "Low";
-  if (score >= 40) return "Moderate";
+  if (score >= 85) return "Low";
+  if (score >= 45) return "Moderate";
   return "High";
 }
 
-function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
+function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag, isTrustedMessage = false) {
+  if (isTrustedMessage && outcome === "SAFE_INBOX") {
+    return { icon: "✅", title: "Message trusted", message: "You chose to trust this specific message because Outlook did not expose a reusable sender address." };
+  }
+  if (isTrustedMessage && outcome === "WARNING_BANNER") {
+    return { icon: "⚠️", title: "Trusted message with caution", message: "The partial-scan penalty was removed, but message-level risk signals remain." };
+  }
+  if (isTrustedMessage && outcome === "QUARANTINE") {
+    return { icon: "🚫", title: "Strong risk remains", message: "The message is revealed by your choice, but dangerous content, links or attachments still produced a high-risk score." };
+  }
   if (isKnownContact && outcome === "SAFE_INBOX") {
     return { icon: "✅", title: "Trusted contact", message: "This sender is in your known contacts list." };
   }
@@ -217,7 +237,7 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag) {
  * }
  */
 function computeTrustScore(signals) {
-  const summary = { sender: [], content: [], links: [], attachments: [], platform: [] };
+  const summary = { sender: [], content: [], ai: [], links: [], attachments: [], platform: [] };
   const stats = {
     linksScanned: signals.linkSignals?.linksScanned ?? 0,
     linksFlagged: 0,
@@ -228,12 +248,24 @@ function computeTrustScore(signals) {
     contentPhraseCount: 0,
     attachmentsScanned: signals.attachmentSignals?.attachmentsScanned ?? 0,
     attachmentsFlagged: 0,
+    identityMismatchCount: 0,
+    unicodeConfusableCount: signals.typosquat?.unicodeEvidence?.characters?.length || 0,
     // This extension can inspect DNS posture, not the raw message's
     // Authentication-Results header. "published" therefore means that the
     // domain advertises SPF; it must never be presented as a per-message pass.
     spfStatus: signals.dkimSpfPass === true ? "published" : signals.dkimSpfPass === false ? "fail" : "unknown",
     dmarcStatus: signals.dmarc && signals.dmarc.published === true ? (signals.dmarc.policy || "published") : signals.dmarc && signals.dmarc.published === false ? "fail" : "unknown",
     dkimStatus: "unavailable",
+    messageAuthAvailable: !!signals.messageAuthentication?.available,
+    messageAuthProvider: signals.messageAuthentication?.provider || null,
+    messageAuthSource: signals.messageAuthentication?.source || null,
+    messageSpfStatus: signals.messageAuthentication?.spf || "unavailable",
+    messageDkimStatus: signals.messageAuthentication?.dkim || "unavailable",
+    messageDmarcStatus: signals.messageAuthentication?.dmarc || "unavailable",
+    aiAvailable: !!signals.aiClassification?.available,
+    aiProbability: typeof signals.aiClassification?.probability === "number" ? signals.aiClassification.probability : null,
+    aiProbabilityPercent: typeof signals.aiClassification?.probabilityPercent === "number" ? signals.aiClassification.probabilityPercent : null,
+    aiBand: signals.aiClassification?.band || "unavailable",
     severity: "Low"
   };
 
@@ -243,12 +275,56 @@ function computeTrustScore(signals) {
     summary.platform.push({ label: "Sender is trusted; sender-reputation penalties skipped, but message content remains protected", delta: 0 });
   }
 
-  if (signals.senderAddressUnavailable) {
+  if (signals.isTrustedMessage) {
+    summary.platform.push({ label: "This specific Outlook message was trusted; the hidden sender address was not saved as a reusable contact", delta: 0 });
+  }
+
+  if (signals.senderAddressUnavailable && !signals.isTrustedMessage) {
     score += SCORE_WEIGHTS.UNRESOLVED_SENDER_ADDRESS;
     summary.sender.push({
       label: "Outlook did not expose the sender email address in this layout; content, links and attachments were still scanned",
       delta: SCORE_WEIGHTS.UNRESOLVED_SENDER_ADDRESS
     });
+  }
+
+  // Display-name and visible Reply-To evidence is local and message-specific.
+  // It remains active for trusted senders because a trusted account can be
+  // compromised or renamed. Several identity clues may describe the same
+  // deception, so their combined penalty is capped to avoid double counting.
+  const identity = signals.senderIdentity;
+  if (identity) {
+    let identityPenalty = 0;
+    let identityFindings = 0;
+    if (identity.claimedBrandMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.DISPLAY_NAME_BRAND_MISMATCH;
+      identityFindings += 1;
+      summary.sender.push({
+        label: `Display name claims "${identity.claimedBrandMismatch.alias}" but the sender domain is ${identity.claimedBrandMismatch.senderDomain}, not ${identity.claimedBrandMismatch.officialDomain}`,
+        delta: null
+      });
+    }
+    if (identity.displayedAddressMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.DISPLAYED_ADDRESS_MISMATCH;
+      identityFindings += 1;
+      summary.sender.push({
+        label: `Displayed address ${identity.displayedAddressMismatch.displayedEmail} does not match the actual sender ${identity.displayedAddressMismatch.actualEmail}`,
+        delta: null
+      });
+    }
+    if (identity.replyToMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.REPLY_TO_DOMAIN_MISMATCH;
+      identityFindings += 1;
+      summary.sender.push({
+        label: `Replies would go to ${identity.replyToMismatch.replyToEmail}, a different domain from ${identity.replyToMismatch.senderEmail}`,
+        delta: null
+      });
+    }
+    if (identityFindings > 0) {
+      const appliedIdentityPenalty = Math.max(identityPenalty, SCORE_WEIGHTS.SENDER_IDENTITY_RISK_CAP);
+      score += appliedIdentityPenalty;
+      stats.identityMismatchCount = identityFindings;
+      summary.sender.push({ label: "Combined sender-identity mismatch risk applied to score", delta: appliedIdentityPenalty });
+    }
   }
 
   // Evidence-based, not platform-deferred: the mail platform's own spam flag
@@ -260,6 +336,35 @@ function computeTrustScore(signals) {
   if (signals.nativeSpamFlag) {
     score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
     summary.platform.push({ label: "Also flagged as spam by the mail platform (minor signal, not decisive on its own)", delta: SCORE_WEIGHTS.NATIVE_SPAM_FLAG });
+  }
+
+  // Optional provider Verified Header Mode. These are the mail provider's
+  // delivery-time results from a provider-attributable Authentication-Results header, not a
+  // claim made by the sender and not independent DKIM cryptography by A.E.G.I.S.
+  // DMARC is decisive here because it already evaluates aligned SPF and/or
+  // DKIM: when DMARC passes, one failed path can be a normal forwarding result.
+  const messageAuth = signals.messageAuthentication;
+  if (messageAuth?.available) {
+    const providerName = messageAuth.provider || "Mail provider";
+    let messageAuthPenalty = 0;
+    let messageAuthLabel = null;
+    if (messageAuth.dmarc === "fail") {
+      messageAuthPenalty = SCORE_WEIGHTS.MESSAGE_DMARC_FAIL;
+      messageAuthLabel = `${providerName} reports that this message failed DMARC alignment`;
+    } else if (messageAuth.dmarc !== "pass") {
+      const pathFailures = [messageAuth.spf, messageAuth.dkim].filter(status => status === "fail").length;
+      if (pathFailures >= 2) {
+        messageAuthPenalty = SCORE_WEIGHTS.MESSAGE_BOTH_PATHS_FAIL;
+        messageAuthLabel = `${providerName} reports that both SPF and DKIM authentication paths failed`;
+      } else if (pathFailures === 1) {
+        messageAuthPenalty = SCORE_WEIGHTS.MESSAGE_SINGLE_PATH_FAIL;
+        messageAuthLabel = `${providerName} reports a ${messageAuth.spf === "fail" ? "SPF" : "DKIM"} failure; DMARC result was unavailable`;
+      }
+    }
+    if (messageAuthPenalty < 0) {
+      score += messageAuthPenalty;
+      summary.sender.push({ label: messageAuthLabel, delta: messageAuthPenalty });
+    }
   }
 
   if (!signals.isKnownContact && !signals.senderAddressUnavailable && signals.dkimSpfPass === false) {
@@ -277,8 +382,12 @@ function computeTrustScore(signals) {
 
   if (!signals.isKnownContact && signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {
     score += SCORE_WEIGHTS.TYPOSQUAT_MATCH;
+    const unicodeCharacters = signals.typosquat.unicodeEvidence?.characters || [];
+    const unicodeDetail = unicodeCharacters.length
+      ? `; UTS #39 found ${unicodeCharacters.slice(0, 3).map(item => `${item.character} (${item.codePoint}) -> ${item.mappedAs}`).join(", ")}`
+      : "";
     summary.sender.push({
-      label: `Sender domain is a likely typosquat of ${signals.typosquat.brand} (${Math.round(signals.typosquat.score * 100)}% similar)`,
+      label: `Sender domain is a likely typosquat of ${signals.typosquat.brand} (${Math.round(signals.typosquat.score * 100)}% similar)${unicodeDetail}`,
       delta: SCORE_WEIGHTS.TYPOSQUAT_MATCH
     });
   } else if (!signals.isKnownContact && signals.brandImpersonation && signals.brandImpersonation.matched) {
@@ -317,6 +426,24 @@ function computeTrustScore(signals) {
       label: `${matchedPhrases.length} promotional/scam phrase(s) matched: "${matchedPhrases.slice(0, 3).join('", "')}"${matchedPhrases.length > 3 ? ", …" : ""}`,
       delta: penalty
     });
+  }
+
+  const ai = signals.aiClassification;
+  if (ai?.available && typeof ai.probability === "number") {
+    const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round(ai.probability * 1000) / 10;
+    const terms = (ai.strongestPhishingTerms || []).slice(0, 3).map(item => item.term).filter(Boolean);
+    const explanation = terms.length ? `; strongest terms: ${terms.join(", ")}` : "";
+    if (signals.isLikelyOtp) {
+      summary.ai.push({ label: `Local ML phishing-language estimate: ${percent}%${explanation}. No score deduction because this message appears to be an OTP.`, delta: 0 });
+    } else if (ai.band === "high" || ai.probability >= 0.95) {
+      score += SCORE_WEIGHTS.AI_LANGUAGE_HIGH;
+      summary.ai.push({ label: `Local ML found high-risk phishing language (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_HIGH });
+    } else if (ai.band === "suspicious" || ai.probability >= 0.75) {
+      score += SCORE_WEIGHTS.AI_LANGUAGE_SUSPICIOUS;
+      summary.ai.push({ label: `Local ML found suspicious phishing language (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_SUSPICIOUS });
+    } else if (ai.probability >= 0.50) {
+      summary.ai.push({ label: `Local ML phishing-language estimate: ${percent}% (informational; no score deduction)${explanation}`, delta: 0 });
+    }
   }
 
   const ls = signals.linkSignals;
@@ -361,7 +488,11 @@ function computeTrustScore(signals) {
     for (const d of ls.typosquatDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_TYPOSQUAT;
       flaggedCount += 1;
-      summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)`, delta: null });
+      const unicodeCharacters = d.unicodeEvidence?.characters || [];
+      const unicodeDetail = unicodeCharacters.length
+        ? `; UTS #39 found ${unicodeCharacters.slice(0, 3).map(item => `${item.character} (${item.codePoint}) -> ${item.mappedAs}`).join(", ")}`
+        : "";
+      summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)${unicodeDetail}`, delta: null });
     }
     for (const d of ls.impersonationDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_BRAND_IMPERSONATION;
@@ -442,12 +573,21 @@ function computeTrustScore(signals) {
 
   stats.severity = severityLabel(score);
 
-  const breakdown = [...summary.sender, ...summary.content, ...summary.links, ...summary.attachments, ...summary.platform];
+  const breakdown = [...summary.sender, ...summary.content, ...summary.ai, ...summary.links, ...summary.attachments, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, signals.isKnownContact, false);
+  const verdict = buildVerdict(outcome, summary, signals.isKnownContact, false, signals.isTrustedMessage);
 
-  return { score, outcome, breakdown, summary, verdict, stats, isKnownContact: !!signals.isKnownContact };
+  return {
+    score, outcome, breakdown, summary, verdict, stats,
+    isKnownContact: !!signals.isKnownContact,
+    isTrustedMessage: !!signals.isTrustedMessage,
+    messageAuthentication: signals.messageAuthentication || null,
+    aiClassification: signals.aiClassification || null,
+    linkSignals: signals.linkSignals || null,
+    senderIdentity: signals.senderIdentity || null,
+    unicodeEvidence: signals.typosquat?.unicodeEvidence || null
+  };
 }
 
 /**
@@ -471,6 +611,28 @@ function computeQuickScore(signals) {
   if (signals.nativeSpamFlag) {
     score += SCORE_WEIGHTS.NATIVE_SPAM_FLAG;
     notes.push("Also platform-flagged as spam");
+  }
+
+  const identity = signals.senderIdentity;
+  if (identity) {
+    let identityPenalty = 0;
+    let identityFindings = 0;
+    if (identity.claimedBrandMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.DISPLAY_NAME_BRAND_MISMATCH;
+      identityFindings += 1;
+    }
+    if (identity.displayedAddressMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.DISPLAYED_ADDRESS_MISMATCH;
+      identityFindings += 1;
+    }
+    if (identity.replyToMismatch?.matched) {
+      identityPenalty += SCORE_WEIGHTS.REPLY_TO_DOMAIN_MISMATCH;
+      identityFindings += 1;
+    }
+    if (identityFindings > 0) {
+      score += Math.max(identityPenalty, SCORE_WEIGHTS.SENDER_IDENTITY_RISK_CAP);
+      notes.push(`${identityFindings} sender-identity mismatch${identityFindings > 1 ? "es" : ""}`);
+    }
   }
 
   if (!signals.isKnownContact && signals.typosquat && signals.typosquat.score >= TYPOSQUAT_SIMILARITY_THRESHOLD) {

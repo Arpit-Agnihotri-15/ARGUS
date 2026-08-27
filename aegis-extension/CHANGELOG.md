@@ -1,9 +1,179 @@
 # A.E.G.I.S. — Change Log
 
+## v0.30.0 — Dashboard connection and redesigned trust meter
+
+- Added persistent header and About-tab actions that open the official A.E.G.I.S. dashboard at `https://argus-theta-three.vercel.app/` in a new tab.
+- Replaced the conventional semicircle gauge with the requested separated red, amber and green curved meter and score-driven needle.
+- Preserved the existing trust-score bands and verdict colours; this is a presentation change, not a scoring change.
+
+## v0.29.1 — Edge teammate interoperability fixes
+
+- Outlook Verified Header Mode now follows successful Graph search pagination up to a strict 100-record ceiling when generic subjects produce more than ten matches; ambiguity is still refused rather than guessed.
+- Added `geeksforgeeks.org` and `leetcode.com` to the protected-brand domain set, so demo lookalikes such as `gekforgeks.org` are scored and intercepted by Protected Click.
+- Clarified that unrestricted Gmail OAuth requires publishing the Google consent screen; an unpacked extension cannot bypass Google's test-user policy.
+
+## v0.29.0 — Trained local AI phishing-language classifier
+
+- Added a reproducibly trained TF-IDF + Logistic Regression classifier with 12,000 browser-exported features.
+- Runs inference fully inside the extension; email text is not sent to a hosted AI service.
+- Added an explainable AI panel with probability band and strongest phishing-language features.
+- Added conservative score fusion: below 75% is informational, AI-only risk is capped at -12, OTP deductions are suppressed, and AI alone cannot quarantine or warn.
+- Added holdout metrics, five-fold cross-validation results, a model card, browser/Python parity fixtures and safety regression tests.
+- Included AI evidence in local JSON and PDF forensic reports with an explicit non-attribution limitation.
+
+## v0.28.6 — Local PDF report and organization-policy guidance
+
+- Added a real PDF 1.4 forensic scan report generated entirely inside the extension, while retaining JSON export.
+- Reports include a report ID, timestamp, score, coverage, authentication posture, deductions, observed indicators and explicit evidentiary limitations.
+- Added a clear organization-policy message when a work or college Microsoft tenant requires administrator approval; Standard Mode remains available.
+- Added deterministic PDF and packaging regressions.
+
+## v0.28.5 — Personal Outlook malformed-ID recovery
+
+- Fixed teammate/personal Outlook accounts that connected successfully but still returned Microsoft Graph `400 (ErrorInvalidIdMalformed)` because Exchange RequestBroker also rejected the `$search` recovery request.
+- Added a second metadata-only recovery route that inspects at most 100 recent message records (two pages of 50), then applies the existing exact subject/sender match locally.
+- Refuses to guess if the bounded window is exhausted or more than one exact candidate remains.
+- Preserved delegated `Mail.ReadBasic`, session-only tokens, and the no-body, no-preview, no-attachment privacy boundary.
+
+## v0.28.4 — Outlook RequestBroker URI compatibility
+
+- Fixed Microsoft Graph `RequestBroker--ParseUri` errors returned for another Outlook Web/Exchange URL-ID format.
+- Treats both `ErrorInvalidIdOperation` and `RequestBroker--ParseUri` as incompatible Outlook URL identifiers and activates the safe metadata fallback for either one.
+- Replaced the tenant-sensitive OData subject filter with Microsoft Graph's documented mail `$search` syntax, optionally narrowed by the visible sender.
+- Keeps strict local exact-subject/sender matching and the 10-record cap, so a broader provider search result is never accepted by approximation.
+- Kept the same `Mail.ReadBasic` permission and existing no-body, no-attachment and session-token privacy boundaries.
+
+## v0.28.3 — Safe Outlook message-ID resolution fallback
+
+- Fixed `ErrorInvalidIdOperation` for Outlook Web URLs whose Exchange/OWA ID is neither a normal Graph REST ID nor directly usable as an immutable Graph ID.
+- Added an exact-subject Microsoft Graph fallback under the existing delegated `Mail.ReadBasic` permission, selecting only ID, subject, sender, From, Reply-To and received time for at most 10 matches.
+- Requires a unique subject/sender match when possible and refuses to guess when multiple messages remain; provider authentication results can never be silently attached to an ambiguous email.
+- Added a separate privacy-log event for the fallback metadata request. Subjects, addresses, message IDs and response content are never stored in that log.
+- Kept message body, preview, attachments, full `Mail.Read`, profile-directory permissions, `offline_access`, client secrets and refresh tokens out of scope.
+
+## v0.28.2 — Outlook Web immutable-ID compatibility
+
+- Fixed Microsoft Graph status 400 on Outlook Web tenants that expose an immutable Exchange message ID instead of Graph's normal REST ID.
+- The selected-message lookup now retries once with Microsoft's official `Prefer: IdType="ImmutableId"` request header.
+- Failure messages now include only Graph's sanitized error code, never the message ID or response contents, making tenant-specific diagnosis clearer without leaking metadata.
+- Kept the same `Mail.ReadBasic` permission; no broader profile, mailbox or ID-translation permission was added.
+
+## v0.28.1 — Configured Outlook OAuth team release
+
+- Added the public Microsoft Entra Application (client) ID registered for A.E.G.I.S.'s permanent Chrome extension redirect URI.
+- Removed the Outlook setup placeholder so teammates can use **Connect Outlook** after loading the same packaged extension.
+- Preserved delegated `Mail.ReadBasic`, PKCE S256, session-only access-token storage and the no-client-secret design.
+- Added release regressions that reject an unfinished placeholder, an unexpected Microsoft client ID, full `Mail.Read` and `offline_access`.
+
+## v0.28.0 — Optional Outlook Verified Header Mode (setup build)
+
+- Added optional Microsoft Graph OAuth for Outlook Web using Authorization Code + PKCE and the minimal delegated `Mail.ReadBasic` permission.
+- Standard Mode remains fully usable without Microsoft sign-in; verified mode is an explicit user choice.
+- Requests only the currently open Graph message's sender, Reply-To and internet-message headers—never body, body preview or attachments.
+- Added trusted Microsoft `Authentication-Results` parsing and a separate provider SPF/DKIM/DMARC card; A.E.G.I.S. does not claim independent DKIM cryptography.
+- Repairs Outlook Partial scans when Microsoft Graph supplies the authoritative sender address, then applies normal DNS posture, domain-age and sender-identity checks.
+- Added direct sender/Reply-To consistency analysis from provider metadata while keeping raw headers out of saved results.
+- Uses PKCE S256, OAuth state validation and session-only access-token storage. No client secret, refresh token or `offline_access` scope is used.
+- Added Connect, Reconnect and Disconnect controls plus a Microsoft Graph entry in the privacy activity log.
+- Added deterministic Outlook-provider tests and release regressions for minimal scope, PKCE, spoofed-header rejection, session storage and privacy boundaries.
+- This setup build intentionally retains a Microsoft public client-ID placeholder; follow `MICROSOFT_OAUTH_SETUP.md` before testing Outlook sign-in.
+
+## v0.27.3 — Stable team OAuth configuration
+
+- Added the Google Chrome Extension OAuth Client ID registered for the permanent team extension ID `feblkjonnopmmcojjidcnakbpdpkmajh`.
+- Removed the setup placeholder so Gmail Verified Header Mode can be connected on teammates' computers.
+- Added a release regression that rejects the old path-bound Client ID, an unfinished placeholder or an unexpected OAuth Client ID.
+- Preserved the metadata-only Gmail permission and the optional Standard Mode fallback.
+
+## v0.27.2 — Permanent team extension ID
+
+- Added a public manifest key so unpacked installs use the permanent extension ID `feblkjonnopmmcojjidcnakbpdpkmajh` on every teammate's computer and folder path.
+- Removed the earlier path-bound OAuth Client ID, which worked only with the original developer's temporary unpacked extension ID.
+- Added a cryptographic regression that derives the extension ID from the packaged public key and fails if a future edit changes it.
+- Kept private key material out of the project; the manifest contains only the public key used by Chrome to derive the stable ID.
+- OAuth remains in Setup Required state until a replacement Chrome Extension OAuth Client is created for the permanent ID.
+
+## v0.27.1 — OAuth client configuration
+
+- Added the team's public Google Chrome Extension OAuth Client ID to the manifest so Gmail Verified Header Mode can open the consent flow.
+- Kept the only requested Gmail permission as `gmail.metadata`; no client secret, password, token or authorization code is packaged.
+- Added a release regression confirming the configured Client ID and metadata-only scope are present.
+- Documented the requirement to update the same unpacked extension folder so its Google-registered Chrome extension ID stays unchanged.
+
+## v0.27.0 — Optional Gmail Verified Header Mode
+
+- Added explicit, optional Google OAuth through Chrome Identity using only `gmail.metadata`; Standard Mode remains fully usable without login.
+- Added direct Gmail API metadata requests for selected `Authentication-Results`, `Received-SPF` and `DKIM-Signature` headers without requesting the email body or raw MIME.
+- Accepts provider authentication results only from a trusted `google.com` authserv-id, preventing a sender-injected Authentication-Results header from being trusted.
+- Added a separate per-message SPF/DKIM/DMARC card so DNS posture and actual Gmail delivery results cannot be confused.
+- Added DMARC-aware scoring: a DMARC failure is a strong signal, while an individual SPF failure is not penalized when DMARC passes through aligned DKIM (common with forwarding).
+- Added Connect, Reconnect and **Disconnect & revoke** controls; A.E.G.I.S. does not store OAuth tokens itself.
+- Extended the Privacy Activity Log to reveal each opt-in Gmail metadata lookup while recording no message id, address, subject, body, original header or token.
+- Kept the original header out of saved scan results; only the small status summary and trusted provider name are retained.
+- Added deterministic tests for trusted-provider selection, sender-injected header rejection, DMARC-aware scoring, metadata-only permissions and privacy-field filtering.
+- Aligned the Low/Moderate/High severity labels with the existing 85/45 score bands.
+
+## v0.26.0 — Protected Link Click Guard
+
+- Added a client-side warning dialog that intercepts risky email links before navigation.
+- Shows the actual destination hostname and plain-English reasons such as disguised anchor text, shorteners, raw IPs, punycode, suspicious TLDs, brand lookalikes and young domains.
+- Provides **Cancel** and **Continue anyway** controls; safe links remain untouched.
+- Covers ordinary clicks and middle-click/auxiliary navigation on risky links in Gmail and accessible Outlook message frames.
+- Added per-link risk evidence to the explainable analysis result without adding OAuth, server dependencies or new permissions.
+- Rebuilt the trust meter from one continuous SVG arc with clean internal joins, fixing the distorted segmented shape while preserving the exact 45/85 thresholds.
+- Added automated regressions for per-link reasons, click interception, packaged dialog styling and the repaired meter geometry.
+
+## v0.25.2 — score-band, popup rescan and trust-list consistency
+
+- Aligned both trust-meter visuals with the scoring engine: 0–44 red/Quarantine, 45–84 amber/Warning and 85–100 green/Safe.
+- Manual popup rescans now return and render the exact fresh Outlook result instead of waiting for a storage update that could leave the previous score visible.
+- Added a **Trusted Outlook messages** list in Settings with individual Remove Trust controls for Partial-scan messages whose real sender address is unavailable.
+- Kept message-specific trust separate from reusable Trusted Senders so a spoofable display name is never treated as an email address.
+- Added source regressions for the gauge thresholds, direct rescan result and message-trust management UI.
+
+## v0.25.1 — Outlook hidden-address trust hotfix
+
+- Fixed the remaining Outlook trust failure when the reading pane exposes only a display name and A.E.G.I.S. must run a Partial scan.
+- Replaced unsafe pseudo-sender trust with a message-specific override, clearly labelled **Trust this message**.
+- A trusted partial message now removes the unresolved-address penalty and rescans immediately, while risky content, links and attachment deductions remain active.
+- Trusted-message overrides are capped locally and can be undone from the current popup result.
+- Added a deterministic regression reproducing the exact Outlook-only path that Gmail never enters.
+
+## v0.25.0 — Outlook trust refresh and Privacy Activity Log
+
+- Fixed Outlook retaining a pre-trust quarantine score after **Trust this sender** and Rescan.
+- Every full scan now rereads the trusted-sender list immediately before scoring instead of using the value captured when the message first opened.
+- Trusting a sender now normalizes the address, invalidates only that sender's cached result and triggers an immediate fresh scan.
+- Outlook's cache-first rendering refuses to display a stale untrusted result for a sender who is currently trusted.
+- Added a Privacy tab that shows A.E.G.I.S.-initiated on-device scans and domain-only DNS/RDAP lookups.
+- Privacy events use a strict field allow-list: body text, subjects, email addresses and full URLs cannot be stored, and the log is capped at 100 entries.
+- Added deterministic regressions for trust-state refresh, cache invalidation, privacy field filtering and service-worker registration.
+
+## v0.24.1 — Chrome service-worker registration hotfix
+
+- Removed a duplicate global UTS #39 identifier declaration that prevented Chrome's Manifest V3 service worker from registering (`Status code: 15`).
+- Added a Chrome-style shared-script-scope regression test so Node's module isolation cannot hide this class of browser loading error again.
+
+## v0.24.0 — sender identity and full Unicode UTS #39
+
+- Added local display-name versus actual-address brand checks for common impersonation attacks.
+- Added best-effort visible Reply-To mismatch detection in Gmail and Outlook Web; documentation clearly separates this from future authoritative raw-header access.
+- Replaced the compact hand-written homoglyph table with the packaged official Unicode UTS #39 v17.0.0 mapping (6,565 entries).
+- Added character-level Unicode evidence, including the deceptive character, code point and UTS #39 mapping, to explainable sender/link findings and JSON exports.
+- Added capped sender-identity scoring so several clues can reinforce one another without repeatedly penalising the same deception.
+- Added deterministic identity, legitimate-subdomain, Reply-To and UTS #39 regression tests.
+
+## v0.23.1 — stale-context and retry hotfix
+
+- Stops an old Gmail/Outlook content script quietly after an unpacked-extension reload, preventing one `Extension context invalidated` error per inbox row.
+- Converts genuine background-scanner failures into the visible retryable failure UI instead of leaving the interface stuck on Scanning.
+- Matches stored scan failures by both sender and subject so an old error is not shown for another message from the same sender.
+- Handles failed manual-scan messages in the popup and prevents a subject-specific rescan from falling back to the wrong message in a thread.
+
 ## v0.23.0 — coverage, recovery and reporting
 
 - Added Full, Trusted-sender and Partial scan coverage cards with completed/unavailable checks.
-- Added measured end-to-end scan duration to every fresh result.
+- Added measured background-analysis duration to every fresh result.
 - Added **Remove trust** directly on the current trusted-email result with automatic rescan.
 - Added visible failed-scan headers, popup retry controls and privacy-redacted copyable diagnostics.
 - Added per-entry Delete and Clear Current Zone controls for Danger/Moderate Zones.
@@ -43,7 +213,7 @@
 Client-side, privacy-preserving anti-phishing membrane pipeline for Gmail and Outlook Web.
 Formerly "Zero-Trust Phishing Defense."
 
-**Current version: 0.19.0** — the single source of truth for this is `manifest.json`'s
+**Current version: 0.28.6** — the single source of truth for this is `manifest.json`'s
 `"version"` field. Everything else that shows a version (the popup's About tab, this
 changelog) is either read live from that field or kept manually in sync with it — see
 "Keeping versions in sync," below, for why this drifted before and how it's now enforced.
@@ -675,7 +845,7 @@ and a colored banner appear for anything scoring below 80.
 |---|---|---|
 | M0 — Local whitelist | `content.js` (`getContactWhitelist`) | Reads from `chrome.storage.local.contactWhitelist` — currently empty by default, add entries to test the bypass |
 | M1 — SPF/DMARC auth | `lib/doh.js` | Checks SPF + DMARC TXT records via DoH. **DKIM is not verified** — a browser extension reads the rendered DOM, not raw MIME headers, so the cryptographic `DKIM-Signature` isn't available client-side. Fixable via the Gmail/Graph API's raw-message fetch + a DKIM verification library — real work, not yet built (see the "further ideas" note this section used to lack: this is a legitimate Phase-4+ item) |
-| M2 — Visual similarity | `lib/levenshtein.js`, `lib/confusables.js` | Simplified confusables map — expand with the official UTS #39 table for full coverage |
+| M2 — Visual similarity | `lib/levenshtein.js`, `lib/uts39-data.js`, `lib/confusables.js` | Full packaged Unicode UTS #39 v17.0.0 mapping plus typosquat and brand-domain comparison |
 | M3 — Domain age | `lib/rdap.js` | Uses `rdap.org` as a public bootstrap, with sanity-checks (added in v0.8, see changelog) against a known bug where a parent/TLD-level RDAP record was mistaken for the queried domain's own record |
 | Trust score engine | `lib/trustScore.js` | See "Scoring formula," above, for the current weight table — don't copy weights into prose elsewhere; point at this file instead |
 
@@ -702,6 +872,6 @@ and a colored banner appear for anything scoring below 80.
 
 ## Known limitations (say these proactively to judges — see your pitch deck's "Refined Solutions" slides)
 
-- SPF-only check, not full DKIM alignment (needs Gmail/Graph API — Phase 2+ stretch goal)
+- Standard Mode checks DNS posture; v0.27 can additionally show Gmail's provider results after optional OAuth, while Outlook message-level results remain future work
 - RDAP calls may fail for some TLDs due to CORS (rdap.org bootstrap mitigates most common ones for the demo)
-- Confusables map is a hackathon-scale subset, not the full Unicode table
+- Reply-To remains best-effort visible-header evidence; v0.27's Gmail OAuth mode intentionally requests authentication-result headers only

@@ -1,17 +1,22 @@
 /**
  * Membrane 2 (part 2): Domain Visual Similarity & Typosquatting Filter
  *
- * Full UTS #39 confusables data is a large external table (thousands of
- * Unicode mappings maintained by the Unicode Consortium). For the hackathon
- * prototype, this file ships a compact "skeleton" map covering the
- * characters actually seen in real typosquatting campaigns. Swap
- * CONFUSABLES_MAP for the official confusablesSummary.txt table
- * (https://www.unicode.org/Public/security/latest/confusables.txt) post-hackathon
- * for full coverage.
+ * v0.24 packages the official Unicode Consortium confusables.txt mappings
+ * (UTS #39 v17.0.0) in lib/uts39-data.js. The table is generated at build
+ * time and used locally at runtime: no lookup server, telemetry or new
+ * extension permission is required.
  */
 if (typeof module !== "undefined" && typeof similarity === "undefined") {
   var { similarity } = require("./levenshtein.js");
 }
+// Node tests load each file as its own module, while Chrome loads classic
+// scripts into one shared global scope. Keep the Node fallback under a
+// uniquely named binding: declaring UTS39_CONFUSABLES_MAP here would collide
+// with the const already created by uts39-data.js in Chrome and prevent the
+// service worker from registering.
+const AEGIS_NODE_UTS39_DATA = typeof module !== "undefined"
+  ? require("./uts39-data.js")
+  : null;
 
 /**
  * BUG FIX (round-7): xn--pypal-4ve.com — a real punycode homoglyph domain —
@@ -106,26 +111,63 @@ function decodeIdnHostname(hostname) {
     .join(".");
 }
 
-const CONFUSABLES_MAP = {
+// Defensive fallback retained for a malformed/incomplete package. Normal
+// builds always load the complete generated UTS #39 table before this file.
+const FALLBACK_CONFUSABLES_MAP = {
   "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
-  "rn": "m", "vv": "w", "cl": "d",
   "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", // Cyrillic look-alikes
   "\u0456": "i", "\u0455": "s",
   "I": "l", "l": "l", "O": "o"
 };
 
-// Multi-character sequences must be checked before single characters
-const MULTI_CHAR_KEYS = Object.keys(CONFUSABLES_MAP).filter(k => k.length > 1);
+function activeConfusablesMap() {
+  if (AEGIS_NODE_UTS39_DATA?.UTS39_CONFUSABLES_MAP) return AEGIS_NODE_UTS39_DATA.UTS39_CONFUSABLES_MAP;
+  if (typeof UTS39_CONFUSABLES_MAP !== "undefined" && UTS39_CONFUSABLES_MAP) return UTS39_CONFUSABLES_MAP;
+  return FALLBACK_CONFUSABLES_MAP;
+}
+
+function activeUts39Version() {
+  if (AEGIS_NODE_UTS39_DATA?.UTS39_CONFUSABLES_VERSION) return AEGIS_NODE_UTS39_DATA.UTS39_CONFUSABLES_VERSION;
+  if (typeof UTS39_CONFUSABLES_VERSION !== "undefined") return UTS39_CONFUSABLES_VERSION;
+  return "fallback";
+}
 
 function toSkeleton(domain) {
-  let s = decodeIdnHostname(domain).toLowerCase();
-  for (const key of MULTI_CHAR_KEYS) {
-    s = s.split(key).join(CONFUSABLES_MAP[key]);
+  const map = activeConfusablesMap();
+  const normalized = decodeIdnHostname(domain).normalize("NFD").toLowerCase();
+  let skeleton = "";
+  for (const ch of normalized) {
+    skeleton += map[ch] || ch;
   }
-  return s
-    .split("")
-    .map(ch => CONFUSABLES_MAP[ch] || ch)
-    .join("");
+  return skeleton.normalize("NFD").toLowerCase();
+}
+
+function codePointLabel(ch) {
+  return `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/**
+ * Returns character-level evidence suitable for an explanation panel.
+ * Only non-ASCII characters are listed so ordinary ASCII skeleton mappings
+ * (for example "m" -> "rn" in UTS #39) do not create noisy warnings.
+ */
+function analyzeUnicodeConfusables(hostname) {
+  const map = activeConfusablesMap();
+  const decoded = decodeIdnHostname(hostname || "");
+  const characters = [];
+  for (const ch of decoded.normalize("NFD")) {
+    const mapped = map[ch];
+    if (ch.codePointAt(0) <= 0x7F || !mapped || mapped === ch) continue;
+    characters.push({ character: ch, codePoint: codePointLabel(ch), mappedAs: mapped });
+  }
+  return {
+    source: hostname || "",
+    decoded,
+    skeleton: toSkeleton(hostname || ""),
+    uts39Version: activeUts39Version(),
+    characters: characters.slice(0, 12),
+    hasUnicodeConfusables: characters.length > 0
+  };
 }
 
 // Expanded seed list of commonly-impersonated brands. Still not exhaustive —
@@ -140,7 +182,8 @@ const PROTECTED_BRAND_DOMAINS = [
   "walmart.com", "target.com", "irs.gov", "usps.com",
   "fedex.com", "ups.com", "dhl.com", "hdfcbank.com",
   "icicibank.com", "sbi.co.in", "coinbase.com", "binance.com",
-  "steamcommunity.com", "steampowered.com"
+  "steamcommunity.com", "steampowered.com",
+  "geeksforgeeks.org", "leetcode.com"
 ];
 
 /**
@@ -148,14 +191,28 @@ const PROTECTED_BRAND_DOMAINS = [
  * similarity() comes from levenshtein.js — load that script first.
  */
 function checkTyposquat(senderDomain) {
+  const rawDomain = (senderDomain || "").toLowerCase();
+  // A protected brand's real domain or genuine subdomain must never be
+  // compared against another similar brand (for example usps.com vs
+  // ups.com). Without this early return, two legitimate protected brands
+  // can accidentally look like typosquats of one another.
+  if (PROTECTED_BRAND_DOMAINS.some(brand => rawDomain === brand || rawDomain.endsWith(`.${brand}`))) {
+    return { brand: null, score: 0, unicodeEvidence: null };
+  }
   const skeleton = toSkeleton(senderDomain);
   let best = { brand: null, score: 0 };
+  const unicodeEvidence = analyzeUnicodeConfusables(senderDomain);
 
   for (const brand of PROTECTED_BRAND_DOMAINS) {
     const brandSkeleton = toSkeleton(brand);
-    if (senderDomain === brand) continue; // exact match to a real brand domain isn't typosquatting
     const score = similarity(skeleton, brandSkeleton);
-    if (score > best.score) best = { brand, score };
+    if (score > best.score) {
+      best = {
+        brand,
+        score,
+        unicodeEvidence: unicodeEvidence.hasUnicodeConfusables ? unicodeEvidence : null
+      };
+    }
   }
   return best; // e.g. { brand: "amazon.com", score: 0.91 }
 }
@@ -194,6 +251,6 @@ function checkBrandImpersonation(hostname) {
 if (typeof module !== "undefined") {
   module.exports = {
     toSkeleton, checkTyposquat, checkBrandImpersonation, PROTECTED_BRAND_DOMAINS,
-    decodeIdnHostname, decodePunycodeLabel
+    decodeIdnHostname, decodePunycodeLabel, analyzeUnicodeConfusables
   };
 }

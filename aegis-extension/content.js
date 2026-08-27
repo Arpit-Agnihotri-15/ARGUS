@@ -162,6 +162,21 @@
 const DEBOUNCE_MS = 400;
 const isGmail = location.hostname === "mail.google.com";
 const isOutlook = location.hostname.startsWith("outlook.");
+let extensionContextInvalidated = false;
+const protectedLinkHandlers = new WeakMap();
+
+function isExtensionContextInvalidatedError(error) {
+  return /extension context invalidated|context invalidated/i.test(String(error && (error.message || error) || ""));
+}
+
+function stopStaleContentScript(error) {
+  if (!isExtensionContextInvalidatedError(error)) return false;
+  // An already-open mail tab keeps the old content script after an unpacked
+  // extension reload. Stop that stale copy without creating one Chrome error
+  // for every inbox row; refreshing the mail tab injects the new copy.
+  extensionContextInvalidated = true;
+  return true;
+}
 
 const OTP_SUBJECT_REGEX = /\b(otp|one[-\s]?time\s+(password|code|pin)|verification\s+code|security\s+code|auth(entication)?\s+code|2fa\s+code|login\s+code)\b/i;
 const OTP_BARE_CODE_REGEX = /\b\d{4,8}\b/;
@@ -210,6 +225,54 @@ function isOutlookJunkContext() {
 }
 
 // ---------- Open-message extraction ----------
+
+const AEGIS_EMAIL_PATTERN = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+
+function extractDisplayName(raw, email) {
+  const text = String(raw || "").replace(/^From:\s*/i, "").trim();
+  if (!text) return "";
+  const withoutAddress = email ? text.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "") : text;
+  return withoutAddress.replace(/[<>\"']/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function extractReplyToAddress(raw) {
+  const text = String(raw || "");
+  const labelIndex = text.search(/\breply-?to\b/i);
+  const relevantText = labelIndex >= 0 ? text.slice(labelIndex) : text;
+  return relevantText.match(AEGIS_EMAIL_PATTERN)?.[0]?.toLowerCase() || null;
+}
+
+// Standard Mode can only inspect Reply-To when the webmail UI exposes it in
+// the visible/expanded header. This is intentionally best-effort; optional
+// The current Gmail Verified Header Mode deliberately requests authentication
+// results only; authoritative Reply-To remains a future opt-in expansion.
+function extractVisibleReplyTo(containerEl, bodyEl) {
+  if (!containerEl) return null;
+  const candidates = Array.from(containerEl.querySelectorAll(
+    '[aria-label*="reply-to" i], [title*="reply-to" i], [data-tooltip*="reply-to" i], [data-testid*="replyTo" i]'
+  ));
+  for (const el of candidates) {
+    if (bodyEl && (bodyEl === el || bodyEl.contains?.(el))) continue;
+    const raw = el.getAttribute?.("aria-label") || el.getAttribute?.("title") ||
+      el.getAttribute?.("data-tooltip") || el.textContent || "";
+    const address = extractReplyToAddress(raw);
+    if (address) return address;
+  }
+
+  // Gmail's expanded-details table sometimes exposes Reply-To only as short
+  // visible text with no stable attribute. Keep this tightly constrained to
+  // short header-like nodes outside the message body to avoid matching a
+  // "reply to support@example.com" sentence inside the email itself.
+  const shortTextNodes = Array.from(containerEl.querySelectorAll("span, div, td"))
+    .filter(el => (!bodyEl || !bodyEl.contains?.(el)) && (el.textContent || "").length < 180);
+  for (const el of shortTextNodes) {
+    const raw = (el.textContent || "").trim();
+    if (!/\breply-?to\b/i.test(raw)) continue;
+    const address = extractReplyToAddress(raw);
+    if (address) return address;
+  }
+  return null;
+}
 
 // Issue #2 fix: try several body selector candidates, in order of
 // specificity, and pick the first one that actually contains real text.
@@ -300,6 +363,44 @@ function resolveMessageContainer(el) {
   return classNameGuess || el.parentElement;
 }
 
+// Gmail exposes the API-compatible legacy message id on the open message
+// wrapper. It is not message content; it is only the opaque identifier needed
+// to request selected metadata headers after the user explicitly enables
+// Gmail Verified Header Mode.
+function extractGmailMessageId(containerEl, senderEl) {
+  const candidates = [
+    containerEl,
+    containerEl?.closest?.("[data-legacy-message-id]"),
+    senderEl?.closest?.("[data-legacy-message-id]"),
+    containerEl?.querySelector?.("[data-legacy-message-id]"),
+    senderEl?.closest?.(".adn")?.querySelector?.("[data-legacy-message-id]")
+  ];
+  for (const candidate of candidates) {
+    const value = candidate?.getAttribute?.("data-legacy-message-id") || "";
+    if (/^[a-zA-Z0-9_-]{8,160}$/.test(value)) return value;
+  }
+  return null;
+}
+
+// Outlook Web places the currently open message's opaque ID after /id/ in
+// the reading-pane URL. It is used only after Outlook Verified Header Mode
+// is enabled, and is never written to the scan result or activity log.
+function extractOutlookMessageId() {
+  try {
+    for (const route of [location.pathname, location.hash]) {
+      const match = String(route || "").match(/\/id\/([^/?#]+)/i);
+      if (!match?.[1]) continue;
+      const value = decodeURIComponent(match[1]);
+      if (value.length >= 8 && value.length <= 2048 && !/[\s\u0000-\u001f\u007f]/.test(value)) {
+        return value;
+      }
+    }
+    return null;
+  } catch (error) {
+    return null;
+  }
+}
+
 // Issue #9 fix: Gmail renders more than one span.gD[email] for the same open
 // message — e.g. the compact header line plus the fuller recipient/sender
 // detail panel that Gmail lazily populates when the "to me ▾" expander is
@@ -334,8 +435,14 @@ function extractSendersGmail() {
       const subjectEl = document.querySelector("h2.hP");
       const subject = subjectEl?.textContent || "";
       const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
+      const email = el.getAttribute("email");
+      const senderLabel = (el.textContent || el.getAttribute("name") || "").trim();
       results.push({
-        email: el.getAttribute("email"),
+        email,
+        gmailMessageId: extractGmailMessageId(containerEl, el),
+        senderLabel,
+        senderDisplayName: extractDisplayName(senderLabel, email),
+        replyToEmail: extractVisibleReplyTo(containerEl, bodyEl),
         subject,
         containerEl,
         bodyEl,
@@ -847,7 +954,7 @@ function resolveOutlookMessageContainer(el, pane) {
 }
 
 function extractSendersOutlook() {
-  const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const emailPattern = AEGIS_EMAIL_PATTERN;
   const pane = findOutlookReadingPane();
   const candidates = findOutlookSenderCandidates();
   console.debug("[AEGIS] extractSendersOutlook: reading pane found:", !!pane, "sender candidate elements:", candidates.length);
@@ -869,7 +976,10 @@ function extractSendersOutlook() {
         .replace(/^From:\s*/i, "").trim());
       results.push({
         email: `unresolved-outlook:${subject.slice(0, 80)}`,
+        outlookMessageId: extractOutlookMessageId(),
         senderLabel,
+        senderDisplayName: extractDisplayName(senderLabel, null),
+        replyToEmail: extractVisibleReplyTo(pane, bodyEl),
         senderAddressUnavailable: true,
         subject,
         containerEl: pane,
@@ -919,6 +1029,10 @@ function extractSendersOutlook() {
 
       results.push({
         email: match[0],
+        outlookMessageId: extractOutlookMessageId(),
+        senderLabel: raw.trim(),
+        senderDisplayName: extractDisplayName(raw, match[0]),
+        replyToEmail: extractVisibleReplyTo(containerEl, bodyEl),
         subject,
         containerEl,
         bodyEl,
@@ -1055,6 +1169,20 @@ async function getContactWhitelist() {
   return new Set(contactWhitelist.map(e => e.toLowerCase()));
 }
 
+function getTrustedMessageKey(email, subject) {
+  return `${String(email || "").trim().toLowerCase()}|${normalizeSubject(subject)}`;
+}
+
+async function getTrustState(email, subject, senderAddressUnavailable = false) {
+  const { contactWhitelist = [], trustedMessageOverrides = [] } =
+    await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides"]);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  return {
+    isKnownContact: !senderAddressUnavailable && contactWhitelist.some(item => String(item).toLowerCase() === normalizedEmail),
+    isTrustedMessage: !!senderAddressUnavailable && trustedMessageOverrides.includes(getTrustedMessageKey(email, subject))
+  };
+}
+
 async function logToZone(email, subject, result) {
   if (result.outcome !== "QUARANTINE" && result.outcome !== "WARNING_BANNER") return;
   const key = result.outcome === "QUARANTINE" ? "dangerZoneLog" : "moderateZoneLog";
@@ -1090,9 +1218,9 @@ function buildScoreBar(score) {
   wrap.className = "pd-scorebar-wrap";
   wrap.innerHTML = `
     <svg viewBox="0 0 220 26" class="pd-scorebar" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="8" width="88" height="10" rx="5" fill="#c0392b" opacity="0.85"></rect>
-      <rect x="88" y="8" width="70" height="10" fill="#c9962c" opacity="0.85"></rect>
-      <rect x="158" y="8" width="62" height="10" rx="5" fill="#1e7d4b" opacity="0.85"></rect>
+      <rect x="0" y="8" width="99" height="10" rx="5" fill="#c0392b" opacity="0.85"></rect>
+      <rect x="99" y="8" width="88" height="10" fill="#c9962c" opacity="0.85"></rect>
+      <rect x="187" y="8" width="33" height="10" rx="5" fill="#1e7d4b" opacity="0.85"></rect>
       <circle cx="${Math.max(4, Math.min(216, score / 100 * 220))}" cy="13" r="7" fill="#182a4e" stroke="#fff" stroke-width="2"></circle>
       <text x="${Math.max(14, Math.min(200, score / 100 * 220))}" y="6" font-size="9" fill="#23262b" text-anchor="middle" font-family="Arial">${score}</text>
     </svg>
@@ -1102,7 +1230,7 @@ function buildScoreBar(score) {
 
 // ---------- UI: categorized summary + stats footer ----------
 
-const CATEGORY_LABELS = { sender: "Sender", content: "Content", links: "Links", attachments: "Attachments", platform: "Platform" };
+const CATEGORY_LABELS = { sender: "Sender", content: "Content", ai: "AI language", links: "Links", attachments: "Attachments", platform: "Platform" };
 
 // Security: escapes attacker-controlled text (subject, link anchor text,
 // etc.) before it's ever inserted via innerHTML — see the matching fix and
@@ -1257,7 +1385,7 @@ function buildScanFailedHeader(errorMessage, onRetry) {
 
 // ---------- UI: soft quarantine overlay ----------
 
-function buildQuarantineOverlay(result, onReveal, inSpamContext = false) {
+function buildQuarantineOverlay(result, onReveal, inSpamContext = false, onTrustRescan = null) {
   const overlay = document.createElement("div");
   overlay.className = "pd-quarantine-overlay";
   const note = inSpamContext && result.outcome !== "QUARANTINE"
@@ -1269,17 +1397,160 @@ function buildQuarantineOverlay(result, onReveal, inSpamContext = false) {
   actions.className = "pd-q-actions";
   actions.innerHTML = `
     <button class="pd-q-btn pd-q-reveal">View anyway</button>
-    <button class="pd-q-btn pd-q-trust">Trust this sender</button>
+    <button class="pd-q-btn pd-q-trust">${result.senderAddressUnavailable ? "Trust this message" : "Trust this sender"}</button>
   `;
   actions.querySelector(".pd-q-reveal").addEventListener("click", () => onReveal(false));
   actions.querySelector(".pd-q-trust").addEventListener("click", async () => {
-    const { contactWhitelist = [] } = await chrome.storage.local.get("contactWhitelist");
-    if (!contactWhitelist.includes(result.email)) contactWhitelist.push(result.email);
-    await chrome.storage.local.set({ contactWhitelist });
+    const trustedEmail = String(result.email || "").trim().toLowerCase();
+    if (!trustedEmail) return;
+
+    // Outlook's reading pane is frequently re-mounted and therefore uses a
+    // cache-first path.  Merely adding the sender to the whitelist left the
+    // old QUARANTINE result available, so Outlook could immediately render
+    // the stale score again.  Save trust case-insensitively and invalidate
+    // only this sender's cached result before the forced rescan below.
+    const { contactWhitelist = [], trustedMessageOverrides = [], scanResultsByEmail = {} } =
+      await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides", "scanResultsByEmail"]);
+    if (result.senderAddressUnavailable) {
+      // Outlook sometimes exposes only a display name. Trusting that name as
+      // a reusable sender identity would be unsafe because an attacker can
+      // copy it, so preserve the user's choice only for this exact message.
+      const messageKey = getTrustedMessageKey(result.email, result.subject);
+      if (!trustedMessageOverrides.includes(messageKey)) trustedMessageOverrides.push(messageKey);
+    } else if (!contactWhitelist.some(email => String(email).toLowerCase() === trustedEmail)) {
+      contactWhitelist.push(trustedEmail);
+    }
+    delete scanResultsByEmail[trustedEmail];
+    const scanCacheKeyEmail = String(result.scanCacheKeyEmail || "").trim().toLowerCase();
+    if (scanCacheKeyEmail) delete scanResultsByEmail[scanCacheKeyEmail];
+    await chrome.storage.local.set({
+      contactWhitelist,
+      trustedMessageOverrides: trustedMessageOverrides.slice(-50),
+      scanResultsByEmail
+    });
+    await chrome.storage.local.remove("lastScan");
     onReveal(true);
+    if (typeof onTrustRescan === "function") await onTrustRescan();
   });
   overlay.appendChild(actions);
   return overlay;
+}
+
+// ---------- Protected Link Click Guard ----------
+
+function canonicalLinkHref(value) {
+  try { return new URL(value, location.href).href; }
+  catch (error) { return String(value || ""); }
+}
+
+function collectMessageAnchors(bodyEl) {
+  const anchors = new Set();
+  const addFrom = root => {
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    for (const anchor of root.querySelectorAll("a[href]")) anchors.add(anchor);
+  };
+  addFrom(bodyEl);
+  const iframeDoc = findAccessibleIframeDoc(bodyEl);
+  addFrom(iframeDoc?.body);
+  return Array.from(anchors);
+}
+
+function showProtectedLinkDialog(detail) {
+  document.querySelector(".pd-link-guard-overlay")?.remove();
+
+  const overlay = document.createElement("div");
+  overlay.className = "pd-link-guard-overlay";
+  const dialog = document.createElement("div");
+  dialog.className = "pd-link-guard-dialog";
+  dialog.setAttribute("role", "alertdialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-label", "Suspicious link warning");
+
+  const badge = document.createElement("div");
+  badge.className = "pd-link-guard-badge";
+  badge.textContent = "A.E.G.I.S. PROTECTED CLICK";
+  const title = document.createElement("h2");
+  title.textContent = "Pause before opening this link";
+  const intro = document.createElement("p");
+  intro.textContent = "A.E.G.I.S. detected risk signals in the destination you selected.";
+
+  const destination = document.createElement("div");
+  destination.className = "pd-link-guard-destination";
+  const destinationLabel = document.createElement("span");
+  destinationLabel.textContent = "Actual destination";
+  const destinationHost = document.createElement("strong");
+  try { destinationHost.textContent = new URL(detail.href).hostname; }
+  catch (error) { destinationHost.textContent = "Unparseable destination"; }
+  destination.append(destinationLabel, destinationHost);
+
+  const reasonTitle = document.createElement("p");
+  reasonTitle.className = "pd-link-guard-reason-title";
+  reasonTitle.textContent = "Why it was stopped:";
+  const reasons = document.createElement("ul");
+  reasons.className = "pd-link-guard-reasons";
+  for (const reason of (detail.reasons || ["Suspicious link signal detected"]).slice(0, 5)) {
+    const item = document.createElement("li");
+    item.textContent = reason;
+    reasons.appendChild(item);
+  }
+
+  const note = document.createElement("p");
+  note.className = "pd-link-guard-note";
+  note.textContent = "Cancel is safest. Continue only if you independently recognise and expect this destination.";
+  const actions = document.createElement("div");
+  actions.className = "pd-link-guard-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "pd-link-guard-btn pd-link-guard-cancel";
+  cancel.textContent = "Cancel";
+  const proceed = document.createElement("button");
+  proceed.type = "button";
+  proceed.className = "pd-link-guard-btn pd-link-guard-continue";
+  proceed.textContent = "Continue anyway";
+  actions.append(cancel, proceed);
+
+  const close = () => {
+    document.removeEventListener("keydown", onKeydown, true);
+    overlay.remove();
+  };
+  const onKeydown = event => { if (event.key === "Escape") close(); };
+  cancel.addEventListener("click", close);
+  proceed.addEventListener("click", () => {
+    const href = detail.href;
+    close();
+    window.open(href, "_blank", "noopener,noreferrer");
+  });
+  overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
+  document.addEventListener("keydown", onKeydown, true);
+
+  dialog.append(badge, title, intro, destination, reasonTitle, reasons, note, actions);
+  overlay.appendChild(dialog);
+  (document.body || document.documentElement).appendChild(overlay);
+  cancel.focus();
+}
+
+function installProtectedLinkGuards(bodyEl, result) {
+  const detailMap = new Map((result.linkSignals?.riskDetails || []).map(detail => [canonicalLinkHref(detail.href), detail]));
+  for (const anchor of collectMessageAnchors(bodyEl)) {
+    const existing = protectedLinkHandlers.get(anchor);
+    if (existing) {
+      anchor.removeEventListener("click", existing, true);
+      anchor.removeEventListener("auxclick", existing, true);
+      protectedLinkHandlers.delete(anchor);
+    }
+
+    const detail = detailMap.get(canonicalLinkHref(anchor.href));
+    if (!detail) continue;
+    const handler = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      showProtectedLinkDialog(detail);
+    };
+    anchor.addEventListener("click", handler, true);
+    anchor.addEventListener("auxclick", handler, true);
+    protectedLinkHandlers.set(anchor, handler);
+  }
 }
 
 // ---------- UI: inbox list-row tag ----------
@@ -1305,19 +1576,24 @@ function buildRowTag(outcome, score) {
 // a stale content-script instance fails one scan quietly (logged, not
 // thrown) instead of spamming the console.
 function scoreSenderAsync(payload) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     try {
       chrome.runtime.sendMessage({ type: "SCORE_SENDER", payload }, response => {
         if (chrome.runtime.lastError) {
-          console.error("[AEGIS]", chrome.runtime.lastError.message);
-          resolve(null);
+          const error = new Error(chrome.runtime.lastError.message);
+          if (stopStaleContentScript(error)) resolve(null);
+          else reject(error);
           return;
         }
-        resolve(response && response.ok ? response.result : null);
+        if (!response || !response.ok) {
+          reject(new Error(response?.error || "The background scanner did not return a result."));
+          return;
+        }
+        resolve(response.result);
       });
     } catch (err) {
-      console.error("[AEGIS] sendMessage failed (extension context may be stale — try reloading the tab)", err);
-      resolve(null);
+      if (stopStaleContentScript(err)) resolve(null);
+      else reject(err);
     }
   });
 }
@@ -1390,21 +1666,39 @@ function hasVisibleHeader(containerEl, bodyEl) {
 // Outlook cache-first fast path (processOpenMessage) below.
 async function renderCachedHeaderAndGuard(sender, cached) {
   const { email, containerEl, bodyEl, nativeSpamFlag } = sender;
+  const trustedEmail = cached.providerResolvedSenderEmail || cached.email || email;
+  const effectiveSenderUnavailable = !!(sender.senderAddressUnavailable || cached.senderAddressUnavailable) &&
+    !cached.providerResolvedSenderEmail;
+  const { isKnownContact, isTrustedMessage } = await getTrustState(
+    trustedEmail,
+    sender.subject,
+    effectiveSenderUnavailable
+  );
+
+  // Never display a pre-trust score after the user has trusted this sender.
+  // This branch matters most on Outlook, whose reading pane is re-created
+  // often and intentionally prefers cached results for speed.
+  if ((isKnownContact && !cached.isKnownContact) || (isTrustedMessage && !cached.isTrustedMessage)) {
+    await processOpenMessage(sender, true);
+    return;
+  }
+
   containerEl.dataset.pdScanned = email;
-  cached.email = email;
+  cached.email = trustedEmail;
+  cached.scanCacheKeyEmail = cached.scanCacheKeyEmail || email;
+  cached.senderAddressUnavailable = effectiveSenderUnavailable;
   const header = buildHeader(cached, () => processOpenMessage(sender, true));
   insertHeader(containerEl, bodyEl, header);
+  installProtectedLinkGuards(bodyEl, cached);
 
-  const whitelist = await getContactWhitelist();
-  const isKnownContact = whitelist.has(email.toLowerCase());
   const inSpamContext = nativeSpamFlag === true;
-  if ((cached.outcome === "QUARANTINE" || (inSpamContext && !isKnownContact)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
+  if (((cached.outcome === "QUARANTINE" && !isTrustedMessage) || (inSpamContext && !isKnownContact && !isTrustedMessage)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
     bodyEl.dataset.pdQuarantined = "true";
     bodyEl.style.display = "none";
     const overlay = buildQuarantineOverlay(cached, () => {
       bodyEl.style.display = "";
       overlay.remove();
-    }, inSpamContext);
+    }, inSpamContext, () => processOpenMessage(sender, true));
     bodyEl.parentElement.insertBefore(overlay, bodyEl);
   }
 }
@@ -1426,6 +1720,7 @@ async function reattachHeaderFromCache(sender) {
 }
 
 async function processOpenMessage(sender, force = false) {
+  if (extensionContextInvalidated) return;
   const { email, subject, containerEl, bodyEl } = sender;
   if (!email || !containerEl) {
     // round-16: this used to bail completely silently — no header, no
@@ -1483,8 +1778,9 @@ async function processOpenMessage(sender, force = false) {
 
   try {
     if (isOutlook) outlookInFlightScans.add(email);
-    await processOpenMessageInner(sender, force);
+    return await processOpenMessageInner(sender, force);
   } catch (err) {
+    if (stopStaleContentScript(err)) return;
     // Never let an unexpected error leave the message with no header at all
     // or fail silently with nothing in the console — the placeholder above
     // stays visible, and the real error is now traceable.
@@ -1507,10 +1803,10 @@ async function processOpenMessage(sender, force = false) {
 }
 
 async function processOpenMessageInner(sender, force = false) {
-  const { email, senderLabel, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
+  const { email, gmailMessageId, outlookMessageId, senderLabel, senderDisplayName, replyToEmail, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
 
-  const whitelist = await getContactWhitelist();
-  const isKnownContact = whitelist.has(email.toLowerCase());
+  const initialTrustState = await getTrustState(email, subject, senderAddressUnavailable);
+  const isKnownContact = initialTrustState.isKnownContact;
   // Spam folder rows always get the "hidden by default, view/trust to reveal"
   // treatment — regardless of what our own evidence-based score comes out to
   // — matching how Gmail's own spam warning behaves. The computed score,
@@ -1522,41 +1818,58 @@ async function processOpenMessageInner(sender, force = false) {
   // rescan, popup-initiated scan) bypasses the domain-level cache so a
   // "Rescan" always does a real fresh check, not a cache replay.
   async function runFullScan() {
+    // Re-read immediately before every scan. The old closure captured the
+    // value from when the Outlook message was first opened, so clicking
+    // Trust and then Rescan could continue sending isKnownContact=false.
+    const currentTrustState = await getTrustState(email, subject, senderAddressUnavailable);
+    const currentIsKnownContact = currentTrustState.isKnownContact;
+    const currentIsTrustedMessage = currentTrustState.isTrustedMessage;
     containerEl.dataset.pdScanned = email;
     const result = await scoreSenderAsync({
-      senderEmail: email, senderAddressUnavailable, isKnownContact, contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
+      senderEmail: email, senderDisplayName, replyToEmail, senderAddressUnavailable,
+      isKnownContact: currentIsKnownContact, isTrustedMessage: currentIsTrustedMessage,
+      contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
+      platform: isOutlook ? "Outlook Web" : "Gmail",
+      gmailMessageId: isGmail ? gmailMessageId : null,
+      outlookMessageId: isOutlook ? outlookMessageId : null,
+      messageSubject: subject,
       forceFresh: true
     });
     if (!result) return;
     await chrome.storage.local.remove("lastScanError");
-    result.email = email;
-    result.senderLabel = senderLabel;
-    result.senderAddressUnavailable = !!senderAddressUnavailable;
+    const effectiveEmail = result.providerResolvedSenderEmail || email;
+    result.email = effectiveEmail;
+    result.scanCacheKeyEmail = String(email || "").toLowerCase();
+    result.senderLabel = result.providerResolvedSenderDisplayName || senderLabel;
+    result.senderDisplayName = result.providerResolvedSenderDisplayName || senderDisplayName || null;
+    result.replyToEmail = result.providerResolvedReplyToEmail || replyToEmail || null;
+    result.senderAddressUnavailable = !!senderAddressUnavailable && !result.providerResolvedSenderEmail;
     result.subject = subject;
     result.links = links;
     result.attachments = attachments;
 
     const newHeader = buildHeader(result, runFullScan);
     insertHeader(containerEl, bodyEl, newHeader);
+    installProtectedLinkGuards(bodyEl, result);
 
-    if ((result.outcome === "QUARANTINE" || (inSpamContext && !isKnownContact)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
+    if (((result.outcome === "QUARANTINE" && !result.isTrustedMessage) || (inSpamContext && !result.isKnownContact && !result.isTrustedMessage)) && bodyEl && !bodyEl.dataset.pdQuarantined) {
       bodyEl.dataset.pdQuarantined = "true";
       bodyEl.style.display = "none";
       const overlay = buildQuarantineOverlay(result, () => {
         bodyEl.style.display = "";
         overlay.remove();
-      }, inSpamContext);
+      }, inSpamContext, runFullScan);
       bodyEl.parentElement.insertBefore(overlay, bodyEl);
     }
 
-    await logToZone(email, subject, result);
+    await logToZone(effectiveEmail, subject, result);
     await storeResultForEmail(email, subject, result);
+    return result;
   }
 
   if (force) {
     containerEl.dataset.pdScanned = email;
-    await runFullScan();
-    return;
+    return await runFullScan();
   }
 
   const { autoScanEnabled } = await getSettings();
@@ -1570,16 +1883,20 @@ async function processOpenMessageInner(sender, force = false) {
 
   const typosquat = (typeof checkTyposquat === "function") ? checkTyposquat(email.split("@")[1] || "") : { brand: null, score: 0 };
   const brandImpersonation = (typeof checkBrandImpersonation === "function") ? checkBrandImpersonation(email.split("@")[1] || "") : { brand: null, matched: false };
+  const senderIdentity = (typeof analyzeSenderIdentity === "function")
+    ? analyzeSenderIdentity({ senderEmail: email, displayName: senderDisplayName, replyToEmail })
+    : null;
   const attachmentSignals = (typeof analyzeAttachments === "function") ? analyzeAttachments(attachments) : null;
-  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, contentText, attachmentSignals });
+  const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, senderIdentity, contentText, attachmentSignals });
   quick.email = email;
   const quickHeader = buildHeader(quick, runFullScan);
   insertHeader(containerEl, bodyEl, quickHeader);
 
-  await runFullScan();
+  return await runFullScan();
 }
 
 async function processListRow(row, force = false) {
+  if (extensionContextInvalidated) return;
   const { email, subject, rowEl, senderEl, keyEl, contentText, nativeSpamFlag, isLikelyOtp } = row;
   if (!email || !rowEl) return;
   try {
@@ -1608,11 +1925,13 @@ async function processListRow(row, force = false) {
     // from scanAll() for every row on the page — a single throw (e.g. a
     // stale extension context) became an unhandled promise rejection per
     // row, which is exactly the kind of console error being reported.
+    if (stopStaleContentScript(err)) return;
     console.error("[AEGIS] list-row scan failed for", email, err);
   }
 }
 
 async function scanAll() {
+  if (extensionContextInvalidated) return;
   try {
     const senders = extractSenders();
     // Defensive backstop (round-9): a genuinely-open message view should
@@ -1625,15 +1944,19 @@ async function scanAll() {
       console.warn("[AEGIS] scanAll: unexpectedly many open-message candidates, capping", senders.length, "-> 8");
     }
     for (const s of senders.slice(0, 8)) {
-      processOpenMessage(s).catch(err => console.error("[AEGIS] unexpected error processing an open message", err));
+      processOpenMessage(s).catch(err => {
+        if (!stopStaleContentScript(err)) console.error("[AEGIS] unexpected error processing an open message", err);
+      });
     }
 
     const rows = extractInboxRows();
     for (const r of rows) {
-      processListRow(r).catch(err => console.error("[AEGIS] unexpected error processing a list row", err));
+      processListRow(r).catch(err => {
+        if (!stopStaleContentScript(err)) console.error("[AEGIS] unexpected error processing a list row", err);
+      });
     }
   } catch (err) {
-    console.error("[AEGIS] scanAll failed", err);
+    if (!stopStaleContentScript(err)) console.error("[AEGIS] scanAll failed", err);
   }
 }
 
@@ -1642,18 +1965,26 @@ async function scanAll() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   try {
     if (message.type === "GET_OPEN_EMAILS") {
-      const messages = extractSenders().map(s => ({ email: s.email, subject: s.subject || "" }));
+      const messages = extractSenders().map(s => ({
+        email: s.email,
+        subject: s.subject || "",
+        gmailMessageId: s.gmailMessageId || null,
+        outlookMessageId: s.outlookMessageId || null
+      }));
       sendResponse({ messages, emails: messages.map(m => m.email) });
       return;
     }
     if (message.type === "MANUAL_SCAN") {
-      const target = extractSenders().find(s =>
+      const exactTarget = extractSenders().find(s =>
         s.email.toLowerCase() === String(message.email || "").toLowerCase() &&
         (!message.subject || normalizeSubject(s.subject) === normalizeSubject(message.subject))
-      ) || findSenderByEmail(message.email);
+      );
+      // When a subject is supplied, do not silently rescan a different
+      // message from the same sender in a thread.
+      const target = exactTarget || (!message.subject ? findSenderByEmail(message.email) : null);
       if (target) {
         processOpenMessage(target, true)
-          .then(() => sendResponse({ ok: true }))
+          .then(result => sendResponse({ ok: true, result: result || null }))
           .catch(err => { console.error("[AEGIS] manual scan failed", err); sendResponse({ ok: false }); });
         return true;
       }
@@ -1669,9 +2000,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 let debounceTimer = null;
 const observer = new MutationObserver(() => {
+  if (extensionContextInvalidated) return;
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => { scanAll().catch(err => console.error("[AEGIS] scanAll failed", err)); }, DEBOUNCE_MS);
+  debounceTimer = setTimeout(() => {
+    scanAll().catch(err => {
+      if (!stopStaleContentScript(err)) console.error("[AEGIS] scanAll failed", err);
+    });
+  }, DEBOUNCE_MS);
 });
 observer.observe(document.body, { childList: true, subtree: true });
 
-scanAll().catch(err => console.error("[AEGIS] initial scanAll failed", err));
+scanAll().catch(err => {
+  if (!stopStaleContentScript(err)) console.error("[AEGIS] initial scanAll failed", err);
+});

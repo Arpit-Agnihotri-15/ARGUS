@@ -106,20 +106,41 @@ async function analyzeLinks(links, deps = {}) {
     // scanned. A URL may trigger several independent signals.
     riskyLinkCount: 0,
     riskSignalCount: 0,
-    riskyLinks: []
+    riskyLinks: [],
+    riskDetails: []
   };
   if (!links || links.length === 0) return result;
 
   const uniqueHostnames = new Set();
   const riskyHrefs = new Set();
   const hrefsByHostname = new Map();
-  const markLinkRisk = (href) => {
-    result.riskSignalCount += 1;
-    if (href) riskyHrefs.add(href);
+  const reasonsByHref = new Map();
+  const addReason = (href, reason) => {
+    if (!href || !reason) return;
+    if (!reasonsByHref.has(href)) reasonsByHref.set(href, new Set());
+    reasonsByHref.get(href).add(reason);
   };
-  const markHostnameRisk = (hostname) => {
+  const markLinkRisk = (href, reason) => {
     result.riskSignalCount += 1;
-    for (const href of hrefsByHostname.get(hostname) || []) riskyHrefs.add(href);
+    if (href) {
+      riskyHrefs.add(href);
+      addReason(href, reason);
+    }
+  };
+  const markHostnameRisk = (hostname, reason) => {
+    result.riskSignalCount += 1;
+    for (const href of hrefsByHostname.get(hostname) || []) {
+      riskyHrefs.add(href);
+      addReason(href, reason);
+    }
+  };
+  const finalizeRiskDetails = () => {
+    result.riskyLinks = Array.from(riskyHrefs);
+    result.riskyLinkCount = result.riskyLinks.length;
+    result.riskDetails = result.riskyLinks.map(href => ({
+      href,
+      reasons: Array.from(reasonsByHref.get(href) || ["Suspicious link signal detected"])
+    }));
   };
   const threshold = (typeof TYPOSQUAT_SIMILARITY_THRESHOLD === "number") ? TYPOSQUAT_SIMILARITY_THRESHOLD : 0.80;
 
@@ -130,34 +151,43 @@ async function analyzeLinks(links, deps = {}) {
     if (!hrefsByHostname.has(hostname)) hrefsByHostname.set(hostname, new Set());
     hrefsByHostname.get(hostname).add(link.href);
 
-    if (IPV4_REGEX.test(hostname)) { result.ipLiteralCount++; markLinkRisk(link.href); }
-    if (SHORTENER_DOMAINS.has(hostname)) { result.shortenerCount++; markLinkRisk(link.href); }
-    if (hasUserinfoTrick(link.href)) { result.userinfoTrickCount++; markLinkRisk(link.href); }
-    if (isPunycode(hostname)) { result.punycodeCount++; markLinkRisk(link.href); }
-    if (SUSPICIOUS_TLDS.has(getTld(hostname))) { result.suspiciousTldCount++; markLinkRisk(link.href); }
-    if (hasExcessiveSubdomainDepth(hostname)) { result.deepSubdomainCount++; markLinkRisk(link.href); }
+    if (IPV4_REGEX.test(hostname)) { result.ipLiteralCount++; markLinkRisk(link.href, "Destination uses a raw IP address"); }
+    if (SHORTENER_DOMAINS.has(hostname)) { result.shortenerCount++; markLinkRisk(link.href, "URL shortener hides the final destination"); }
+    if (hasUserinfoTrick(link.href)) { result.userinfoTrickCount++; markLinkRisk(link.href, "Fake user@ section can disguise the real domain"); }
+    if (isPunycode(hostname)) { result.punycodeCount++; markLinkRisk(link.href, "Encoded international domain may imitate familiar characters"); }
+    if (SUSPICIOUS_TLDS.has(getTld(hostname))) { result.suspiciousTldCount++; markLinkRisk(link.href, "Domain ending is frequently abused in phishing"); }
+    if (hasExcessiveSubdomainDepth(hostname)) { result.deepSubdomainCount++; markLinkRisk(link.href, "Long subdomain chain can hide the real registered domain"); }
 
     const textDomain = extractDomainFromText(link.text);
     if (textDomain && textDomain !== hostname && !hostname.endsWith(`.${textDomain}`) && hostname !== textDomain) {
       result.anchorMismatchCount++;
-      markLinkRisk(link.href);
+      markLinkRisk(link.href, `Visible text names ${textDomain}, but the link opens ${hostname}`);
     }
   }
 
   // Typosquat + brand-impersonation checks are pure/local — cheap enough to
   // run for every unique hostname.
   for (const hostname of uniqueHostnames) {
-    const match = checkTyposquat(hostname);
+    // A leading www label is routing convention, not part of the brand name;
+    // retaining it dilutes edit-distance similarity for otherwise obvious
+    // lookalikes such as www.gekforgeks.org.
+    const comparisonHostname = hostname.replace(/^www\./, "");
+    const match = checkTyposquat(comparisonHostname);
     if (match.score >= threshold) {
-      result.typosquatDomains.push({ domain: hostname, brand: match.brand, score: match.score });
-      markHostnameRisk(hostname);
+      result.typosquatDomains.push({
+        domain: hostname,
+        brand: match.brand,
+        score: match.score,
+        unicodeEvidence: match.unicodeEvidence || null
+      });
+      markHostnameRisk(hostname, `Domain resembles ${match.brand}`);
       continue; // already the strongest signal for this hostname — don't double-count impersonation too
     }
     if (typeof checkBrandImpersonation === "function") {
-      const imp = checkBrandImpersonation(hostname);
+      const imp = checkBrandImpersonation(comparisonHostname);
       if (imp.matched) {
         result.impersonationDomains.push({ domain: hostname, brand: imp.brand });
-        markHostnameRisk(hostname);
+        markHostnameRisk(hostname, `Domain embeds the brand name ${imp.brand} without being its official domain`);
       }
     }
   }
@@ -167,8 +197,7 @@ async function analyzeLinks(links, deps = {}) {
   // checks above (IP/shortener/anchor-mismatch/userinfo/punycode/TLD/
   // subdomain-depth/typosquat/impersonation) still ran.
   if (deps.skipDomainAge) {
-    result.riskyLinks = Array.from(riskyHrefs);
-    result.riskyLinkCount = result.riskyLinks.length;
+    finalizeRiskDetails();
     return result;
   }
 
@@ -181,17 +210,19 @@ async function analyzeLinks(links, deps = {}) {
     const cacheKey = `linkAge:${hostname}`;
     let ageDays = deps.getCached ? await deps.getCached(cacheKey) : null;
     if (ageDays === null || ageDays === undefined) {
+      if (typeof deps.onDomainLookup === "function") {
+        await deps.onDomainLookup({ domain: hostname, purpose: "link-domain age" });
+      }
       ageDays = await checkDomainAge(hostname);
       if (deps.setCached) await deps.setCached(cacheKey, ageDays);
     }
     if (typeof ageDays === "number" && ageDays < 30) {
       result.youngDomains.push({ domain: hostname, ageDays });
-      markHostnameRisk(hostname);
+      markHostnameRisk(hostname, `Domain was registered only ${ageDays} days ago`);
     }
   }));
 
-  result.riskyLinks = Array.from(riskyHrefs);
-  result.riskyLinkCount = result.riskyLinks.length;
+  finalizeRiskDetails();
   return result;
 }
 
