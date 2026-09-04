@@ -72,4 +72,31 @@ for (const forbidden of ["email", "subject", "messageId", "body"]) {
   assert.equal(Object.prototype.hasOwnProperty.call(outlookMatchEvent, forbidden), false, `${forbidden} must never be stored`);
 }
 
+const assistantEvent = createPrivacyActivityEvent("GENAI_ASSISTANT", {
+  question: "private question",
+  emailEvidenceIncluded: true,
+  body: "private body",
+  ts: 1002
+});
+assert.equal(assistantEvent.contentUploaded, true);
+assert.equal(assistantEvent.emailEvidenceIncluded, true);
+assert.equal(assistantEvent.provider, "Google Gemini API (user key)");
+for (const forbidden of ["question", "body"]) {
+  assert.equal(Object.prototype.hasOwnProperty.call(assistantEvent, forbidden), false, `${forbidden} must never be stored in the privacy log`);
+}
+
+const emlEvent = createPrivacyActivityEvent("LOCAL_EML_HEADER_ANALYSIS", {
+  rawEml: "private raw message",
+  body: "private body",
+  bodyRetained: false,
+  ts: 1003
+});
+assert.equal(emlEvent.contentUploaded, false);
+assert.equal(emlEvent.rawMimeAccessed, true);
+assert.equal(emlEvent.bodyRetained, false);
+assert.equal(emlEvent.provider, "On-device browser analysis");
+for (const forbidden of ["rawEml", "body"]) {
+  assert.equal(Object.prototype.hasOwnProperty.call(emlEvent, forbidden), false, `${forbidden} must never be stored in the privacy log`);
+}
+
 console.log("PASS  privacy log field allow-list and 100-event cap");

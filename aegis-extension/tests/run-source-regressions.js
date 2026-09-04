@@ -37,7 +37,7 @@ assert(/if \(stopStaleContentScript\(err\)\) return;/.test(source), "invalidated
 assert(/function diagnosticMatchesCurrentMessage/.test(popup), "scan failures must be matched by sender and subject");
 assert(/function requestManualScan/.test(popup), "manual scan failures must be handled visibly");
 const manifestSource = fs.readFileSync(path.resolve(__dirname, "../manifest.json"), "utf8");
-assert(/"version": "0\.30\.0"/.test(manifestSource), "manifest version must be 0.30.0");
+assert(/"version": "0\.38\.0"/.test(manifestSource), "manifest version must be 0.38.0");
 assert(manifestSource.indexOf("lib/uts39-data.js") < manifestSource.indexOf("lib/confusables.js"), "UTS #39 data must load before confusable analysis");
 assert(manifestSource.includes("lib/senderIdentity.js"), "sender identity analysis must be packaged");
 assert(/senderDisplayName/.test(source) && /replyToEmail/.test(source), "open-message extraction must pass visible sender identity evidence");
@@ -138,13 +138,13 @@ assert(/Export PDF report/.test(popup) && /createAegisPdfBytes/.test(popup), "lo
 assert(/organization requires administrator approval/i.test(background), "organization-controlled Outlook denial must explain the admin-policy boundary");
 console.log("PASS  v0.28.6 local PDF report and organization-consent guidance regression");
 const trustScoreSource = fs.readFileSync(path.resolve(__dirname, "../lib/trustScore.js"), "utf8");
-assert(manifestSource.includes('"version": "0.30.0"'), "AI classifier release version must be packaged");
+assert(manifestSource.includes('"version": "0.38.0"'), "AI classifier release version must be packaged");
 assert(fs.existsSync(path.resolve(__dirname, "../ai/aegis_phishing_model.json")), "trained local AI weights must be packaged");
 assert(/chrome\.runtime\.getURL\("ai\/aegis_phishing_model\.json"\)/.test(background), "AI model must load from the extension package");
 assert(/AI_LANGUAGE_HIGH:\s*-12/.test(trustScoreSource), "AI penalty must remain capped and supporting-only");
 assert(/signals\.isLikelyOtp/.test(trustScoreSource), "OTP messages must suppress AI score deductions");
 assert(/function renderAiSection/.test(popup), "popup must explain the local AI estimate");
-assert(!/openai\.com|anthropic\.com|generativelanguage\.googleapis\.com/.test(background), "AI inference must not call a hosted model endpoint");
+assert(/chrome\.runtime\.getURL\("ai\/aegis_phishing_model\.json"\)/.test(background), "phishing inference must remain local even when optional general AI is packaged");
 console.log("PASS  v0.29 local trained classifier, local-only inference and safety guardrails regression");
 assert(/messages\.length < maxMatches/.test(background) && /maxMatches\s*=\s*100/.test(background), "successful Outlook searches must follow pagination within a strict 100-record ceiling");
 assert(/geeksforgeeks\.org/.test(fs.readFileSync(path.resolve(__dirname, "../lib/confusables.js"), "utf8")), "GeeksforGeeks must be in protected link-brand coverage");

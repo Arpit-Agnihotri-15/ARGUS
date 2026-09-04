@@ -4,6 +4,8 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
+Version 0.38.0 keeps the compact dashboard, floating Athena and Phase 2 header-forensics backend while adding the Phase 1 Proof-of-Action MVP. It detects requested credential, payment, sensitive-data, link and attachment actions; separates authentication from authorization; shows Allowed, Verify first, Do not proceed or Unknown; and includes a privacy-bounded Evidence Passport in JSON exports. General AI can use a key saved once in the browser; the worker also contains an intentionally disabled activation point for a future authenticated A.E.G.I.S. gateway. No shared provider secret is bundled.
+
 Web dashboard: https://argus-theta-three.vercel.app/
 
 ## Why it matters
@@ -46,6 +48,10 @@ Traditional spam filters are mostly invisible and binary. Users often cannot tel
 - Full/partial scan coverage and measured scan duration
 - Visible scan failures with retry and privacy-redacted diagnostics
 - Deletable/clearable Zone history and exportable JSON scan reports
+- Independently evaluated packaged classifier with pinned model hash and release checks
+- Floating Home-tab Athena assistant with local explanations, a saved-once Gemini-key fallback, managed-gateway readiness, explicit evidence consent, bounded history, a 20-second timeout and privacy logging
+- Offline raw-EML header parser that stops at the body boundary and never retains message-body content
+- Relay reconstruction with explicit caller-attested boundaries, unverified-header labels, timestamp anomaly reporting and no human-attribution claim
 
 ## How it works
 
@@ -64,11 +70,13 @@ Opened email
 
 Email body text is analysed locally and is not uploaded to an A.E.G.I.S. server. Domain names are sent to Cloudflare DNS-over-HTTPS and RDAP services for public-record lookups. If the user explicitly connects a provider, selected metadata is requested directly from the Gmail API or Microsoft Graph; the body is outside the requested scope.
 
+Athena's common score and security explanations remain local. General questions use either a user-supplied Gemini key saved in the browser profile or, after a separately authenticated and rate-limited service is deployed, the managed A.E.G.I.S. gateway. Sanitized scan evidence is shared only when the user enables the separate consent toggle. Activating the gateway also requires adding its exact HTTPS origin to `manifest.json`; never place the provider key in extension source.
+
 ## Local AI model
 
 Version 0.29.0 includes a reproducibly trained TF-IDF + Logistic Regression phishing-language classifier with 12,000 exported features. On the deduplicated stratified holdout set it achieved 98.23% accuracy, 97.19% phishing precision, 98.09% phishing recall, 97.64% F1 and 99.79% ROC AUC. Five-fold cross-validation mean accuracy was 98.32% (standard deviation 0.26 percentage points).
 
-These are dataset results, not a production accuracy guarantee. Language alone cannot prove fraud, identify a sender, or replace authentication, link, attachment and infrastructure evidence. To limit false positives, only probabilities of 75% or above affect the trust score, the maximum AI-only deduction is 12 points, OTP mail receives no AI deduction, and AI alone cannot move a clean message out of Safe Inbox. See `ai/MODEL_CARD.md` for provenance, evaluation and limitations.
+These are dataset results, not a production accuracy guarantee. The unchanged packaged model was also tested on a separate 2,000-row public validation corpus; its lower external result and the corpus's heavy duplication are reported transparently in `ai/INDEPENDENT_EVALUATION.md`. Language alone cannot prove fraud, identify a sender, or replace authentication, link, attachment and infrastructure evidence. To limit false positives, only probabilities of 75% or above affect the trust score, the maximum AI-only deduction is 12 points, OTP mail receives no AI deduction, and AI alone cannot move a clean message out of Safe Inbox. See `ai/MODEL_CARD.md` for provenance, evaluation and limitations.
 
 ## Install locally
 

@@ -46,7 +46,7 @@ Keep a screen recording of the same sequence as a backup.
 A.E.G.I.S. is an additional, user-visible layer. It explains which signals affected the score and treats the platform's spam label as only one input.
 
 **Is it AI?**  
-Yes. Version 0.30.0 includes a trained TF-IDF + Logistic Regression phishing-language classifier that runs locally in the browser. It is intentionally combined with authentication, identity, link and attachment evidence: language probability is supporting evidence, not proof, and the model cannot quarantine a clean message by itself.
+Yes. Version 0.34.0 includes a trained TF-IDF + Logistic Regression phishing-language classifier that runs locally in the browser. It is intentionally combined with authentication, identity, link and attachment evidence: language probability is supporting evidence, not proof, and the model cannot quarantine a clean message by itself.
 
 **What happens to private email content?**  
 Body text is processed in the browser. Only domain names are used for public DNS and registration-age lookups.
@@ -62,7 +62,7 @@ The language model inherits bias from its historical public dataset and its hold
 
 ## Final pre-demo checklist
 
-- Load version 0.30.0 and confirm it in the About tab.
+- Load version 0.34.0 and confirm it in the About tab.
 - Open one controlled phishing-language example and confirm the local AI probability and feature evidence appear.
 - Refresh the extension and hard-refresh Gmail/Outlook.
 - Clear the scan cache before rehearsing.

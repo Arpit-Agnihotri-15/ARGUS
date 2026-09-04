@@ -68,3 +68,14 @@ Also measure end-to-end scan time in Gmail and Outlook. Local scoring is normall
 The automated suite validates parsing, spoofed-header rejection, scope boundaries, ambiguity refusal and source wiring. It cannot reproduce every Outlook Web ID format; perform steps 31–37 on the actual test accounts before a demo.
 
 Do not test OAuth with a client secret. Both provider integrations use public client IDs only.
+# v0.38 Proof-of-Action manual checks
+
+After loading the unpacked extension, open each synthetic message below and run a fresh scan:
+
+1. **Ordinary informational email** — use meeting-note text with no links or attachments. Proof-of-Action should show **Read this message — Allowed**.
+2. **Authenticated payment change** — use: `Please transfer the invoice payment to our changed bank account details.` Even when the trust score is high, the action must show **Verify first** because authentication is not authorization.
+3. **Suspicious credential link** — use a login/password request with a clearly risky link. A quarantined result must show **Do not proceed**.
+4. **Partial sensitive-data request** — in an Outlook layout where the sender address is unavailable, use: `Please upload your passport for verification.` The action must show **Unknown** and list missing evidence.
+5. Expand **Required evidence and safe next step** and confirm the guidance uses a previously trusted channel rather than contact details from the email.
+6. Export JSON and confirm it contains `evidencePassport`, `actionAssurance`, `facts`, `inferences`, `unavailable`, `limitations`, and privacy declarations. It must not contain the raw message body, raw headers or full URLs.
+7. Ask Athena `Is it safe to pay?` and confirm she explains the deterministic action decision without altering it.

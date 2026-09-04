@@ -875,3 +875,48 @@ and a colored banner appear for anything scoring below 80.
 - Standard Mode checks DNS posture; v0.27 can additionally show Gmail's provider results after optional OAuth, while Outlook message-level results remain future work
 - RDAP calls may fail for some TLDs due to CORS (rdap.org bootstrap mitigates most common ones for the demo)
 - Reply-To remains best-effort visible-header evidence; v0.27's Gmail OAuth mode intentionally requests authentication-result headers only
+# v0.34.0 Stable Backend + Classic Dashboard
+
+- Restored the complete v0.30 popup/dashboard layout as the frontend baseline.
+- Removed all experimental Athena character, parallax, procedural 3D, floating-navigation and chat-interface assets from the release.
+- Preserved the local TF-IDF/Logistic Regression phishing classifier, scoring rules, OAuth scopes and all established email-analysis behavior.
+- Integrated the v0.33.1 optional general-assistant backend boundary without exposing its experimental frontend.
+- Retained explicit evidence consent, bounded conversation input, a 20-second request timeout, quota/offline errors, prompt-injection guidance and privacy-log disclosure for future assistant UI work.
+- Added the independent model evaluation report, pinned model-integrity metadata and an adapted release gate for the classic interface.
+# v0.35.0 Phase 2 Header Forensics Backend
+
+- Added bounded offline `.eml` header parsing with folded-field support, duplicate-header preservation and mixed line-ending handling.
+- Added conservative `Received` relay reconstruction with validated clause-scoped IPv4/IPv6 extraction.
+- Separates caller-attested boundary observations, unverified pre-boundary claims, unavailable evidence and unsupported human attribution.
+- Added timestamp-order anomalies, boundary-host mismatch checks and a versioned evidence object.
+- Added a local runtime message boundary for future import UI integration; raw message content is never uploaded or retained.
+- Added truthful privacy logging for local raw-message access and adversarial deterministic tests.
+- Preserved the classic v0.30 frontend, Phase 1 scoring, OAuth scopes and verdict thresholds unchanged.
+# v0.36.0 Classic Dashboard + Athena AI Help
+
+- Added a compact Athena AI Help panel to the existing classic Help tab.
+- Restored optional generative answers using a user-supplied Gemini API key while keeping common scan explanations local.
+- Added API-key save, connection test and removal controls without bundling a shared secret.
+- Scan-evidence sharing remains off by default and is limited to score, outcome, coverage and sanitized risk labels.
+- Questions and answers are not stored in the privacy log; the log records only that a request occurred and whether sanitized evidence was included.
+- AI responses render through `textContent`, conversation context is bounded and network requests retain the 20-second timeout.
+- Preserved Phase 1 scoring, OAuth scopes, the Phase 2 header-forensics backend and the classic layout. No character, 3D, parallax or floating-navigation assets were restored.
+
+# v0.37.0 Floating Athena Assistant
+
+- Removed the separate Help tab and added a compact, minimizable Athena chat popup directly on Home.
+- Added an explicit AI badge, online/offline status and accessible launcher, close and Escape-key behavior.
+- Kept built-in scan explanations local and moved optional Gemini-key controls into Settings.
+- The personal key is entered once and remains in the browser profile until explicitly removed.
+- Added an intentionally disabled managed-gateway activation path so a future authenticated A.E.G.I.S. service can provide AI without per-user keys; no shared key or placeholder service is exposed in the extension.
+- Preserved opt-in sanitized evidence sharing, bounded chat context, safe text rendering, privacy logging and the 20-second timeout.
+- Preserved all scoring, OAuth, Phase 2 header-forensics and classic dashboard behavior.
+# v0.38.0 — Proof-of-Action MVP
+
+- Adds deterministic detection for credential/authentication, payment/bank-change, sensitive-data, link and attachment actions.
+- Adds action-specific decisions: Allowed, Verify first, Do not proceed and Unknown.
+- Separates email authentication from authorization of high-impact requests.
+- Adds minimum-evidence coverage and safe verification guidance without changing trust-score weights.
+- Adds a privacy-bounded Evidence Passport to JSON exports; raw bodies, raw headers and full URLs remain excluded.
+- Lets Zero-Authority Athena explain action decisions but not modify them.
+- Preserves the v0.37 classic popup layout and existing OAuth, local-ML and Phase 2 header-forensics behavior.

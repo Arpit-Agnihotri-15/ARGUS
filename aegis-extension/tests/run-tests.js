@@ -167,4 +167,7 @@ childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-pdf-repor
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-shared-scope-tests.js")], { stdio: "inherit" });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-ai-classifier-tests.js")], { stdio: "inherit" });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-source-regressions.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-eml-forensics-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-ai-help-tests.js")], { stdio: "inherit" });
+childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-phase1-release-gate.js")], { stdio: "inherit" });
 console.log(`\n${passed}/10 scoring unit tests passed.`);

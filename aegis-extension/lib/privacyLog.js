@@ -6,7 +6,7 @@
  */
 
 const PRIVACY_ACTIVITY_LIMIT = 100;
-const PRIVACY_ACTIVITY_TYPES = new Set(["LOCAL_SCAN", "DNS_LOOKUP", "RDAP_LOOKUP", "GMAIL_HEADER_LOOKUP", "OUTLOOK_MESSAGE_MATCH_LOOKUP", "OUTLOOK_HEADER_LOOKUP"]);
+const PRIVACY_ACTIVITY_TYPES = new Set(["LOCAL_SCAN", "LOCAL_EML_HEADER_ANALYSIS", "DNS_LOOKUP", "RDAP_LOOKUP", "GMAIL_HEADER_LOOKUP", "OUTLOOK_MESSAGE_MATCH_LOOKUP", "OUTLOOK_HEADER_LOOKUP", "GENAI_ASSISTANT"]);
 
 function normalizePrivacyDomain(value) {
   const domain = String(value || "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
@@ -20,9 +20,9 @@ function createPrivacyActivityEvent(type, details = {}) {
   const event = {
     type: safeType,
     ts: Number.isFinite(details.ts) ? details.ts : Date.now(),
-    contentUploaded: false,
+    contentUploaded: safeType === "GENAI_ASSISTANT",
     headerMetadataAccessed: ["GMAIL_HEADER_LOOKUP", "OUTLOOK_MESSAGE_MATCH_LOOKUP", "OUTLOOK_HEADER_LOOKUP"].includes(safeType),
-    rawMimeAccessed: false
+    rawMimeAccessed: safeType === "LOCAL_EML_HEADER_ANALYSIS"
   };
 
   const domain = normalizePrivacyDomain(details.domain);
@@ -42,6 +42,16 @@ function createPrivacyActivityEvent(type, details = {}) {
   } else if (safeType === "OUTLOOK_HEADER_LOOKUP") {
     event.provider = "Microsoft Graph (OAuth)";
     event.purpose = "Provider sender identity and authentication results";
+  } else if (safeType === "LOCAL_EML_HEADER_ANALYSIS") {
+    event.provider = "On-device browser analysis";
+    event.purpose = "Local raw-message header parsing and relay reconstruction";
+    event.bodyRetained = false;
+  } else if (safeType === "GENAI_ASSISTANT") {
+    event.provider = "Google Gemini API (user key)";
+    event.purpose = details.emailEvidenceIncluded
+      ? "General answer with user-approved sanitized scan evidence"
+      : "General answer from the user's question only";
+    event.emailEvidenceIncluded = details.emailEvidenceIncluded === true;
   } else {
     event.provider = "On-device browser analysis";
     if (details.platform === "Gmail" || details.platform === "Outlook Web") event.platform = details.platform;

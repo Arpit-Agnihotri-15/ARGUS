@@ -1,0 +1,105 @@
+{
+  "evaluationType": "external validation; packaged A.E.G.I.S. model used unchanged",
+  "dataset": {
+    "name": "Phishing validation emails dataset",
+    "doi": "10.5281/zenodo.13474746",
+    "published": "2024-08-29",
+    "downloadedFile": "independent-evaluation.csv",
+    "md5": "1bf8ec0fe3f67e12dd275ce5b2b91b69",
+    "originalRows": 2000,
+    "normalizedExactUniqueRows": 100,
+    "warning": "The corpus contains repeated short templates and a mixture of real-world and artificially generated examples. Results are external-dataset evidence, not production accuracy."
+  },
+  "rawRows": {
+    "classDistribution": {
+      "safe": 1000,
+      "phishing": 1000
+    },
+    "rocAuc": 0.876868,
+    "brierScore": 0.1607114202218719,
+    "operatingThresholds": {
+      "lowSignal": {
+        "threshold": 0.5,
+        "samples": 2000,
+        "truePositive": 897,
+        "falsePositive": 308,
+        "trueNegative": 692,
+        "falseNegative": 103,
+        "accuracy": 0.7945,
+        "precisionPhishing": 0.7443983402489627,
+        "recallPhishing": 0.897,
+        "f1Phishing": 0.8136054421768708
+      },
+      "suspicious": {
+        "threshold": 0.75,
+        "samples": 2000,
+        "truePositive": 582,
+        "falsePositive": 216,
+        "trueNegative": 784,
+        "falseNegative": 418,
+        "accuracy": 0.683,
+        "precisionPhishing": 0.7293233082706767,
+        "recallPhishing": 0.582,
+        "f1Phishing": 0.6473859844271412
+      },
+      "highConfidence": {
+        "threshold": 0.95,
+        "samples": 2000,
+        "truePositive": 290,
+        "falsePositive": 0,
+        "trueNegative": 1000,
+        "falseNegative": 710,
+        "accuracy": 0.645,
+        "precisionPhishing": 1,
+        "recallPhishing": 0.29,
+        "f1Phishing": 0.44961240310077516
+      }
+    }
+  },
+  "normalizedExactUniqueRows": {
+    "classDistribution": {
+      "safe": 77,
+      "phishing": 23
+    },
+    "rocAuc": 0.9407114624505929,
+    "brierScore": 0.2307885296214051,
+    "operatingThresholds": {
+      "lowSignal": {
+        "threshold": 0.5,
+        "samples": 100,
+        "truePositive": 22,
+        "falsePositive": 30,
+        "trueNegative": 47,
+        "falseNegative": 1,
+        "accuracy": 0.69,
+        "precisionPhishing": 0.4230769230769231,
+        "recallPhishing": 0.9565217391304348,
+        "f1Phishing": 0.5866666666666667
+      },
+      "suspicious": {
+        "threshold": 0.75,
+        "samples": 100,
+        "truePositive": 19,
+        "falsePositive": 20,
+        "trueNegative": 57,
+        "falseNegative": 4,
+        "accuracy": 0.76,
+        "precisionPhishing": 0.48717948717948717,
+        "recallPhishing": 0.8260869565217391,
+        "f1Phishing": 0.6129032258064516
+      },
+      "highConfidence": {
+        "threshold": 0.95,
+        "samples": 100,
+        "truePositive": 14,
+        "falsePositive": 0,
+        "trueNegative": 77,
+        "falseNegative": 9,
+        "accuracy": 0.91,
+        "precisionPhishing": 1,
+        "recallPhishing": 0.6086956521739131,
+        "f1Phishing": 0.7567567567567568
+      }
+    }
+  }
+}

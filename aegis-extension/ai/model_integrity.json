@@ -1,0 +1,6 @@
+{
+  "file": "ai/aegis_phishing_model.json",
+  "sha256": "35df38eaf133d5a06d9abe44d0928142af270c51dc023fabe10332310d260ce6",
+  "bytes": 702208,
+  "purpose": "Release-time integrity check for the packaged local phishing-language model"
+}

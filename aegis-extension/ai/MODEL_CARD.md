@@ -26,6 +26,14 @@ Metrics are computed only on the held-out test partition. The exported metrics i
 
 These results are dataset-specific. They are not a production-world accuracy guarantee.
 
+## Independent external validation
+
+The unchanged packaged model was also evaluated on the 2,000-row **Phishing validation emails dataset** (`10.5281/zenodo.13474746`). At the 0.50 linguistic-signal threshold it achieved 79.45% accuracy, 74.44% phishing precision and 89.70% phishing recall, with ROC-AUC 0.8769.
+
+The external corpus is highly repetitive: normalized exact-text deduplication reduced it to 100 distinct templates. Both raw-row and deduplicated results, all three operating thresholds, dataset checksum and limitations are reported in `INDEPENDENT_EVALUATION.md` and `independent_evaluation_metrics.json`.
+
+This lower external result is intentionally reported alongside—not replaced by—the original holdout score. It reinforces that the model is supporting evidence and is not sufficiently validated to operate as a standalone security decision-maker.
+
 ## Known limitations
 
 - The upstream corpus includes unwanted/spam-like messages inside its phishing class. The output is therefore a linguistic phishing-risk probability, not proof of malicious intent.
