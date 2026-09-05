@@ -212,9 +212,9 @@ function renderAiSection(result) {
   return `
     <div class="pd-dashboard-section">
       <h2>🧠 AI language analysis</h2>
-      <p><strong>${percent}% phishing-language probability</strong> · ${escapeHtml(ai.band || "unknown")} band</p>
+      <p><strong>${percent}% language-risk estimate</strong> · ${escapeHtml(ai.band || "unknown")} band</p>
       ${terms ? `<p>Strongest phishing-language features: ${terms}</p>` : ""}
-      <small>TF-IDF + Logistic Regression, executed locally. This is a supporting linguistic signal—not proof of fraud—and cannot quarantine a message by itself.</small>
+      <small>This number evaluates wording only—not links, sender identity or the overall email. The final trust score above combines all evidence. TF-IDF + Logistic Regression runs locally and cannot quarantine a message by itself.</small>
     </div>`;
 }
 
@@ -1088,7 +1088,21 @@ async function init() {
       renderScanFailure(lastScanError);
     } else if (autoScanEnabled) {
       renderEmpty("Scanning sender, message content, links and public domain records…");
-      requestManualScan("Scanning sender, message content, links and public domain records…");
+      // The content script starts an automatic scan when the message opens.
+      // Give that scan a short chance to publish its result before requesting
+      // a fallback manual scan; otherwise opening the popup could launch a
+      // second force-fresh DNS/RDAP/provider pipeline for the same message.
+      setTimeout(async () => {
+        if (!currentEmail || currentEmail !== currentMessage.email ||
+            !sameMessageText(currentSubject, currentMessage.subject || "")) return;
+        const { scanResultsByEmail: latestResults = {} } =
+          await chrome.storage.local.get("scanResultsByEmail");
+        const latest = latestResults[currentEmail.toLowerCase()];
+        if (!latest || latest.engineVersion !== ENGINE_VERSION ||
+            latest.subjectKey !== currentSubject.trim().toLowerCase()) {
+          requestManualScan("Completing sender and domain checks…");
+        }
+      }, 1200);
     } else {
       renderEmpty("Not yet scanned. Click the header inside the email, or use the Scan tab below, to check it.");
     }

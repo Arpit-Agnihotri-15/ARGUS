@@ -567,6 +567,14 @@ async function getSenderFirstSeenDays(email) {
 
 async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, senderAddressUnavailable, isKnownContact, isTrustedMessage, contentText, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh, platform, gmailMessageId, outlookMessageId, messageSubject }) {
   await recordPrivacyActivity("LOCAL_SCAN", { platform });
+  // Link checks are independent of provider sender recovery and sender-domain
+  // posture. Start them immediately so their bounded RDAP calls overlap with
+  // optional provider metadata and sender-domain DNS/RDAP instead of forming
+  // a second sequential network phase.
+  const linkSignalsPromise = analyzeLinks(
+    links,
+    buildLinkDependencies({ isLikelyOtp, forceFresh })
+  );
   const [providerDetails, aiClassification] = await Promise.all([
     getOptionalProviderDetails(platform, gmailMessageId, outlookMessageId, messageSubject, senderEmail),
     classifyEmailLanguage(contentText)
@@ -606,8 +614,7 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
   });
 
   if (effectiveSenderAddressUnavailable || !domain) {
-    const linkDeps = buildLinkDependencies({ isLikelyOtp, forceFresh });
-    const linkSignals = await analyzeLinks(links, linkDeps);
+    const linkSignals = await linkSignalsPromise;
     return finalize(computeTrustScore({
       isKnownContact: false,
       isTrustedMessage: effectiveTrustedMessage,
@@ -632,8 +639,7 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
   // content/link/attachment checks still run. Accounts in an address book
   // can be compromised, so trust must not be a complete security bypass.
   if (effectiveKnownContact) {
-    const linkDeps = buildLinkDependencies({ isLikelyOtp, forceFresh });
-    const linkSignals = await analyzeLinks(links, linkDeps);
+    const linkSignals = await linkSignalsPromise;
     return finalize(computeTrustScore({
       isKnownContact: true,
       dkimSpfPass: null,
@@ -705,8 +711,7 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
   // free local checks (IP-literal, shortener, anchor-mismatch, typosquat,
   // impersonation, userinfo trick, punycode, suspicious TLD, subdomain depth).
   // forceFresh also bypasses the per-link domain-age cache for the same reason.
-  const linkDeps = buildLinkDependencies({ isLikelyOtp, forceFresh });
-  const linkSignals = await analyzeLinks(links, linkDeps);
+  const linkSignals = await linkSignalsPromise;
 
   return finalize(computeTrustScore({
     isKnownContact: false, dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, contentText, linkSignals, nativeSpamFlag,
@@ -956,9 +961,29 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (expiredKeys.length) await chrome.storage.local.remove(expiredKeys);
 });
 
-// External message listener for zero-token dashboard synchronization
+// External message listener for zero-token dashboard synchronization.
+// Keep an explicit runtime allow-list as defence in depth in addition to
+// manifest.externally_connectable; external message payloads are untrusted.
+const EXTERNAL_DASHBOARD_ORIGINS = new Set([
+  "https://argus-theta-three.vercel.app",
+  "http://localhost",
+  "http://127.0.0.1"
+]);
+
+function isAllowedExternalDashboard(sender) {
+  try {
+    return EXTERNAL_DASHBOARD_ORIGINS.has(new URL(sender?.url || "").origin.replace(/:\d+$/, ""));
+  } catch (_) {
+    return false;
+  }
+}
+
 if (chrome.runtime.onMessageExternal) {
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    if (!isAllowedExternalDashboard(sender)) {
+      sendResponse({ ok: false, error: "External origin not allowed" });
+      return false;
+    }
     if (!message || typeof message !== "object") {
       sendResponse({ ok: false, error: "Invalid message" });
       return false;
@@ -966,7 +991,7 @@ if (chrome.runtime.onMessageExternal) {
     if (message.type === "PING") {
       sendResponse({
         ok: true,
-        version: "0.38.0",
+        version: chrome.runtime.getManifest().version,
         name: "A.E.G.I.S.",
         status: "ACTIVE",
         timestamp: Date.now()
@@ -986,7 +1011,7 @@ if (chrome.runtime.onMessageExternal) {
           ]);
           sendResponse({
             ok: true,
-            version: "0.38.0",
+            version: chrome.runtime.getManifest().version,
             telemetry: {
               privacyLogs: data.privacyActivityLog || [],
               flaggedZones: data.flaggedEmailZones || {},
@@ -1007,4 +1032,3 @@ if (chrome.runtime.onMessageExternal) {
     return false;
   });
 }
-

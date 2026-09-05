@@ -434,15 +434,15 @@ function computeTrustScore(signals) {
     const terms = (ai.strongestPhishingTerms || []).slice(0, 3).map(item => item.term).filter(Boolean);
     const explanation = terms.length ? `; strongest terms: ${terms.join(", ")}` : "";
     if (signals.isLikelyOtp) {
-      summary.ai.push({ label: `Local ML phishing-language estimate: ${percent}%${explanation}. No score deduction because this message appears to be an OTP.`, delta: 0 });
+      summary.ai.push({ label: `Local ML wording-risk estimate: ${percent}%${explanation}. No score deduction because this message appears to be an OTP.`, delta: 0 });
     } else if (ai.band === "high" || ai.probability >= 0.95) {
       score += SCORE_WEIGHTS.AI_LANGUAGE_HIGH;
-      summary.ai.push({ label: `Local ML found high-risk phishing language (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_HIGH });
+      summary.ai.push({ label: `Local ML found high-risk wording (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_HIGH });
     } else if (ai.band === "suspicious" || ai.probability >= 0.75) {
       score += SCORE_WEIGHTS.AI_LANGUAGE_SUSPICIOUS;
-      summary.ai.push({ label: `Local ML found suspicious phishing language (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_SUSPICIOUS });
+      summary.ai.push({ label: `Local ML found suspicious wording (${percent}%)${explanation}`, delta: SCORE_WEIGHTS.AI_LANGUAGE_SUSPICIOUS });
     } else if (ai.probability >= 0.50) {
-      summary.ai.push({ label: `Local ML phishing-language estimate: ${percent}% (informational; no score deduction)${explanation}`, delta: 0 });
+      summary.ai.push({ label: `Local ML wording-risk estimate: ${percent}% (informational; no score deduction)${explanation}`, delta: 0 });
     }
   }
 

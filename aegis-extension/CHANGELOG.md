@@ -920,3 +920,23 @@ and a colored banner appear for anything scoring below 80.
 - Adds a privacy-bounded Evidence Passport to JSON exports; raw bodies, raw headers and full URLs remain excluded.
 - Lets Zero-Authority Athena explain action decisions but not modify them.
 - Preserves the v0.37 classic popup layout and existing OAuth, local-ML and Phase 2 header-forensics behavior.
+# v0.39.0 — Dashboard Sync + Fast Scan RC
+
+- Added `externally_connectable` for the approved A.E.G.I.S. dashboard and local development origins.
+- Added a runtime-origin-validated external message boundary for dashboard status and live scan synchronization.
+- Preserved the popup label-alignment fix and immediate current-message refresh behavior.
+- Fixed automatic scans incorrectly bypassing the six-hour DNS/RDAP cache on every message open.
+- Prevented the popup from immediately starting a duplicate force-fresh scan while the content script is already scanning.
+- Started link intelligence in parallel with optional provider metadata and sender-domain checks, removing a sequential network phase.
+- Preserved explicit Rescan, Retry and trust-change operations as genuinely fresh checks.
+- Added regression coverage for cache policy, popup scan coordination, parallel lookup scheduling and external-origin validation.
+# v0.40.0 — Cross-Provider AI Parity RC
+
+- Canonicalized local-AI input before inference so Gmail and Outlook variants of the same message use comparable wording.
+- Neutralized provider-specific forwarded-message headers, reply/forward prefixes, email addresses and URL/tracking representations for language analysis only.
+- Kept complete URLs in the independent deterministic link analyzer; no link-security evidence was removed.
+- Added an input normalization version, canonical character count and non-reversible input fingerprint to AI diagnostics and exported reports.
+- Renamed the displayed percentage to “language-risk estimate” and explicitly separated it from the final combined trust score.
+- Fixed Outlook sender selection that could treat a `To:` recipient node as the message sender; `From:` candidates are prioritized and `To/Cc/Bcc` nodes rejected.
+- Added a deterministic Gmail/Outlook parity fixture and sender-candidate regression gate.
+- Retained all v0.39 dashboard-sync and scan-latency improvements.

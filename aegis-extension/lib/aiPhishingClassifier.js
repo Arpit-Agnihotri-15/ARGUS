@@ -3,12 +3,45 @@
  * Executes exported TF-IDF + Logistic Regression weights without a network call.
  */
 
-function normalizeAegisAiText(value, maxCharacters = 4000) {
+const AEGIS_AI_INPUT_VERSION = "email-canonical-v1";
+
+function canonicalizeAegisAiEmailText(value, maxCharacters = 4000) {
   return String(value || "")
-    .slice(0, maxCharacters)
+    .replace(/\r\n?/g, "\n")
+    .replace(/^\s*(?:(?:re|fw|fwd)\s*:\s*)+/i, "")
+    // Provider redirect URLs and tracking parameters differ even when the
+    // visible email is identical. Link safety is evaluated separately by the
+    // deterministic link analyzer, so retain only a neutral URL marker here.
+    .replace(/\bhttps?:\/\/[^\s<>"']+/gi, " URL ")
+    .replace(/\bwww\.[^\s<>"']+/gi, " URL ")
+    .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, " EMAIL ")
+    // Gmail and Outlook decorate forwarded mail with different transport/UI
+    // labels. These labels describe the client, not the author's language.
+    .replace(/^\s*-{2,}\s*(?:forwarded|original) message\s*-{2,}\s*$/gim, " ")
+    .replace(/^\s*(?:from|sent|date|to|cc|bcc|subject)\s*:\s*.*$/gim, " ")
+    .replace(/\b(?:show quoted text|view entire message)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxCharacters);
+}
+
+function normalizeAegisAiText(value, maxCharacters = 4000) {
+  return canonicalizeAegisAiEmailText(value, maxCharacters)
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+}
+
+function fingerprintAegisAiText(value) {
+  // Non-identifying deterministic diagnostic used only to compare whether
+  // Gmail and Outlook supplied the same canonical model input. It is not a
+  // cryptographic evidence hash and the source text is never stored.
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function tokenizeAegisAiText(value, maxCharacters = 4000) {
@@ -33,7 +66,8 @@ function createAegisAiClassifier(model) {
   const explanationStopwords = new Set(["the", "and", "you", "your", "our", "this", "that", "with", "from", "for", "are", "was", "will", "have", "has", "not", "email", "here"]);
 
   function classify(text) {
-    const tokens = tokenizeAegisAiText(text, maxCharacters);
+    const canonicalInput = normalizeAegisAiText(text, maxCharacters);
+    const tokens = canonicalInput.match(/[a-zA-Z0-9_]{2,}/g) || [];
     const counts = new Map();
     const addTerm = term => {
       if (featureMap.has(term)) counts.set(term, (counts.get(term) || 0) + 1);
@@ -74,6 +108,9 @@ function createAegisAiClassifier(model) {
       probability,
       probabilityPercent: Math.round(probability * 1000) / 10,
       band,
+      inputVersion: AEGIS_AI_INPUT_VERSION,
+      inputFingerprint: fingerprintAegisAiText(canonicalInput),
+      inputCharacters: canonicalInput.length,
       tokensAnalyzed: tokens.length,
       matchedFeatures: vectors.length,
       strongestPhishingTerms,
@@ -86,5 +123,13 @@ function createAegisAiClassifier(model) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { normalizeAegisAiText, tokenizeAegisAiText, sigmoidAegisAi, createAegisAiClassifier };
+  module.exports = {
+    AEGIS_AI_INPUT_VERSION,
+    canonicalizeAegisAiEmailText,
+    normalizeAegisAiText,
+    tokenizeAegisAiText,
+    fingerprintAegisAiText,
+    sigmoidAegisAi,
+    createAegisAiClassifier
+  };
 }

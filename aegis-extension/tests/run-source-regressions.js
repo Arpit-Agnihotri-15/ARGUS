@@ -21,11 +21,13 @@ console.log("PASS  Outlook subject-cache scope regression");
 
 assert(/function findOutlookReadingPaneViaBody\(\)/.test(source), "Outlook Search/compact body fallback must exist");
 assert(/resolved via tier 5/.test(source), "Outlook Search/compact fallback must be wired into pane detection");
+assert(/candidateScore/.test(source) && /to\|cc\|bcc/.test(source), "Outlook must prioritize From and reject recipient candidates");
 console.log("PASS  Outlook Search/compact reading-pane fallback regression");
 
 const background = fs.readFileSync(path.resolve(__dirname, "../background.js"), "utf8");
 const popup = fs.readFileSync(path.resolve(__dirname, "../popup/popup.js"), "utf8");
 assert(/scanDurationMs/.test(background) && /scanCoverage/.test(background), "scan duration and coverage metadata must be produced");
+assert(/const linkSignalsPromise = analyzeLinks/.test(background), "link intelligence must start in parallel with provider and sender-domain checks");
 assert(/function exportScanReport/.test(popup), "scan report export must remain available");
 assert(/function renderScanFailure/.test(popup), "visible retryable scan failure UI must remain available");
 assert(/function removeTrust/.test(popup), "direct reversible trust control must remain available");
@@ -37,16 +39,19 @@ assert(/if \(stopStaleContentScript\(err\)\) return;/.test(source), "invalidated
 assert(/function diagnosticMatchesCurrentMessage/.test(popup), "scan failures must be matched by sender and subject");
 assert(/function requestManualScan/.test(popup), "manual scan failures must be handled visibly");
 const manifestSource = fs.readFileSync(path.resolve(__dirname, "../manifest.json"), "utf8");
-assert(/"version": "0\.38\.0"/.test(manifestSource), "manifest version must be 0.38.0");
+assert(/"version": "0\.40\.0"/.test(manifestSource), "manifest version must be 0.40.0");
 assert(manifestSource.indexOf("lib/uts39-data.js") < manifestSource.indexOf("lib/confusables.js"), "UTS #39 data must load before confusable analysis");
 assert(manifestSource.includes("lib/senderIdentity.js"), "sender identity analysis must be packaged");
 assert(/senderDisplayName/.test(source) && /replyToEmail/.test(source), "open-message extraction must pass visible sender identity evidence");
 console.log("PASS  v0.24 sender identity and UTS #39 packaging regression");
 
-const fullScanMatch = source.match(/async function runFullScan\(\) \{([\s\S]*?)\n  \}/);
+const fullScanMatch = source.match(/async function runFullScan\([^)]*\) \{([\s\S]*?)\n  \}/);
 assert(fullScanMatch, "runFullScan() must exist");
 assert(/await getTrustState\(/.test(fullScanMatch[1]), "every full rescan must re-read sender and message trust state");
 assert(/currentIsKnownContact/.test(fullScanMatch[1]), "fresh trust state must be sent to the scoring worker");
+assert(/forceFresh:\s*forceLookup === true/.test(fullScanMatch[1]), "automatic scans must not bypass bounded DNS/RDAP caches");
+assert(/runFullScan\(false\)/.test(source), "the initial automatic full scan must allow cached domain intelligence");
+assert(/setTimeout\(async \(\) =>/.test(popup) && /Completing sender and domain checks/.test(popup), "popup fallback scan must wait for the content-script auto scan");
 assert(/delete scanResultsByEmail\[trustedEmail\]/.test(source), "trusting a sender must invalidate its stale cached result");
 assert(/onTrustRescan/.test(source), "trusting a quarantined sender must trigger an immediate rescan");
 assert(/privacyActivityLog/.test(background), "background scanner must record privacy activity");
@@ -138,7 +143,7 @@ assert(/Export PDF report/.test(popup) && /createAegisPdfBytes/.test(popup), "lo
 assert(/organization requires administrator approval/i.test(background), "organization-controlled Outlook denial must explain the admin-policy boundary");
 console.log("PASS  v0.28.6 local PDF report and organization-consent guidance regression");
 const trustScoreSource = fs.readFileSync(path.resolve(__dirname, "../lib/trustScore.js"), "utf8");
-assert(manifestSource.includes('"version": "0.38.0"'), "AI classifier release version must be packaged");
+assert(manifestSource.includes('"version": "0.40.0"'), "AI classifier release version must be packaged");
 assert(fs.existsSync(path.resolve(__dirname, "../ai/aegis_phishing_model.json")), "trained local AI weights must be packaged");
 assert(/chrome\.runtime\.getURL\("ai\/aegis_phishing_model\.json"\)/.test(background), "AI model must load from the extension package");
 assert(/AI_LANGUAGE_HIGH:\s*-12/.test(trustScoreSource), "AI penalty must remain capped and supporting-only");

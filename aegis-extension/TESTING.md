@@ -79,3 +79,12 @@ After loading the unpacked extension, open each synthetic message below and run 
 5. Expand **Required evidence and safe next step** and confirm the guidance uses a previously trusted channel rather than contact details from the email.
 6. Export JSON and confirm it contains `evidencePassport`, `actionAssurance`, `facts`, `inferences`, `unavailable`, `limitations`, and privacy declarations. It must not contain the raw message body, raw headers or full URLs.
 7. Ask Athena `Is it safe to pay?` and confirm she explains the deterministic action decision without altering it.
+# v0.40 cross-provider parity check
+
+1. Send or forward the same test message to one Gmail inbox and one Outlook inbox without editing its visible subject, wording or links.
+2. Open the message in Gmail, wait for the full result, and export the JSON report.
+3. Open the same message in Outlook, wait for the full result, and export its JSON report.
+4. Compare `aiClassification.inputVersion`, `inputFingerprint`, `tokensAnalyzed` and `probabilityPercent`.
+5. Matching fingerprints must produce identical token counts and language-risk estimates. A differing fingerprint means the webmail clients exposed different visible wording; report it as extraction variance rather than model randomness.
+6. Confirm Outlook reports the real sender under `sender` and never shows `To:` as `senderDisplayName`.
+7. Compare the final trust-score deductions separately. Provider-reported authentication and native spam-folder evidence may legitimately differ and must remain explicitly labeled.

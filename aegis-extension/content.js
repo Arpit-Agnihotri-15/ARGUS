@@ -826,8 +826,22 @@ function findOutlookSenderCandidates() {
   // which is what let list rows get matched as "the open message" before.
   const pane = findOutlookReadingPane();
   if (!pane) return [];
+  const candidateLabel = el => [
+    el.getAttribute?.("aria-label"), el.getAttribute?.("title"),
+    el.getAttribute?.("data-testid"), el.textContent
+  ].filter(Boolean).join(" ").trim();
+  const candidateScore = el => {
+    const label = candidateLabel(el);
+    let score = 0;
+    if (/\bfrom\s*:/i.test(label) || /(?:sender|from)/i.test(el.getAttribute?.("data-testid") || "")) score += 100;
+    if (/^mailto:/i.test(el.getAttribute?.("href") || "")) score += 20;
+    if (/^\s*(?:to|cc|bcc)\s*:/i.test(label)) score -= 200;
+    return score;
+  };
   const attrCandidates = Array.from(pane.querySelectorAll(attrSelector))
-    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el));
+    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el))
+    .filter(el => candidateScore(el) > -100)
+    .sort((a, b) => candidateScore(b) - candidateScore(a));
   if (attrCandidates.length > 0) return attrCandidates.slice(0, 5);
 
   // round-16 fallback ("mail from certain senders never gets a header at
@@ -857,6 +871,7 @@ function findOutlookSenderCandidates() {
       (!bodyCandidate || !bodyCandidate.contains(el)) &&
       (!iframeDoc || el.ownerDocument !== iframeDoc) &&
       (el.textContent || "").length < 120 &&            // a sender line, not a paragraph
+      !/^\s*(?:to|cc|bcc)\s*:/i.test(el.textContent || "") &&
       emailPattern.test(el.textContent || "")
     );
   return textCandidates.slice(0, 5);
@@ -1814,10 +1829,12 @@ async function processOpenMessageInner(sender, force = false) {
   // decision to collapse the body is forced by folder context here.
   const inSpamContext = nativeSpamFlag === true;
 
-  // Issue #1 fix: every explicit run of this function (button click, forced
-  // rescan, popup-initiated scan) bypasses the domain-level cache so a
-  // "Rescan" always does a real fresh check, not a cache replay.
-  async function runFullScan() {
+  // Automatic scans may reuse the bounded DNS/RDAP cache. Only an explicit
+  // user action (Rescan, Retry, trust change or popup scan) bypasses it.
+  // The previous implementation always sent forceFresh=true, which made
+  // every message open repeat up to six network lookups and was the main
+  // source of avoidable scan delay.
+  async function runFullScan(forceLookup = force) {
     // Re-read immediately before every scan. The old closure captured the
     // value from when the Outlook message was first opened, so clicking
     // Trust and then Rescan could continue sending isKnownContact=false.
@@ -1833,7 +1850,7 @@ async function processOpenMessageInner(sender, force = false) {
       gmailMessageId: isGmail ? gmailMessageId : null,
       outlookMessageId: isOutlook ? outlookMessageId : null,
       messageSubject: subject,
-      forceFresh: true
+      forceFresh: forceLookup === true
     });
     if (!result) return;
     await chrome.storage.local.remove("lastScanError");
@@ -1848,7 +1865,7 @@ async function processOpenMessageInner(sender, force = false) {
     result.links = links;
     result.attachments = attachments;
 
-    const newHeader = buildHeader(result, runFullScan);
+    const newHeader = buildHeader(result, () => runFullScan(true));
     insertHeader(containerEl, bodyEl, newHeader);
     installProtectedLinkGuards(bodyEl, result);
 
@@ -1858,7 +1875,7 @@ async function processOpenMessageInner(sender, force = false) {
       const overlay = buildQuarantineOverlay(result, () => {
         bodyEl.style.display = "";
         overlay.remove();
-      }, inSpamContext, runFullScan);
+      }, inSpamContext, () => runFullScan(true));
       bodyEl.parentElement.insertBefore(overlay, bodyEl);
     }
 
@@ -1869,14 +1886,14 @@ async function processOpenMessageInner(sender, force = false) {
 
   if (force) {
     containerEl.dataset.pdScanned = email;
-    return await runFullScan();
+    return await runFullScan(true);
   }
 
   const { autoScanEnabled } = await getSettings();
   containerEl.dataset.pdScanned = email;
 
   if (!autoScanEnabled) {
-    const header = buildNotScannedHeader(runFullScan);
+    const header = buildNotScannedHeader(() => runFullScan(true));
     insertHeader(containerEl, bodyEl, header);
     return;
   }
@@ -1889,10 +1906,10 @@ async function processOpenMessageInner(sender, force = false) {
   const attachmentSignals = (typeof analyzeAttachments === "function") ? analyzeAttachments(attachments) : null;
   const quick = computeQuickScore({ isKnownContact, nativeSpamFlag, typosquat, brandImpersonation, senderIdentity, contentText, attachmentSignals });
   quick.email = email;
-  const quickHeader = buildHeader(quick, runFullScan);
+  const quickHeader = buildHeader(quick, () => runFullScan(true));
   insertHeader(containerEl, bodyEl, quickHeader);
 
-  return await runFullScan();
+  return await runFullScan(false);
 }
 
 async function processListRow(row, force = false) {

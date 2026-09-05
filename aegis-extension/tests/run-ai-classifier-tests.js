@@ -19,6 +19,16 @@ assert(greeting.probability < 0.50, `expected low greeting probability, got ${gr
 assert.equal(credentialPhish.localOnly, true);
 assert(credentialPhish.strongestPhishingTerms.length > 0, "classifier must return explainable feature evidence");
 
+const gmailForward = classifier.classify(
+  "test 2 Explore PayPal https://paypaal.com Explore Geeks https://www.geeksforgeeks.org"
+);
+const outlookForward = classifier.classify(
+  "Fwd: test 2\r\n---------- Forwarded message ----------\r\nFrom: Example <example@test.invalid>\r\nDate: Friday\r\nTo: User\r\nSubject: test 2\r\nExplore PayPal https://paypaal.com Explore Geeks https://www.geeksforgeeks.org"
+);
+assert.equal(outlookForward.inputVersion, "email-canonical-v1");
+assert.equal(outlookForward.inputFingerprint, gmailForward.inputFingerprint, "provider forwarding chrome must not change the canonical AI input");
+assert.equal(outlookForward.probability, gmailForward.probability, "Gmail and Outlook variants of the same wording must classify identically");
+
 const cleanSignals = {
   dkimSpfPass: true,
   dmarc: { published: true, policy: "reject" },

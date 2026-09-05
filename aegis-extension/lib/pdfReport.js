@@ -70,7 +70,7 @@ function aegisReportLines(report) {
   section("LOCAL AI LANGUAGE ANALYSIS");
   const ai = report.aiClassification || {};
   field("Model available", ai.available === true ? "Yes" : "No");
-  field("Phishing-language probability", typeof ai.probabilityPercent === "number" ? `${ai.probabilityPercent}%` : null);
+  field("Language-risk estimate", typeof ai.probabilityPercent === "number" ? `${ai.probabilityPercent}%` : null);
   field("Risk band", ai.band);
   field("Strongest phishing-language features", (ai.strongestPhishingTerms || []).slice(0, 5).map(item => item.term).join(", ") || null);
   add("The model is a local supporting linguistic signal, not proof of fraud or actor attribution. It cannot quarantine a message by itself.");

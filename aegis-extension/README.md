@@ -4,7 +4,7 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
-Version 0.38.0 keeps the compact dashboard, floating Athena and Phase 2 header-forensics backend while adding the Phase 1 Proof-of-Action MVP. It detects requested credential, payment, sensitive-data, link and attachment actions; separates authentication from authorization; shows Allowed, Verify first, Do not proceed or Unknown; and includes a privacy-bounded Evidence Passport in JSON exports. General AI can use a key saved once in the browser; the worker also contains an intentionally disabled activation point for a future authenticated A.E.G.I.S. gateway. No shared provider secret is bundled.
+Version 0.40.0 keeps the compact dashboard, floating Athena, Proof-of-Action, companion-dashboard synchronization and faster scan scheduling while adding provider-neutral AI input canonicalization. Gmail and Outlook forwarding labels, recipient/sender metadata, tracking URLs and client-specific message chrome no longer distort the local language classifier. Reports include a non-reversible canonical-input fingerprint so cross-provider parity can be verified without storing the message body. General AI can use a key saved once in the browser; no shared provider secret is bundled.
 
 Web dashboard: https://argus-theta-three.vercel.app/
 
