@@ -8,7 +8,7 @@ const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
 const manifest = JSON.parse(read("manifest.json"));
 
 assert.equal(manifest.manifest_version, 3, "Release must remain Manifest V3");
-assert.equal(manifest.version, "0.40.0", "Unexpected release version");
+assert.equal(manifest.version, "0.41.0", "Unexpected release version");
 assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "identity", "storage"]);
 for (const forbidden of ["tabs", "webRequest", "cookies"]) {
   assert(!manifest.permissions.includes(forbidden), `Forbidden permission packaged: ${forbidden}`);
@@ -24,6 +24,7 @@ const approvedHosts = new Set([
   "https://login.microsoftonline.com/*",
   "https://graph.microsoft.com/*",
   "https://generativelanguage.googleapis.com/*",
+  "https://argus-theta-three.vercel.app/*",
   "https://cloudflare-dns.com/*",
   "https://rdap.org/*"
 ]);
@@ -68,4 +69,4 @@ assert(/bubble\.textContent\s*=/.test(popupSource), "AI responses must render as
 assert(!/\bfetch\s*\(/.test(executablePopupSource), "Popup must route AI requests through the extension worker");
 
 assert(/Proof-of-Action/.test(popupSource) && /evidencePassport/.test(popupSource), "Action assurance or Evidence Passport UI wiring is missing");
-console.log("PASS  v0.40 release gate: cross-provider AI canonicalization, dashboard sync, bounded fast scans and Phase 1 integrity");
+console.log("PASS  v0.41 Phase 1 final release gate: scan engine, parity, dashboard sync and managed Athena boundary");

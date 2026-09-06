@@ -100,10 +100,12 @@
     <h2>Athena AI</h2>
     <div class="pd-ai-help-settings">
       <p class="muted small">A managed A.E.G.I.S. AI service will connect automatically when deployed. Until then, you may add a Gemini API key once; it remains saved in this browser profile until you remove it.</p>
-      <label class="pd-field-label" for="athenaApiKeyInput">Optional Gemini API key</label>
-      <div class="pd-secret-row">
-        <input id="athenaApiKeyInput" class="pd-text-field" type="password" placeholder="Paste once to enable General AI" autocomplete="off" spellcheck="false" />
-        <button id="saveAthenaApiKeyBtn" class="pd-btn pd-btn-primary" type="button">Save</button>
+      <div id="athenaPersonalKeyControls">
+        <label class="pd-field-label" for="athenaApiKeyInput">Fallback personal Gemini key (optional)</label>
+        <div class="pd-secret-row">
+          <input id="athenaApiKeyInput" class="pd-text-field" type="password" placeholder="Only needed if managed Athena is offline" autocomplete="off" spellcheck="false" />
+          <button id="saveAthenaApiKeyBtn" class="pd-btn pd-btn-primary" type="button">Save</button>
+        </div>
       </div>
       <label class="pd-toggle-row pd-ai-context-toggle">
         <span>Share sanitized scan evidence when needed</span>

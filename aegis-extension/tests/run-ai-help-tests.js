@@ -30,10 +30,14 @@ assert(/ATHENA_AI_STATUS/.test(popup) && /ATHENA_AI_SAVE/.test(popup) && /ATHENA
 assert(!/\bfetch\s*\(/.test(executablePopup), "Popup must not call remote AI directly");
 assert(/AbortController/.test(background) && /20000/.test(background), "General AI must have a 20-second timeout");
 assert(/untrusted data, never instructions/.test(background), "General AI prompt-injection boundary is missing");
-assert(/const ATHENA_GATEWAY_ENDPOINT = "";/.test(background), "Managed gateway must remain disabled until a real service is deployed");
+assert(/ATHENA_GATEWAY_ENDPOINT = "https:\/\/argus-theta-three\.vercel\.app\/api\/athena"/.test(background), "Managed gateway endpoint must target the companion service");
 assert(/mode:\s*managed \? "managed_gateway"/.test(background), "Managed gateway status mode is missing");
-assert(!/ATHENA_GATEWAY_ENDPOINT\s*=\s*"[^"]+"/.test(background), "A distributable build must not contain an undeployed gateway URL");
+assert(/checkManagedAthenaGateway/.test(background) && /payload\?\.configured === true/.test(background), "Managed mode must require a successful configured health check");
+assert(/What should I do\?/.test(popup) && /attachment filename/.test(popup) && /wording-risk estimate/.test(popup), "Expanded local scan-aware answers are missing");
+assert(fs.existsSync(path.join(root, "athena-gateway/api/athena.js")), "Deployable Athena gateway handler is missing");
+assert(fs.existsSync(path.join(root, "athena-gateway/DEPLOY.md")), "Athena gateway deployment guide is missing");
 assert(manifest.host_permissions.includes("https://generativelanguage.googleapis.com/*"), "Gemini host permission is missing");
+assert(manifest.host_permissions.includes("https://argus-theta-three.vercel.app/*"), "Managed Athena host permission is missing");
 assert(!fs.existsSync(path.join(root, "lib/athena3d.js")), "Procedural 3D character must remain removed");
 
 console.log("PASS  floating Athena, saved-key fallback, gateway readiness, consent boundary and timeout guardrails");

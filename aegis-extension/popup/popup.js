@@ -838,6 +838,7 @@ const removeAthenaApiKeyBtn = document.getElementById("removeAthenaApiKeyBtn");
 const testAthenaApiBtn = document.getElementById("testAthenaApiBtn");
 const athenaEvidenceConsent = document.getElementById("athenaEvidenceConsent");
 const athenaApiStatus = document.getElementById("athenaApiStatus");
+const athenaPersonalKeyControls = document.getElementById("athenaPersonalKeyControls");
 const chatMessages = document.getElementById("chatMessages");
 const chatQuickReplies = document.getElementById("chatQuickReplies");
 const chatForm = document.getElementById("chatForm");
@@ -888,6 +889,7 @@ function paintAthenaAiStatus(status, message = "") {
     : "Managed AI is not deployed. Built-in help remains available, or save a Gemini key once.");
   if (removeAthenaApiKeyBtn) removeAthenaApiKeyBtn.disabled = status?.mode !== "personal_key";
   if (testAthenaApiBtn) testAthenaApiBtn.disabled = !athenaGeneralAiConfigured;
+  athenaPersonalKeyControls?.classList.toggle("pd-hidden", managedMode);
 }
 
 async function renderAthenaAiStatus() {
@@ -939,7 +941,9 @@ testAthenaApiBtn?.addEventListener("click", async () => {
 const CHAT_QUICK_REPLIES = [
   { label: "My score", question: "What is my current score?" },
   { label: "Why flagged?", question: "Why was this email flagged?" },
-  { label: "SPF/DKIM/DMARC", question: "Explain SPF, DKIM and DMARC" },
+  { label: "What should I do?", question: "What should I do with this email?" },
+  { label: "Links", question: "Are the links safe?" },
+  { label: "Authentication", question: "Did this email pass SPF, DKIM and DMARC?" },
   { label: "Privacy", question: "Is my email data private?" }
 ];
 
@@ -958,24 +962,87 @@ function renderChatQuickReplies() {
 
 function localAthenaAnswer(question) {
   const normalized = question.toLowerCase();
+  const result = currentResult;
+  const stats = result?.stats || {};
+  const deductions = (result?.breakdown || []).filter(item => Number(item.delta) < 0);
+  const outcomeLabel = result ? (OUTCOME_LABELS[result.outcome] || result.outcome || "Unknown") : "Unknown";
+
+  if (/^(hi|hello|hey|namaste|help)\b/.test(normalized)) {
+    return result
+      ? `Hello. I can explain this email's ${result.score}/100 trust score, suspicious links, sender evidence, authentication, requested actions and the safest next step.`
+      : "Hello. Open and scan an email, then ask me about its score, sender, links, authentication, requested actions, privacy or what you should do next.";
+  }
   if (/(my|current|trust).*score|what.*score/.test(normalized)) {
-    if (!currentResult) return "No email is currently available in this popup. Open or scan an email first.";
-    const label = OUTCOME_LABELS[currentResult.outcome] || currentResult.outcome || "Unknown";
-    return `The current email scored ${currentResult.score}/100 and is classified as ${label}.`;
+    if (!result) return "No email is currently available in this popup. Open or scan an email first.";
+    const top = deductions.slice(0, 3).map(item => item.label).join("; ");
+    return `This email's trust score is ${result.score}/100 (${outcomeLabel}).${top ? ` The strongest deductions were: ${top}.` : " No negative evidence was recorded."} This score is not a guarantee of safety.`;
   }
   if (/(proof.of.action|safe to (click|pay|login|sign|share|open)|what.*action|verify first|can i (click|pay|login|sign|share|open))/.test(normalized)) {
-    const assurance = currentResult?.actionAssurance;
+    const assurance = result?.actionAssurance;
     if (!assurance?.actions?.length) return "No action-assurance result is available yet. Open an email and run a fresh scan.";
     return assurance.actions.map(action => `${action.label}: ${String(action.decision).replace(/_/g, " ")}. ${action.reason}`).join("\n");
   }
   if (/why.*(flagged|warning|quarantine|risky|suspicious)/.test(normalized)) {
-    if (!currentResult) return "No email is currently scanned, so I do not have evidence to explain yet.";
-    const deductions = (currentResult.breakdown || []).filter(item => Number(item.delta) < 0).slice(0, 4);
-    if (!deductions.length) return `The email scored ${currentResult.score}/100 and has no recorded deductions.`;
-    return `The main deductions are: ${deductions.map(item => `${item.label} (${item.delta})`).join(", ")}. Minimize me to view the complete evidence breakdown on Home.`;
+    if (!result) return "No email is currently scanned, so I do not have evidence to explain yet.";
+    const strongest = deductions.slice(0, 5);
+    if (!strongest.length) return `The email scored ${result.score}/100 and has no recorded deductions.`;
+    return `The main deductions are: ${strongest.map(item => `${item.label} (${item.delta})`).join(", ")}. These are independent evidence categories, not a single AI opinion. Minimize me to view the complete breakdown.`;
   }
-  if (/(spf|dkim|dmarc)/.test(normalized)) {
+  if (/(what should i do|what do i do|next step|should i (reply|open|click|trust|delete)|is (this|it) safe)/.test(normalized)) {
+    if (!result) return "Open and scan the email first. Until then, do not click links, open unexpected attachments, share credentials or approve payments from the message.";
+    if (result.outcome === "QUARANTINE") return "Do not interact with this email. Do not click its links, open attachments, reply, enter credentials or approve a payment. Verify the request through a trusted bookmark, official phone number or a separate known channel.";
+    if (result.outcome === "WARNING_BANNER") return "Pause before acting. Review the highlighted evidence and independently verify any login, payment, bank-detail change or sensitive-data request. Use an official site or known contact method rather than the email's link.";
+    return "No strong risk evidence was found in the available checks, but that does not prove legitimacy. For payments, credentials or sensitive information, independently verify the request before acting.";
+  }
+  if (/(link|url|website|click)/.test(normalized)) {
+    if (!result) return "Open and scan an email first so I can inspect its visible destinations.";
+    const scanned = Number(stats.linksScanned || 0);
+    const risky = Number(stats.riskyLinks ?? stats.linksFlagged ?? 0);
+    const linkReasons = deductions.filter(item => /link|url|domain/i.test(item.label)).slice(0, 3).map(item => item.label);
+    if (!scanned) return "No visible web links were found in this email. Hidden destinations and content inside attachments remain outside this check.";
+    if (risky) return `${scanned} visible link(s) were scanned and ${risky} were flagged as risky.${linkReasons.length ? ` Evidence: ${linkReasons.join("; ")}.` : ""} Use Protected Click or open the official service from a trusted bookmark instead.`;
+    return `${scanned} visible link(s) were inspected and none triggered the current link rules. This is not proof that every destination is harmless; use extra caution for credentials, payments and downloads.`;
+  }
+  if (/(attachment|file|document|pdf|zip|invoice)/.test(normalized)) {
+    if (!result) return "Open and scan an email first so I can inspect visible attachment filenames.";
+    const scanned = Number(stats.attachmentsScanned || 0);
+    const flagged = Number(stats.attachmentsFlagged || 0);
+    if (!scanned) return "No visible attachment filenames were found. A.E.G.I.S. does not currently sandbox or inspect file contents.";
+    return `${scanned} attachment filename(s) were checked and ${flagged} were flagged. This checks names and extensions only—not macros, archive contents or file behavior—so unexpected files should still be treated cautiously.`;
+  }
+  if (/(sender|from address|reply.?to|impersonat|identity)/.test(normalized)) {
+    if (!result) return "Open and scan an email first so I can explain its sender evidence.";
+    const mismatch = Number(stats.identityMismatchCount || 0);
+    const identityReasons = deductions.filter(item => /sender|reply.?to|display|identity|unicode|typosquat/i.test(item.label)).slice(0, 4).map(item => item.label);
+    return mismatch || identityReasons.length
+      ? `Sender analysis found ${mismatch || identityReasons.length} identity warning(s): ${identityReasons.join("; ") || "see the sender evidence card"}. A display name alone does not verify who sent the email.`
+      : "No visible sender-name, address or Reply-To mismatch was detected. That does not rule out a compromised legitimate account.";
+  }
+  if (/(spf|dkim|dmarc|authentication|authenticated)/.test(normalized)) {
+    if (result) {
+      const providerAvailable = stats.messageAuthAvailable === true;
+      return providerAvailable
+        ? `Provider-reported message authentication: SPF ${stats.messageSpfStatus || "unknown"}, DKIM ${stats.messageDkimStatus || "unknown"}, DMARC ${stats.messageDmarcStatus || "unknown"}. Authentication verifies delivery/identity evidence; it does not authorize a payment or prove the sender's account is uncompromised.`
+        : `Message-level SPF/DKIM/DMARC results were unavailable in this scan. DNS posture shows SPF ${stats.spfStatus || "unknown"} and DMARC ${stats.dmarcStatus || "unknown"}, but publication is not the same as this message passing authentication. Enable Verified Header Mode for provider-reported results.`;
+    }
     return "SPF identifies permitted sending servers, DKIM provides a cryptographic message signature, and DMARC defines alignment and handling policy. DNS publication alone is not a message-level pass; Verified Header Mode shows provider-reported results when available.";
+  }
+  if (/(ai|model|probability|language risk|machine learning|tf.?idf|logistic)/.test(normalized)) {
+    if (!result?.aiClassification?.available) return "A.E.G.I.S. uses a locally packaged TF-IDF and Logistic Regression classifier for wording risk. It is only one capped signal and cannot quarantine a clean email by itself.";
+    const ai = result.aiClassification;
+    return `The local model's wording-risk estimate is ${ai.probabilityPercent}% (${ai.band} band), based on ${ai.tokensAnalyzed} canonical token(s). It does not evaluate links, sender identity or authentication; those are handled separately in the final ${result.score}/100 trust score.`;
+  }
+  if (/(coverage|checked|not checked|unavailable|limitation)/.test(normalized)) {
+    if (!result) return "Open and scan an email first to see check coverage.";
+    const completed = result.scanCoverage?.completed || [];
+    const unavailable = result.scanCoverage?.unavailable || [];
+    return `Coverage mode: ${result.scanCoverage?.mode || "unknown"}. Completed: ${completed.join(", ") || "not reported"}.${unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : " No checks were marked unavailable."}`;
+  }
+  if (/(report|export|evidence passport|json|pdf)/.test(normalized)) {
+    return "Use the report controls on Home to export JSON or PDF. The Evidence Passport separates facts, inferences, unavailable evidence and limitations; raw message bodies, raw headers and full URLs are excluded from the JSON export.";
+  }
+  if (/(false positive|wrong result|mistake|accuracy)/.test(normalized)) {
+    return "A.E.G.I.S. can make mistakes. The local language model is a supporting signal, actions are reversible, and unavailable evidence is not treated as a pass. Review the exact deductions and independently verify high-impact requests.";
   }
   if (/(privacy|private|upload|email data)/.test(normalized)) {
     return "The phishing classifier runs locally. Domain names may be sent for DNS and RDAP lookups. Gemini receives your question only, unless you separately enable sanitized scan-evidence sharing. Email text, subjects, addresses, raw headers, full URLs and OAuth tokens are excluded from that context.";

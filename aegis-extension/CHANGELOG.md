@@ -1,5 +1,15 @@
 # A.E.G.I.S. — Change Log
 
+# v0.41.0 — Phase 1 Final RC
+
+- Expanded Athena's offline scan-aware responses for scores, deductions, actions, links, attachments, sender identity, authentication, AI interpretation, coverage, reporting, privacy and safe next steps.
+- Improved general-AI instructions to answer in the user's language and clearly separate facts, inference and unavailable evidence.
+- Added automatic managed-gateway discovery with a bounded health check and five-minute health cache.
+- Kept personal Gemini keys as an optional fallback; managed mode hides the personal-key input and requires no key from extension users.
+- Added a deployable Vercel `/api/athena` gateway with server-side provider credentials, strict input limits, origin restrictions, timeouts, minimal evidence sanitization and a rate-limit backstop.
+- Added deployment and public-release safeguards for managed-AI quotas and abuse controls.
+- Retained all v0.39 latency/dashboard changes and v0.40 Gmail/Outlook parity and sender-selection fixes.
+
 ## v0.30.0 — Dashboard connection and redesigned trust meter
 
 - Added persistent header and About-tab actions that open the official A.E.G.I.S. dashboard at `https://argus-theta-three.vercel.app/` in a new tab.
