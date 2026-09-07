@@ -1,5 +1,16 @@
 # A.E.G.I.S. — Change Log
 
+# v1.43.0 — Phase 2 Evidence Challenge Alpha
+
+- Preserved the complete v0.41 Phase 1 scan, parity, dashboard and managed-Athena behaviour.
+- Added a deterministic Evidence Challenge Engine that never changes the trust score.
+- Added an evidence confidence ledger with Observed, Provider-reported, Inferred, Untrusted and Unavailable states.
+- Converted unresolved Proof-of-Action requirements into action-specific challenges and independent-verification checklists.
+- Added a compact Home-tab Evidence Challenge panel without replacing the existing layout or Proof-of-Action section.
+- Added Evidence Challenge data to the local Evidence Passport JSON export while retaining its no-body, no-raw-header and no-full-URL boundary.
+- Added deterministic tests for provenance labels, missing-evidence challenges, stop states and score non-interference.
+- This alpha generates and explains challenges; it does not automatically contact a sender, complete out-of-band verification or prove human authorization.
+
 # v0.41.0 — Phase 1 Final RC
 
 - Expanded Athena's offline scan-aware responses for scores, deductions, actions, links, attachments, sender identity, authentication, AI interpretation, coverage, reporting, privacy and safe next steps.

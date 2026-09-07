@@ -4,7 +4,7 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
-Version 0.41.0 is the Phase 1 final release candidate. It retains the complete hybrid scan engine, Proof-of-Action, cross-provider AI canonicalization, companion-dashboard synchronization and bounded fast-scan pipeline. Athena now provides substantially broader scan-aware local guidance without an API and automatically uses the managed companion gateway when it is healthy. A personal Gemini key remains an optional fallback only. The deployable Vercel gateway is included under `athena-gateway/`; provider credentials must remain server-side.
+Version 1.43.0 begins Phase 2 as the Evidence Challenge Alpha while preserving the v0.41 Phase 1 engine. It adds a deterministic evidence-provenance ledger and converts unresolved Proof-of-Action requirements into explicit verification challenges. Evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable; the new engine does not modify the trust score or claim that a person authorized an action. Athena continues to use the managed companion gateway when healthy, with a personal Gemini key available only as an optional fallback.
 
 Web dashboard: https://argus-theta-three.vercel.app/
 
@@ -52,6 +52,9 @@ Traditional spam filters are mostly invisible and binary. Users often cannot tel
 - Floating Home-tab Athena assistant with local explanations, a saved-once Gemini-key fallback, managed-gateway readiness, explicit evidence consent, bounded history, a 20-second timeout and privacy logging
 - Offline raw-EML header parser that stops at the body boundary and never retains message-body content
 - Relay reconstruction with explicit caller-attested boundaries, unverified-header labels, timestamp anomaly reporting and no human-attribution claim
+- Phase 2 Evidence Challenge Engine with per-item provenance labels and explicit missing-evidence states
+- Deterministic, action-specific verification challenges for payment, credential, data-sharing, link and attachment requests
+- Evidence Challenge export inside the existing local Evidence Passport; raw body, raw headers and full URLs remain excluded
 
 ## How it works
 
@@ -153,10 +156,11 @@ These limitations are deliberate and should be stated clearly in demonstrations.
 
 ## Roadmap
 
-1. Validate on a balanced, consented real-email dataset and publish precision/recall.
-2. Configure and manually validate the optional Outlook provider-header mode on personal and college Microsoft tenants.
-3. Add a compact on-device semantic classifier for reworded social-engineering language.
-4. Continue testing across Gmail and multiple Outlook tenant layouts.
+1. Validate Phase 1 on a balanced, consented real-email dataset and publish end-to-end precision/recall.
+2. Integrate the existing raw-EML/relay evidence into the user-visible Phase 2 confidence ledger without retaining message bodies.
+3. Add a user-driven challenge-resolution record with explicit source, timestamp and non-authorization limitations.
+4. Evaluate whether generated challenges improve user decisions without increasing unsafe confidence.
+5. Continue testing across Gmail and multiple Outlook tenant layouts.
 
 ## Hackathon positioning
 

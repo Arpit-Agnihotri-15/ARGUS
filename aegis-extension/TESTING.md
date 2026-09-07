@@ -88,3 +88,14 @@ After loading the unpacked extension, open each synthetic message below and run 
 5. Matching fingerprints must produce identical token counts and language-risk estimates. A differing fingerprint means the webmail clients exposed different visible wording; report it as extraction variance rather than model randomness.
 6. Confirm Outlook reports the real sender under `sender` and never shows `To:` as `senderDisplayName`.
 7. Compare the final trust-score deductions separately. Provider-reported authentication and native spam-folder evidence may legitimately differ and must remain explicitly labeled.
+
+# v1.43 Phase 2 Evidence Challenge checks
+
+1. Open an ordinary read-only message and confirm the Evidence Challenge panel shows the evidence ledger without changing the trust score.
+2. Open a payment or bank-detail-change request. Confirm the panel generates an independent-verification challenge even when provider authentication passes.
+3. Repeat with provider authentication unavailable. Confirm the authentication evidence is labelled **Unavailable**, not failed or safe.
+4. Open a quarantined credential request and confirm the overall challenge status is **Do not proceed**.
+5. Expand the confidence ledger and confirm the local language model and composite score are labelled **Inferred** rather than observed facts.
+6. Confirm Gmail/Outlook delivery authentication is labelled **Provider-reported** when available.
+7. Export JSON and confirm `evidencePassport.inferences.evidenceChallenge` exists and `changesTrustScore` is `false`.
+8. Confirm the exported challenge contains no raw body, raw header, full URL, OAuth token or claim of human attribution.

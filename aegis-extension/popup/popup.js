@@ -360,6 +360,51 @@ function renderActionAssurance(result) {
   </div>`;
 }
 
+function renderEvidenceChallenge(result) {
+  const engine = result?.evidenceChallenge;
+  if (!engine?.evidenceLedger?.length) return "";
+  const statusMeta = {
+    NO_CHALLENGE: { label: "No challenge", cls: "pd-challenge-clear" },
+    CHALLENGE_REQUIRED: { label: "Verification required", cls: "pd-challenge-required" },
+    DO_NOT_PROCEED: { label: "Do not proceed", cls: "pd-challenge-stop" }
+  };
+  const stateLabels = {
+    OBSERVED: "Observed",
+    PROVIDER_REPORTED: "Provider-reported",
+    INFERRED: "Inferred",
+    UNTRUSTED: "Untrusted",
+    UNAVAILABLE: "Unavailable"
+  };
+  const meta = statusMeta[engine.overallStatus] || statusMeta.CHALLENGE_REQUIRED;
+  const evidenceRows = engine.evidenceLedger.map(node => `
+    <li class="pd-evidence-node pd-evidence-${String(node.state || "unavailable").toLowerCase().replace(/_/g, "-")}">
+      <span><strong>${escapeHtml(node.label)}</strong><small>${escapeHtml(node.source)}</small></span>
+      <b>${escapeHtml(stateLabels[node.state] || node.state)}</b>
+      <p>${escapeHtml(node.detail)}</p>
+    </li>`).join("");
+  const challengeRows = (engine.challenges || []).map(challenge => `
+    <article class="pd-challenge-item">
+      <div><strong>${escapeHtml(challenge.actionLabel)}</strong><b>${escapeHtml(String(challenge.status || "").replace(/_/g, " "))}</b></div>
+      <p>${escapeHtml(challenge.reason)}</p>
+      ${(challenge.unresolvedEvidence || []).length ? `<details><summary>${challenge.unresolvedEvidence.length} unresolved requirement(s)</summary><ul>${challenge.unresolvedEvidence.map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.detail)}</li>`).join("")}</ul></details>` : ""}
+      ${(challenge.safeVerificationSteps || []).length ? `<details><summary>Independent verification checklist</summary><ol>${challenge.safeVerificationSteps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol></details>` : ""}
+    </article>`).join("");
+  const counts = engine.evidenceSummary?.stateCounts || {};
+  return `<div class="pd-dashboard-section pd-evidence-challenge">
+    <div class="pd-challenge-heading"><h2>⚖️ Evidence Challenge</h2><span class="${meta.cls}">${meta.label}</span></div>
+    <p class="muted small">Phase 2 separates what was seen, what a provider reported, what was inferred and what remains unavailable. It does not alter the trust score.</p>
+    <div class="pd-evidence-counts">
+      <span>${Number(counts.OBSERVED) || 0} observed</span>
+      <span>${Number(counts.PROVIDER_REPORTED) || 0} provider</span>
+      <span>${Number(counts.INFERRED) || 0} inferred</span>
+      <span>${Number(counts.UNAVAILABLE) || 0} unavailable</span>
+    </div>
+    <details class="pd-evidence-ledger"><summary>Evidence confidence ledger (${engine.evidenceLedger.length})</summary><ul>${evidenceRows}</ul></details>
+    ${challengeRows ? `<div class="pd-challenge-list"><h3>Required challenges</h3>${challengeRows}</div>` : `<p class="pd-challenge-none">No additional challenge was generated for the detected read-only action.</p>`}
+    <p class="pd-action-limitation">A completed checklist supports a safer decision; it does not prove human intent or authorization.</p>
+  </div>`;
+}
+
 function renderResult(result) {
   currentResult = result;
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
@@ -406,6 +451,7 @@ function renderResult(result) {
       <span class="pd-verdict-icon">${v.icon || ""}</span>
       <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
     </div>
+    ${renderEvidenceChallenge(result)}
     ${renderActionAssurance(result)}
     ${renderAuthSection(stats)}
     ${renderMessageAuthSection(result)}
@@ -456,6 +502,7 @@ function buildScanReport(result) {
     try { return new URL(link.href || link).hostname; } catch (e) { return "unparseable-link"; }
   });
   const actionAssurance = result.actionAssurance || null;
+  const evidenceChallenge = result.evidenceChallenge || null;
   return {
     product: "A.E.G.I.S.",
     version: ENGINE_VERSION,
@@ -487,6 +534,7 @@ function buildScanReport(result) {
       },
       inferences: {
         actionAssurance,
+        evidenceChallenge,
         languageClassification: result.aiClassification || null
       },
       unavailable: (result.scanCoverage?.unavailable || []).slice(0, 20),
@@ -941,6 +989,7 @@ testAthenaApiBtn?.addEventListener("click", async () => {
 const CHAT_QUICK_REPLIES = [
   { label: "My score", question: "What is my current score?" },
   { label: "Why flagged?", question: "Why was this email flagged?" },
+  { label: "Evidence challenge", question: "What evidence challenge is required?" },
   { label: "What should I do?", question: "What should I do with this email?" },
   { label: "Links", question: "Are the links safe?" },
   { label: "Authentication", question: "Did this email pass SPF, DKIM and DMARC?" },
@@ -981,6 +1030,15 @@ function localAthenaAnswer(question) {
     const assurance = result?.actionAssurance;
     if (!assurance?.actions?.length) return "No action-assurance result is available yet. Open an email and run a fresh scan.";
     return assurance.actions.map(action => `${action.label}: ${String(action.decision).replace(/_/g, " ")}. ${action.reason}`).join("\n");
+  }
+  if (/(evidence challenge|confidence ledger|what evidence|missing evidence|observed|provider.reported|inferred|untrusted)/.test(normalized)) {
+    const engine = result?.evidenceChallenge;
+    if (!engine?.evidenceLedger?.length) return "No Evidence Challenge result is available yet. Open an email and run a fresh scan.";
+    const counts = engine.evidenceSummary?.stateCounts || {};
+    const challengeText = (engine.challenges || []).length
+      ? `Required challenge(s): ${engine.challenges.map(item => `${item.actionLabel} — ${String(item.status).replace(/_/g, " ")}`).join("; ")}.`
+      : "No additional action challenge was generated.";
+    return `Evidence status: ${engine.overallStatus.replace(/_/g, " ")}. ${Number(counts.OBSERVED) || 0} observed, ${Number(counts.PROVIDER_REPORTED) || 0} provider-reported, ${Number(counts.INFERRED) || 0} inferred and ${Number(counts.UNAVAILABLE) || 0} unavailable item(s). ${challengeText} This does not change the trust score or prove authorization.`;
   }
   if (/why.*(flagged|warning|quarantine|risky|suspicious)/.test(normalized)) {
     if (!result) return "No email is currently scanned, so I do not have evidence to explain yet.";

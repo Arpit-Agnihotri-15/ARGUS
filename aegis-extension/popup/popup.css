@@ -718,3 +718,37 @@ ul.breakdown li { margin-bottom: 4px; }
 .pd-action-blocked .pd-action-icon, .pd-action-blocked .pd-action-title b { color: #8d2219; background: #fde2df; }
 .pd-action-unknown .pd-action-icon, .pd-action-unknown .pd-action-title b { color: #475569; background: #e8edf3; }
 .pd-action-limitation { margin: 9px 0 0; padding: 7px; border-radius: 7px; background: #fff8e7; color: #72551a; font-size: 8.5px; line-height: 1.4; }
+
+/* v1.43 Phase 2 alpha: provenance ledger and deterministic verification challenges. */
+.pd-evidence-challenge { border-left: 3px solid #7656a8; }
+.pd-challenge-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pd-challenge-heading h2 { margin: 0; }
+.pd-challenge-heading > span { border-radius: 999px; padding: 4px 7px; font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: .35px; }
+.pd-challenge-clear { background: #dff5e8; color: #17673e; }
+.pd-challenge-required { background: #fff0c7; color: #795400; }
+.pd-challenge-stop { background: #fde2df; color: #8d2219; }
+.pd-evidence-counts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; margin: 8px 0; }
+.pd-evidence-counts span { padding: 5px 6px; border: 1px solid var(--aegis-border); border-radius: 7px; background: #f8faff; color: var(--aegis-muted); font-size: 8.5px; font-weight: 700; text-align: center; }
+.pd-evidence-ledger > summary { cursor: pointer; color: var(--aegis-navy); font-size: 9px; font-weight: 800; }
+.pd-evidence-ledger > ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.pd-evidence-node { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-top: 5px; padding: 7px; border: 1px solid var(--aegis-border); border-left-width: 3px; border-radius: 7px; background: #fff; }
+.pd-evidence-node span { display: flex; flex-direction: column; gap: 1px; }
+.pd-evidence-node small { color: var(--aegis-muted); font-size: 7.5px; }
+.pd-evidence-node b { align-self: start; border-radius: 999px; padding: 2px 5px; background: #edf1f6; color: #475569; font-size: 7px; text-transform: uppercase; }
+.pd-evidence-node p { grid-column: 1 / -1; margin: 2px 0 0; color: var(--aegis-muted); font-size: 8px; line-height: 1.35; }
+.pd-evidence-observed { border-left-color: #1e7d4b; }
+.pd-evidence-provider-reported { border-left-color: #2c68b7; }
+.pd-evidence-inferred { border-left-color: #7656a8; }
+.pd-evidence-untrusted { border-left-color: #c0392b; }
+.pd-evidence-unavailable { border-left-color: #8a93a3; }
+.pd-challenge-list { margin-top: 10px; }
+.pd-challenge-list h3 { margin: 0 0 6px; color: var(--aegis-navy); font-size: 10px; }
+.pd-challenge-item { margin-top: 6px; padding: 8px; border: 1px solid #e4d7b2; border-radius: 8px; background: #fffaf0; }
+.pd-challenge-item > div { display: flex; justify-content: space-between; gap: 8px; align-items: start; }
+.pd-challenge-item > div b { color: #795400; font-size: 7.5px; text-align: right; }
+.pd-challenge-item p { margin: 5px 0; font-size: 8.5px; line-height: 1.4; }
+.pd-challenge-item details { margin-top: 5px; font-size: 8px; }
+.pd-challenge-item summary { cursor: pointer; color: var(--aegis-navy); font-weight: 700; }
+.pd-challenge-item ul, .pd-challenge-item ol { margin: 5px 0 0; padding-left: 17px; }
+.pd-challenge-item li { margin: 3px 0; line-height: 1.35; }
+.pd-challenge-none { margin: 8px 0 0; color: #17673e; font-size: 8.5px; }

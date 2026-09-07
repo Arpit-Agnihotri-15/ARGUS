@@ -8,7 +8,7 @@
  * waiting on a slow WHOIS-style lookup. SPF is still checked (Cloudflare's
  * DoH is fast and cheap) so OTP mail isn't scored blind on authenticity.
  */
-importScripts("lib/doh.js", "lib/rdap.js", "lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/trustScore.js", "lib/linkAnalysis.js", "lib/attachmentAnalysis.js", "lib/privacyLog.js", "lib/gmailHeaderAuth.js", "lib/outlookHeaderAuth.js", "lib/aiPhishingClassifier.js", "lib/emlParser.js", "lib/relayPath.js", "lib/headerEvidence.js", "lib/actionAssurance.js");
+importScripts("lib/doh.js", "lib/rdap.js", "lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/trustScore.js", "lib/linkAnalysis.js", "lib/attachmentAnalysis.js", "lib/privacyLog.js", "lib/gmailHeaderAuth.js", "lib/outlookHeaderAuth.js", "lib/aiPhishingClassifier.js", "lib/emlParser.js", "lib/relayPath.js", "lib/headerEvidence.js", "lib/actionAssurance.js", "lib/evidenceChallenge.js");
 
 let aegisAiClassifierPromise = null;
 
@@ -977,6 +977,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           attachments: message.payload.attachments,
           scanResult: result,
           scanCoverage: result.scanCoverage
+        });
+        result.evidenceChallenge = buildEvidenceChallenge({
+          scanResult: result,
+          scanCoverage: result.scanCoverage,
+          actionAssurance: result.actionAssurance
         });
         sendResponse({ ok: true, result });
       })
