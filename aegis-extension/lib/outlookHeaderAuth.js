@@ -1,8 +1,8 @@
 /**
  * Microsoft Graph / Outlook provider-header helpers.
  *
- * The extension requests only Mail.ReadBasic and selects sender identity plus
- * internetMessageHeaders for the currently open message. If Outlook Web's URL
+ * The extension requests only Mail.ReadBasic and selects sender/from/recipient
+ * identity plus internetMessageHeaders for the currently open message. If Outlook Web's URL
  * ID is not Graph-compatible, a capped exact-subject metadata query identifies
  * the message without guessing. Raw header values are parsed in memory and
  * discarded; only this small result summary is returned.
@@ -15,6 +15,8 @@ const AEGIS_OUTLOOK_MESSAGE_SELECT = [
   "subject",
   "sender",
   "from",
+  "toRecipients",
+  "ccRecipients",
   "replyTo",
   "internetMessageId",
   "internetMessageHeaders"
@@ -111,6 +113,16 @@ function normalizeOutlookSubject(value) {
   return String(value || "").normalize("NFC").trim().replace(/\s+/g, " ");
 }
 
+function normalizeOutlookRecipients(value, limit = 20) {
+  return (Array.isArray(value) ? value : [])
+    .slice(0, Math.max(0, Math.min(50, Number(limit) || 20)))
+    .map(recipient => ({
+      email: normalizeOutlookEmail(recipient?.emailAddress?.address),
+      name: String(recipient?.emailAddress?.name || "").trim() || null
+    }))
+    .filter(recipient => recipient.email);
+}
+
 function buildOutlookMessageSearch(subject, senderEmail) {
   const normalizedSubject = normalizeOutlookSubject(subject);
   if (!normalizedSubject || normalizedSubject.length > 512) return null;
@@ -162,14 +174,30 @@ function selectOutlookMessageCandidate(messages, subject, senderEmail, hasMore =
 }
 
 function parseOutlookMessageRecord(message) {
-  const senderAddress = message?.sender?.emailAddress?.address || message?.from?.emailAddress?.address || "";
-  const senderName = message?.sender?.emailAddress?.name || message?.from?.emailAddress?.name || "";
-  const replyToAddress = Array.isArray(message?.replyTo) ? message.replyTo[0]?.emailAddress?.address : "";
+  // Microsoft Graph deliberately distinguishes `sender` (the mailbox that
+  // submitted the message) from `from` (the author represented to the
+  // recipient). They can legitimately differ for delegated/shared mailboxes.
+  // Preserve both rather than collapsing them into one ambiguous address.
+  const providerSenderEmail = normalizeOutlookEmail(message?.sender?.emailAddress?.address);
+  const providerSenderDisplayName = String(message?.sender?.emailAddress?.name || "").trim() || null;
+  const fromEmail = normalizeOutlookEmail(message?.from?.emailAddress?.address);
+  const fromDisplayName = String(message?.from?.emailAddress?.name || "").trim() || null;
+  const replyToRecipients = normalizeOutlookRecipients(message?.replyTo);
+  const toRecipients = normalizeOutlookRecipients(message?.toRecipients);
+  const ccRecipients = normalizeOutlookRecipients(message?.ccRecipients);
   return {
     authentication: parseOutlookAuthenticationHeaders(message?.internetMessageHeaders || []),
-    senderEmail: normalizeOutlookEmail(senderAddress),
-    senderDisplayName: String(senderName || "").trim() || null,
-    replyToEmail: normalizeOutlookEmail(replyToAddress),
+    // Backward-compatible effective identity used by the scoring pipeline.
+    senderEmail: providerSenderEmail || fromEmail,
+    senderDisplayName: providerSenderDisplayName || fromDisplayName,
+    replyToEmail: replyToRecipients[0]?.email || null,
+    providerSenderEmail,
+    providerSenderDisplayName,
+    fromEmail,
+    fromDisplayName,
+    toRecipients,
+    ccRecipients,
+    replyToRecipients,
     rawHeaderStored: false
   };
 }
@@ -193,6 +221,7 @@ if (typeof module !== "undefined") {
     looksMicrosoftStampedAuthentication,
     parseOutlookAuthenticationHeaders,
     normalizeOutlookEmail,
+    normalizeOutlookRecipients,
     normalizeOutlookSubject,
     buildOutlookMessageSearch,
     selectOutlookMessageCandidate,

@@ -659,10 +659,56 @@ function isLikelyAppChrome(el) {
   return !!el.closest('header, nav, [role="banner"], [role="navigation"], [role="complementary"]');
 }
 
+// Outlook renders new-message drafts and inline reply composers using many of
+// the same "Message body" labels as a received message. A body label alone is
+// therefore not proof that an incoming message is open. Identify only a tight
+// ancestor that contains the compose triad: an editable body, a Send control,
+// and either recipient controls or explicit compose semantics. The bounded
+// walk prevents an unrelated reply editor elsewhere in a received-message pane
+// from causing the whole pane (and its real sender) to be treated as a draft.
+function isOutlookComposeRoot(root) {
+  if (!root || root.nodeType !== 1) return false;
+  const rootLabel = [
+    root.getAttribute?.("aria-label"),
+    root.getAttribute?.("data-testid"),
+    root.getAttribute?.("role"),
+    root.id,
+    typeof root.className === "string" ? root.className : ""
+  ].filter(Boolean).join(" ");
+  const explicitCompose = /\b(compose|new.?message|message.?editor|draft)\b/i.test(rootLabel);
+  const editable = root.matches?.('[contenteditable="true"], textarea') ||
+    root.querySelector?.('[contenteditable="true"], textarea');
+  const sendControl = Array.from(root.querySelectorAll?.('button, [role="button"]') || [])
+    .some(control => /^(send|send message)(\b|\s|$)/i.test(String(
+      control.getAttribute?.("aria-label") || control.getAttribute?.("title") || control.textContent || ""
+    ).trim()));
+  const recipientControl = Array.from(root.querySelectorAll?.('input, button, [role="button"], [role="combobox"], [contenteditable="true"]') || [])
+    .some(control => /^(to|cc|bcc|recipients?)(\s*:|\b)/i.test(String(
+      control.getAttribute?.("aria-label") || control.getAttribute?.("title") ||
+      control.getAttribute?.("data-testid") || ""
+    ).trim()));
+  return !!editable && sendControl && (recipientControl || explicitCompose);
+}
+
+function findOutlookComposeSurface(el) {
+  let node = el;
+  let hops = 0;
+  while (node && node !== document.body && hops < 8) {
+    if (isOutlookComposeRoot(node)) return node;
+    node = node.parentElement;
+    hops += 1;
+  }
+  return null;
+}
+
+function isInsideOutlookCompose(el) {
+  return !!findOutlookComposeSurface(el);
+}
+
 function findOutlookReadingPaneViaIframe() {
   const iframes = document.querySelectorAll("iframe");
   for (const frame of iframes) {
-    if (isInsideMessageList(frame) || isLikelyAppChrome(frame)) continue;
+    if (isInsideMessageList(frame) || isLikelyAppChrome(frame) || isInsideOutlookCompose(frame)) continue;
     let doc;
     try { doc = frame.contentDocument; } catch (err) { continue; }
     if (!doc || !doc.body || (doc.body.textContent || "").trim().length <= 10) continue;
@@ -711,7 +757,7 @@ function findOutlookReadingPaneViaBody() {
     '[class*="MessageBody" i]', '[data-testid*="message-body" i]', '[id*="MessageBody" i]'
   ];
   for (const candidate of document.querySelectorAll(bodySelectors.join(", "))) {
-    if (isInsideMessageList(candidate) || isLikelyAppChrome(candidate)) continue;
+    if (isInsideMessageList(candidate) || isLikelyAppChrome(candidate) || isInsideOutlookCompose(candidate)) continue;
     const hasContent = (candidate.textContent || "").trim().length > 10 || !!findAccessibleIframeDoc(candidate);
     if (!hasContent) continue;
     let node = candidate.parentElement;
@@ -737,14 +783,14 @@ function findOutlookReadingPane() {
     '[aria-label*="Reading Pane" i], [aria-label*="Message body" i], [aria-label*="Message pane" i]'
   );
   for (const el of labeled) {
-    if (!isInsideMessageList(el) && findMessageBodyElOutlook(el)) {
+    if (!isInsideMessageList(el) && !isInsideOutlookCompose(el) && findMessageBodyElOutlook(el)) {
       console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 1 (aria-label)");
       return el;
     }
   }
   const mains = document.querySelectorAll('[role="main"]');
   for (const el of mains) {
-    if (!isInsideMessageList(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) {
+    if (!isInsideMessageList(el) && !isInsideOutlookCompose(el) && isPureReadingPane(el) && findMessageBodyElOutlook(el)) {
       console.debug("[AEGIS] findOutlookReadingPane: resolved via tier 2 (role=main)");
       return el;
     }
@@ -758,7 +804,7 @@ function findOutlookReadingPane() {
   // always correspond to an actually-open message.
   const headings = document.querySelectorAll('[role="heading"]');
   for (const heading of headings) {
-    if (isInsideMessageList(heading)) continue;
+    if (isInsideMessageList(heading) || isInsideOutlookCompose(heading)) continue;
     let node = heading.parentElement;
     let hops = 0;
     while (node && hops < 20) {
@@ -839,7 +885,7 @@ function findOutlookSenderCandidates() {
     return score;
   };
   const attrCandidates = Array.from(pane.querySelectorAll(attrSelector))
-    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el))
+    .filter(el => !isInsideMessageList(el) && !isLikelyAppChrome(el) && !isInsideOutlookCompose(el))
     .filter(el => candidateScore(el) > -100)
     .sort((a, b) => candidateScore(b) - candidateScore(a));
   if (attrCandidates.length > 0) return attrCandidates.slice(0, 5);
@@ -867,7 +913,7 @@ function findOutlookSenderCandidates() {
   const textCandidates = Array.from(pane.querySelectorAll("span, div, a, td"))
     .filter(el =>
       el.children.length === 0 &&                      // leaf nodes only
-      !isInsideMessageList(el) && !isLikelyAppChrome(el) &&
+      !isInsideMessageList(el) && !isLikelyAppChrome(el) && !isInsideOutlookCompose(el) &&
       (!bodyCandidate || !bodyCandidate.contains(el)) &&
       (!iframeDoc || el.ownerDocument !== iframeDoc) &&
       (el.textContent || "").length < 120 &&            // a sender line, not a paragraph
@@ -907,15 +953,16 @@ function findMessageBodyElOutlook(containerEl) {
     '[data-testid*="message-body" i]', '[id*="MessageBody" i]'
   ];
   for (const sel of candidates) {
-    const el = containerEl.querySelector(sel);
-    if (!el) continue;
-    if ((el.textContent || "").trim().length > 10) return el;
-    // The element's own textContent is empty — that's expected when this is
-    // the *host* of a message-body iframe rather than inline HTML. Accept it
-    // anyway (returning `el`, still a top-document node) as long as it
-    // actually contains a readable iframe with real content, so callers get
-    // a valid, same-document anchor instead of null.
-    if (findAccessibleIframeDoc(el)) return el;
+    for (const el of containerEl.querySelectorAll(sel)) {
+      if (isInsideOutlookCompose(el)) continue;
+      if ((el.textContent || "").trim().length > 10) return el;
+      // The element's own textContent is empty — that's expected when this is
+      // the *host* of a message-body iframe rather than inline HTML. Accept it
+      // anyway (returning `el`, still a top-document node) as long as it
+      // actually contains a readable iframe with real content, so callers get
+      // a valid, same-document anchor instead of null.
+      if (findAccessibleIframeDoc(el)) return el;
+    }
   }
   return null;
 }
@@ -1737,6 +1784,10 @@ async function reattachHeaderFromCache(sender) {
 async function processOpenMessage(sender, force = false) {
   if (extensionContextInvalidated) return;
   const { email, subject, containerEl, bodyEl } = sender;
+  if (isOutlook && (isInsideOutlookCompose(containerEl) || isInsideOutlookCompose(bodyEl))) {
+    console.debug("[AEGIS] processOpenMessage: ignored Outlook compose/draft surface");
+    return;
+  }
   if (!email || !containerEl) {
     // round-16: this used to bail completely silently — no header, no
     // console line, nothing — which made "this particular email never gets

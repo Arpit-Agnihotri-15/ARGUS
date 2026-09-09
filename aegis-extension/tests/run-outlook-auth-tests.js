@@ -55,14 +55,24 @@ assert.equal(microsoftStamped.available, true);
 assert.equal(microsoftStamped.source, "Microsoft Exchange Online");
 
 const record = parseOutlookMessageRecord({
-  sender: { emailAddress: { name: "PayPal Support", address: "service@paypal.com" } },
+  sender: { emailAddress: { name: "Delegate Mailbox", address: "delegate@example.com" } },
+  from: { emailAddress: { name: "PayPal Support", address: "service@paypal.com" } },
+  toRecipients: [{ emailAddress: { name: "Recipient", address: "user@example.net" } }],
+  ccRecipients: [{ emailAddress: { address: "audit@example.net" } }],
   replyTo: [{ emailAddress: { address: "reply@paypal.com" } }],
   internetMessageHeaders: [
     { name: "Authentication-Results", value: "outlook.com; spf=pass; dkim=pass; dmarc=pass" }
   ]
 });
-assert.equal(record.senderEmail, "service@paypal.com");
-assert.equal(record.senderDisplayName, "PayPal Support");
+assert.equal(record.senderEmail, "delegate@example.com");
+assert.equal(record.senderDisplayName, "Delegate Mailbox");
+assert.equal(record.providerSenderEmail, "delegate@example.com");
+assert.equal(record.providerSenderDisplayName, "Delegate Mailbox");
+assert.equal(record.fromEmail, "service@paypal.com");
+assert.equal(record.fromDisplayName, "PayPal Support");
+assert.deepEqual(record.toRecipients, [{ email: "user@example.net", name: "Recipient" }]);
+assert.deepEqual(record.ccRecipients, [{ email: "audit@example.net", name: null }]);
+assert.deepEqual(record.replyToRecipients, [{ email: "reply@paypal.com", name: null }]);
 assert.equal(record.replyToEmail, "reply@paypal.com");
 assert.equal(record.authentication.dmarc, "pass");
 assert.equal(record.rawHeaderStored, false);

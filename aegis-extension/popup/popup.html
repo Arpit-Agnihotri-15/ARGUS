@@ -137,7 +137,7 @@
         <strong id="outlookOAuthStatus">Checking connection…</strong>
         <span id="outlookOAuthDot" class="pd-oauth-dot"></span>
       </div>
-      <p class="muted small">With your consent, A.E.G.I.S. requests only Microsoft Graph <strong>Mail.ReadBasic</strong>. It uses sender, Reply-To and delivery-authentication headers for the open message. If Outlook's URL ID is incompatible, it may inspect up to 100 sender-filtered basic metadata matches, exact-check them locally and refuse ambiguous results. It does not request the body, preview or attachments.</p>
+      <p class="muted small">With your consent, A.E.G.I.S. requests only Microsoft Graph <strong>Mail.ReadBasic</strong>. It uses Sender, From, To/Cc, Reply-To and selected delivery-authentication headers for the open message. If Outlook's URL ID is incompatible, it may inspect up to 100 sender-filtered basic metadata matches, exact-check them locally and refuse ambiguous results. It does not request the body, preview or attachments.</p>
       <p id="outlookOAuthMessage" class="pd-oauth-message small"></p>
       <div class="pd-oauth-actions">
         <button id="connectOutlookBtn" class="pd-btn pd-btn-primary" type="button">Connect Outlook</button>

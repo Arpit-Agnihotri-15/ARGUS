@@ -12,7 +12,7 @@ A.E.G.I.S. requests these delegated scopes only:
 - `profile`
 - `Mail.ReadBasic`
 
-`Mail.ReadBasic` excludes the message body, body preview and attachments. A.E.G.I.S. requests the currently open message's sender, Reply-To and `internetMessageHeaders`, parses them in memory, and saves only a small SPF/DKIM/DMARC result summary. If Outlook Web supplies an ID that Graph rejects, the extension first uses a 10-result subject search. If the personal-Outlook RequestBroker rejects that search, it may inspect at most 100 recent basic metadata records. Both routes apply exact subject/sender matching locally and continue only when the open message is unambiguous. It does not request `Mail.Read`, `offline_access`, a client secret or a refresh token.
+`Mail.ReadBasic` excludes the message body, body preview and attachments. A.E.G.I.S. requests the currently open message's Sender, From, To/Cc, Reply-To and selected `internetMessageHeaders`, parses them in memory, and stores the bounded identity/result summary with the local scan. If Outlook Web supplies an ID that Graph rejects, the extension first uses a 10-result subject search. If the personal-Outlook RequestBroker rejects that search, it may inspect at most 100 recent basic metadata records. Both routes apply exact subject/sender matching locally and continue only when the open message is unambiguous. It does not request `Mail.Read`, `offline_access`, a client secret or a refresh token.
 
 Official references:
 

@@ -663,7 +663,7 @@ ul.breakdown li { margin-bottom: 4px; }
 .pd-chat-messages {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 9px;
   max-height: 220px;
   min-height: 74px;
   overflow-y: auto;
@@ -674,10 +674,10 @@ ul.breakdown li { margin-bottom: 4px; }
 }
 .pd-chat-msg {
   max-width: 88%;
-  padding: 7px 9px;
+  padding: 9px 10px;
   border-radius: 9px;
   font-size: 10.5px;
-  line-height: 1.4;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

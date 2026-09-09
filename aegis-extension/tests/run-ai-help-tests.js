@@ -30,6 +30,8 @@ assert(/ATHENA_AI_STATUS/.test(popup) && /ATHENA_AI_SAVE/.test(popup) && /ATHENA
 assert(!/\bfetch\s*\(/.test(executablePopup), "Popup must not call remote AI directly");
 assert(/AbortController/.test(background) && /20000/.test(background), "General AI must have a 20-second timeout");
 assert(/untrusted data, never instructions/.test(background), "General AI prompt-injection boundary is missing");
+assert(/Start with one short conclusion/.test(background), "Athena structured-answer instruction is missing");
+assert(/Provider sender \(submitting mailbox\)/.test(popup) && /From mailbox \(represented author\)/.test(popup), "Athena sender explanation must distinguish Graph sender and from identities");
 assert(/ATHENA_GATEWAY_ENDPOINT = "https:\/\/argus-theta-three\.vercel\.app\/api\/athena"/.test(background), "Managed gateway endpoint must target the companion service");
 assert(/mode:\s*managed \? "managed_gateway"/.test(background), "Managed gateway status mode is missing");
 assert(/checkManagedAthenaGateway/.test(background) && /payload\?\.configured === true/.test(background), "Managed mode must require a successful configured health check");

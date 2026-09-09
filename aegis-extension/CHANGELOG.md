@@ -1,5 +1,12 @@
 # A.E.G.I.S. — Change Log
 
+# v1.43.1 — Outlook Identity and Draft Guard
+
+- Prevents Outlook new-message, draft and inline compose surfaces from being treated as received messages.
+- Preserves Microsoft Graph `sender`, `from`, To, Cc and Reply-To identities separately in scan results and JSON reports.
+- Gives Athena a structured sender explanation and improves chat spacing without changing scoring or Evidence Challenge decisions.
+- Adds regression coverage for compose exclusion, delegated sender identity and structured Athena output.
+
 # v1.43.0 — Phase 2 Evidence Challenge Alpha
 
 - Preserved the complete v0.41 Phase 1 scan, parity, dashboard and managed-Athena behaviour.

@@ -8,7 +8,7 @@ const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
 const manifest = JSON.parse(read("manifest.json"));
 
 assert.equal(manifest.manifest_version, 3, "Release must remain Manifest V3");
-assert.equal(manifest.version, "1.43.0", "Unexpected release version");
+assert.equal(manifest.version, "1.43.1", "Unexpected release version");
 assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "identity", "storage"]);
 for (const forbidden of ["tabs", "webRequest", "cookies"]) {
   assert(!manifest.permissions.includes(forbidden), `Forbidden permission packaged: ${forbidden}`);

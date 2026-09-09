@@ -511,6 +511,21 @@ function buildScanReport(result) {
     sender: result.senderAddressUnavailable ? result.senderLabel : result.email,
     senderDisplayName: result.senderDisplayName || null,
     visibleReplyTo: result.replyToEmail || null,
+    outlookIdentity: result.providerSenderEmail || result.providerFromEmail ? {
+      providerSender: result.providerSenderEmail ? {
+        email: result.providerSenderEmail,
+        name: result.providerSenderDisplayName || null,
+        meaning: "Mailbox reported by Microsoft Graph as sender; not human attribution."
+      } : null,
+      fromMailbox: result.providerFromEmail ? {
+        email: result.providerFromEmail,
+        name: result.providerFromDisplayName || null,
+        meaning: "Author/from identity represented to the recipient."
+      } : null,
+      toRecipients: (result.providerToRecipients || []).slice(0, 20),
+      ccRecipients: (result.providerCcRecipients || []).slice(0, 20),
+      replyToRecipients: (result.providerReplyToRecipients || []).slice(0, 20)
+    } : null,
     senderIdentityEvidence: result.senderIdentity || null,
     unicodeEvidence: result.unicodeEvidence || null,
     subject: result.subject || currentSubject,
@@ -1072,9 +1087,27 @@ function localAthenaAnswer(question) {
     if (!result) return "Open and scan an email first so I can explain its sender evidence.";
     const mismatch = Number(stats.identityMismatchCount || 0);
     const identityReasons = deductions.filter(item => /sender|reply.?to|display|identity|unicode|typosquat/i.test(item.label)).slice(0, 4).map(item => item.label);
-    return mismatch || identityReasons.length
-      ? `Sender analysis found ${mismatch || identityReasons.length} identity warning(s): ${identityReasons.join("; ") || "see the sender evidence card"}. A display name alone does not verify who sent the email.`
-      : "No visible sender-name, address or Reply-To mismatch was detected. That does not rule out a compromised legitimate account.";
+    const renderRecipients = recipients => (Array.isArray(recipients) ? recipients : [])
+      .map(item => item?.email || item)
+      .filter(Boolean)
+      .slice(0, 5)
+      .join(", ") || "Unavailable";
+    return [
+      "Sender identity summary",
+      "",
+      `• Displayed sender: ${result.senderLabel || result.email || "Unavailable"}`,
+      `• Provider sender (submitting mailbox): ${result.providerSenderEmail || "Unavailable"}`,
+      `• From mailbox (represented author): ${result.providerFromEmail || "Unavailable"}`,
+      `• To: ${renderRecipients(result.providerToRecipients)}`,
+      `• Cc: ${renderRecipients(result.providerCcRecipients)}`,
+      `• Reply-To: ${renderRecipients(result.providerReplyToRecipients?.length ? result.providerReplyToRecipients : [result.replyToEmail])}`,
+      "",
+      mismatch || identityReasons.length
+        ? `Warnings: ${identityReasons.join("; ") || `${mismatch} identity mismatch(es) detected`}.`
+        : "Warnings: No visible sender-name, address or Reply-To mismatch was detected.",
+      "",
+      "These fields describe mailbox identities, not the identity of a human sender. A legitimate account can still be compromised."
+    ].join("\n");
   }
   if (/(spf|dkim|dmarc|authentication|authenticated)/.test(normalized)) {
     if (result) {
