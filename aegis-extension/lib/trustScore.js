@@ -207,6 +207,9 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag, isTruste
   }
 
   if (outcome === "WARNING_BANNER") {
+    if (active.includes("attachments") && !active.includes("links") && !active.includes("content")) {
+      return { icon: "⚠️", title: "Attachment needs caution", message: "A visible attachment filename or extension triggered a risk rule. Confirm the exact file through another channel before opening it." };
+    }
     if (active.includes("links") && !active.includes("content")) {
       return { icon: "⚠️", title: "Unfamiliar links", message: "One or more links point to an unfamiliar or newly registered domain. Hover before clicking — don't tap directly." };
     }
@@ -470,10 +473,13 @@ function computeTrustScore(signals) {
       flaggedCount += ls.userinfoTrickCount;
       summary.links.push({ label: `${ls.userinfoTrickCount} link(s) use a fake "user@" segment to disguise the real destination`, delta: null });
     }
-    if (ls.punycodeCount > 0) {
-      rawLinkPenalty += ls.punycodeCount * SCORE_WEIGHTS.LINK_PUNYCODE;
-      flaggedCount += ls.punycodeCount;
-      summary.links.push({ label: `${ls.punycodeCount} link(s) use encoded (punycode) characters, a common homoglyph-domain trick`, delta: null });
+    const confirmedIdnDomains = [...(ls.typosquatDomains || []), ...(ls.impersonationDomains || [])]
+      .filter(item => item.decodedDomain).length;
+    const independentPunycodeCount = Math.max(0, (ls.punycodeCount || 0) - confirmedIdnDomains);
+    if (independentPunycodeCount > 0) {
+      rawLinkPenalty += independentPunycodeCount * SCORE_WEIGHTS.LINK_PUNYCODE;
+      flaggedCount += independentPunycodeCount;
+      summary.links.push({ label: `${independentPunycodeCount} internationalized link domain(s) use encoded characters that require extra review`, delta: null });
     }
     if (ls.suspiciousTldCount > 0) {
       rawLinkPenalty += ls.suspiciousTldCount * SCORE_WEIGHTS.LINK_SUSPICIOUS_TLD;
@@ -492,7 +498,8 @@ function computeTrustScore(signals) {
       const unicodeDetail = unicodeCharacters.length
         ? `; UTS #39 found ${unicodeCharacters.slice(0, 3).map(item => `${item.character} (${item.codePoint}) -> ${item.mappedAs}`).join(", ")}`
         : "";
-      summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)${unicodeDetail}`, delta: null });
+      const decodedDetail = d.decodedDomain ? `; decoded as ${d.decodedDomain}` : "";
+      summary.links.push({ label: `Link domain ${d.domain} is a likely typosquat of ${d.brand} (${Math.round(d.score * 100)}% similar)${decodedDetail}${unicodeDetail}`, delta: null });
     }
     for (const d of ls.impersonationDomains || []) {
       rawLinkPenalty += SCORE_WEIGHTS.LINK_BRAND_IMPERSONATION;

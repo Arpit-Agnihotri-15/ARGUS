@@ -160,6 +160,7 @@
  */
 
 const DEBOUNCE_MS = 400;
+const MAX_EXTRACTED_MESSAGE_CHARACTERS = 12000;
 const isGmail = location.hostname === "mail.google.com";
 const isOutlook = location.hostname.startsWith("outlook.");
 let extensionContextInvalidated = false;
@@ -185,6 +186,22 @@ function isLikelyOtpContent(subject, snippet) {
   const text = `${subject || ""} ${snippet || ""}`;
   if (OTP_SUBJECT_REGEX.test(text)) return true;
   return OTP_BARE_CODE_REGEX.test((subject || "").slice(0, 60));
+}
+
+function readVisibleMessageText(element) {
+  if (!element) return "";
+  const visible = typeof element.innerText === "string" ? element.innerText : "";
+  const fallback = element.textContent || "";
+  return (visible.trim().length > 10 ? visible : fallback)
+    .replace(/\u00a0/g, " ")
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .slice(0, MAX_EXTRACTED_MESSAGE_CHARACTERS);
+}
+
+function buildProviderNeutralAiText(subject, bodyText) {
+  const cleanSubject = String(subject || "").trim();
+  const usableSubject = /^outlook message$/i.test(cleanSubject) ? "" : cleanSubject;
+  return `${usableSubject}\n${String(bodyText || "")}`.trim();
 }
 
 // ---------- Native spam-flag detection ----------
@@ -298,17 +315,28 @@ function findMessageBodyEl(containerEl) {
 // strings that actually look like "name.ext".
 const FILENAME_PATTERN = /^[^<>:"/\\|?*\n]{1,120}\.[a-z0-9]{1,6}$/i;
 
-function extractAttachmentsFrom(containerEl) {
+function extractAttachmentsFrom(containerEl, bodyEl = null) {
   if (!containerEl) return [];
-  const candidates = containerEl.querySelectorAll(
-    ".aQH .aV3, .aZo .aV3, span.aV3, .aQy .aV3, [download], .a3s .aVN"
-  );
-  const names = new Set();
+  const candidates = containerEl.querySelectorAll(isGmail
+    ? ".aQH .aV3, .aZo .aV3, span.aV3, .aQy .aV3, .a3s .aVN, [download]"
+    : '[data-testid*="attachment" i], [aria-label*="attachment" i], [title*="attachment" i], [download]');
+  const names = new Map();
   for (const el of candidates) {
-    const raw = (el.getAttribute?.("title") || el.getAttribute?.("aria-label") || el.textContent || "").trim();
-    if (raw && FILENAME_PATTERN.test(raw)) names.add(raw);
+    const downloadName = (el.getAttribute?.("download") || "").trim();
+    const attachmentContext = isGmail || !!el.closest?.('[data-testid*="attachment" i], [aria-label*="attachment" i], [title*="attachment" i], [class*="attachment" i]');
+    if (bodyEl && bodyEl.contains?.(el) && !downloadName && !attachmentContext) continue;
+    const values = [downloadName, el.getAttribute?.("title"), el.getAttribute?.("aria-label"), el.textContent]
+      .map(value => String(value || "").trim()).filter(Boolean);
+    let name = values.find(value => FILENAME_PATTERN.test(value)) || "";
+    if (!name && attachmentContext) {
+      const match = values.join(" ").match(/[^<>:"/\\|?*\n]{1,120}\.[a-z0-9]{1,6}/i);
+      name = match ? match[0].trim() : "";
+    }
+    if (!name || !FILENAME_PATTERN.test(name)) continue;
+    const source = downloadName && downloadName === name ? "download-attribute" : "attachment-chip";
+    names.set(name.toLowerCase(), { name, source, confidence: "high" });
   }
-  return Array.from(names).slice(0, 20).map(name => ({ name }));
+  return Array.from(names.values()).slice(0, 20);
 }
 
 // Issue #2 fix: if the narrow body element yields no links, fall back to
@@ -434,7 +462,7 @@ function extractSendersGmail() {
       const bodyEl = findMessageBodyEl(containerEl);
       const subjectEl = document.querySelector("h2.hP");
       const subject = subjectEl?.textContent || "";
-      const bodyText = bodyEl?.textContent?.slice(0, 2000) || "";
+      const bodyText = readVisibleMessageText(bodyEl);
       const email = el.getAttribute("email");
       const senderLabel = (el.textContent || el.getAttribute("name") || "").trim();
       results.push({
@@ -447,9 +475,11 @@ function extractSendersGmail() {
         containerEl,
         bodyEl,
         keyEl: el,
-        contentText: `${subject} ${bodyText}`,
+        contentText: `${subject} ${bodyText.slice(0, 4000)}`,
+        aiContentText: buildProviderNeutralAiText(subject, bodyText),
+        aiBodyCharacters: bodyText.trim().length,
         links: extractLinksFrom(bodyEl, containerEl),
-        attachments: extractAttachmentsFrom(containerEl),
+        attachments: extractAttachmentsFrom(containerEl, bodyEl),
         nativeSpamFlag: isGmailSpamContext(),
         isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
       });
@@ -565,13 +595,39 @@ function normalizeSubject(subject) {
   return String(subject || "").trim().toLowerCase();
 }
 
-async function getCachedScanResult(email, subject) {
+function fingerprintMessageSnapshot(value) {
+  let hash = 2166136261;
+  const normalized = String(value || "")
+    .replace(/\bhttps?:\/\/[^\s<>"']+/gi, " URL ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  for (let index = 0; index < normalized.length; index++) {
+    hash ^= normalized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function getMessageSnapshotKey(sender = {}) {
+  const links = (sender.links || []).map(link => `${link.text || ""}|${link.href || link}`).join("|");
+  const attachments = (sender.attachments || []).map(item => item.name || "").join("|");
+  return fingerprintMessageSnapshot(`${sender.aiContentText || sender.contentText || ""}|${links}|${attachments}`);
+}
+
+function getMessageIdentityKey(sender = {}) {
+  return String(sender.gmailMessageId || sender.outlookMessageId || "").trim() || null;
+}
+
+async function getCachedScanResult(email, subject, sender = null) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
   const cached = scanResultsByEmail[(email || "").toLowerCase()] || null;
-  return cached &&
-    cached.engineVersion === chrome.runtime.getManifest().version &&
-    cached.subjectKey === normalizeSubject(subject)
-      ? cached : null;
+  if (!cached || cached.engineVersion !== chrome.runtime.getManifest().version) return null;
+  if (cached.subjectKey !== normalizeSubject(subject)) return null;
+  if (!sender) return cached;
+  const identityKey = getMessageIdentityKey(sender);
+  if (cached.messageIdentityKey && identityKey && cached.messageIdentityKey !== identityKey) return null;
+  return cached.messageSnapshotKey === getMessageSnapshotKey(sender) ? cached : null;
 }
 
 // Any element that's part of the message LIST rather than the single open
@@ -974,10 +1030,10 @@ function findMessageBodyElOutlook(containerEl) {
 // accidentally try to insert something into the wrong document with it.
 function getOutlookBodyText(bodyEl) {
   if (!bodyEl) return "";
-  const own = (bodyEl.textContent || "").trim();
-  if (own.length > 10) return bodyEl.textContent || "";
+  const own = readVisibleMessageText(bodyEl);
+  if (own.trim().length > 10) return own;
   const iframeDoc = findAccessibleIframeDoc(bodyEl);
-  return iframeDoc?.body?.textContent || "";
+  return readVisibleMessageText(iframeDoc?.body);
 }
 
 function getOutlookBodyLinks(bodyEl, containerEl) {
@@ -1029,7 +1085,7 @@ function extractSendersOutlook() {
   if (pane && candidates.length === 0) {
     const bodyEl = findMessageBodyElOutlook(pane);
     if (bodyEl) {
-      const bodyText = getOutlookBodyText(bodyEl).slice(0, 2000);
+      const bodyText = getOutlookBodyText(bodyEl);
       const subjectEl = Array.from(pane.querySelectorAll('[role="heading"], h1, h2, [data-testid*="subject" i]'))
         .find(el => !isInsideMessageList(el) && !bodyEl.contains(el) && (el.textContent || "").trim().length > 2);
       const subject = (subjectEl?.textContent || "Outlook message").trim();
@@ -1047,9 +1103,11 @@ function extractSendersOutlook() {
         containerEl: pane,
         bodyEl,
         keyEl: pane,
-        contentText: `${subject} ${bodyText}`,
+        contentText: `${subject} ${bodyText.slice(0, 4000)}`,
+        aiContentText: buildProviderNeutralAiText(subject, bodyText),
+        aiBodyCharacters: bodyText.trim().length,
         links: getOutlookBodyLinks(bodyEl, pane),
-        attachments: extractAttachmentsFrom(pane),
+        attachments: extractAttachmentsFrom(pane, bodyEl),
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
       });
@@ -1085,7 +1143,7 @@ function extractSendersOutlook() {
       // iframe (see getOutlookBodyText/getOutlookBodyLinks above). bodyEl itself
       // is still always a top-document node here, safe to use as an insertion
       // anchor later.
-      const bodyText = getOutlookBodyText(bodyEl).slice(0, 2000);
+      const bodyText = getOutlookBodyText(bodyEl);
       const subjectEl = (pane || document).querySelector('[role="heading"]') || document.querySelector('[role="heading"]');
       const subject = subjectEl?.textContent || "";
 
@@ -1099,9 +1157,11 @@ function extractSendersOutlook() {
         containerEl,
         bodyEl,
         keyEl: el,
-        contentText: `${subject} ${bodyText}`,
+        contentText: `${subject} ${bodyText.slice(0, 4000)}`,
+        aiContentText: buildProviderNeutralAiText(subject, bodyText),
+        aiBodyCharacters: bodyText.trim().length,
         links: getOutlookBodyLinks(bodyEl, containerEl),
-        attachments: extractAttachmentsFrom(containerEl),
+        attachments: extractAttachmentsFrom(containerEl, bodyEl),
         nativeSpamFlag: isOutlookJunkContext(),
         isLikelyOtp: isLikelyOtpContent(subject, bodyText.slice(0, 200))
       });
@@ -1261,16 +1321,18 @@ async function logToZone(email, subject, result) {
 // Issue #6 fix: store per-email so the popup can look up the specific
 // email it's viewing instead of a single global key that any other
 // message on the page (e.g. an older thread message) can overwrite.
-async function storeResultForEmail(email, subject, result) {
+async function storeResultForEmail(email, subject, result, sender = null) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
   const engineVersion = chrome.runtime.getManifest().version;
-  scanResultsByEmail[email.toLowerCase()] = { ...result, ts: Date.now(), engineVersion, subjectKey: normalizeSubject(subject) };
+  const messageIdentityKey = getMessageIdentityKey(sender || {});
+  const messageSnapshotKey = getMessageSnapshotKey(sender || result || {});
+  scanResultsByEmail[email.toLowerCase()] = { ...result, ts: Date.now(), engineVersion, subjectKey: normalizeSubject(subject), messageIdentityKey, messageSnapshotKey };
   const entries = Object.entries(scanResultsByEmail);
   if (entries.length > 50) {
     entries.sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0));
     for (const [k] of entries.slice(0, entries.length - 50)) delete scanResultsByEmail[k];
   }
-  await chrome.storage.local.set({ scanResultsByEmail, lastScan: { email, ...result, engineVersion, subjectKey: normalizeSubject(subject) } });
+  await chrome.storage.local.set({ scanResultsByEmail, lastScan: { email, ...result, engineVersion, subjectKey: normalizeSubject(subject), messageIdentityKey, messageSnapshotKey } });
 }
 
 // ---------- UI: segmented score bar ----------
@@ -1772,7 +1834,7 @@ async function renderCachedHeaderAndGuard(sender, cached) {
 // reinsert it. If nothing is cached yet (shouldn't normally happen once
 // pdScanned is set, but be defensive), fall through to a real rescan.
 async function reattachHeaderFromCache(sender) {
-  const cached = await getCachedScanResult(sender.email, sender.subject);
+  const cached = await getCachedScanResult(sender.email, sender.subject, sender);
   if (!cached) {
     sender.containerEl.dataset.pdScanned = "";
     await processOpenMessage(sender, true);
@@ -1808,7 +1870,7 @@ async function processOpenMessage(sender, force = false) {
   if (isOutlook && !force) {
     if (outlookInFlightScans.has(email)) return;
     if (containerEl.dataset.pdScanned !== email) {
-      const cached = await getCachedScanResult(email, subject);
+      const cached = await getCachedScanResult(email, subject, sender);
       if (cached) {
         await renderCachedHeaderAndGuard(sender, cached);
         return;
@@ -1869,7 +1931,7 @@ async function processOpenMessage(sender, force = false) {
 }
 
 async function processOpenMessageInner(sender, force = false) {
-  const { email, gmailMessageId, outlookMessageId, senderLabel, senderDisplayName, replyToEmail, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
+  const { email, gmailMessageId, outlookMessageId, senderLabel, senderDisplayName, replyToEmail, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, aiContentText, aiBodyCharacters, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
 
   const initialTrustState = await getTrustState(email, subject, senderAddressUnavailable);
   const isKnownContact = initialTrustState.isKnownContact;
@@ -1896,7 +1958,7 @@ async function processOpenMessageInner(sender, force = false) {
     const result = await scoreSenderAsync({
       senderEmail: email, senderDisplayName, replyToEmail, senderAddressUnavailable,
       isKnownContact: currentIsKnownContact, isTrustedMessage: currentIsTrustedMessage,
-      contentText, nativeSpamFlag, links, attachments, isLikelyOtp,
+      contentText, aiContentText, aiBodyCharacters, nativeSpamFlag, links, attachments, isLikelyOtp,
       platform: isOutlook ? "Outlook Web" : "Gmail",
       gmailMessageId: isGmail ? gmailMessageId : null,
       outlookMessageId: isOutlook ? outlookMessageId : null,
@@ -1915,6 +1977,12 @@ async function processOpenMessageInner(sender, force = false) {
     result.subject = subject;
     result.links = links;
     result.attachments = attachments;
+    result.extractionDiagnostics = {
+      platform: isOutlook ? "Outlook Web" : "Gmail",
+      bodyCharactersAvailable: typeof aiBodyCharacters === "number" ? aiBodyCharacters : String(aiContentText || "").length,
+      messageSnapshotFingerprint: getMessageSnapshotKey(sender),
+      note: "If Gmail and Outlook AI fingerprints differ, the providers exposed different rendered text to the local model."
+    };
 
     const newHeader = buildHeader(result, () => runFullScan(true));
     insertHeader(containerEl, bodyEl, newHeader);
@@ -1931,7 +1999,7 @@ async function processOpenMessageInner(sender, force = false) {
     }
 
     await logToZone(effectiveEmail, subject, result);
-    await storeResultForEmail(email, subject, result);
+    await storeResultForEmail(email, subject, result, sender);
     return result;
   }
 

@@ -200,21 +200,30 @@ function renderStats(stats) {
   `;
 }
 
+function displayAiBand(percent) {
+  if (percent >= 95) return "very high";
+  if (percent >= 75) return "high";
+  if (percent >= 50) return "moderate";
+  if (percent >= 25) return "low";
+  return "minimal";
+}
+
 function renderAiSection(result) {
   const ai = result.aiClassification;
   if (!ai?.available) return `
     <div class="pd-dashboard-section">
       <h2>🧠 AI language analysis</h2>
-      <p>Local model unavailable for this scan. The forensic and rule-based checks still completed.</p>
+      <p>Language-risk percentage withheld for this scan.</p>
+      <small>${escapeHtml(ai?.reason || "The local model input was unavailable. Deterministic checks still completed.")}</small>
     </div>`;
   const percent = typeof ai.probabilityPercent === "number" ? ai.probabilityPercent : Math.round((ai.probability || 0) * 1000) / 10;
   const terms = (ai.strongestPhishingTerms || []).slice(0, 5).map(item => escapeHtml(item.term)).join(" · ");
   return `
     <div class="pd-dashboard-section">
       <h2>🧠 AI language analysis</h2>
-      <p><strong>${percent}% language-risk estimate</strong> · ${escapeHtml(ai.band || "unknown")} band</p>
-      ${terms ? `<p>Strongest phishing-language features: ${terms}</p>` : ""}
-      <small>This number evaluates wording only—not links, sender identity or the overall email. The final trust score above combines all evidence. TF-IDF + Logistic Regression runs locally and cannot quarantine a message by itself.</small>
+      <p><strong>${percent}% language-risk estimate</strong> · ${displayAiBand(percent)} band</p>
+      ${terms ? `<p><strong>Words and phrases influencing this result:</strong><br>${terms}</p>` : "<p>No strong phishing-language feature was matched.</p>"}
+      <small>Wording only · ${Number(ai.tokensAnalyzed) || 0} tokens · input ${escapeHtml(ai.inputFingerprint || "unavailable")}. The overall trust score is calculated separately.</small>
     </div>`;
 }
 
@@ -346,7 +355,7 @@ function renderActionAssurance(result) {
       </div>
       <p>${escapeHtml(action.reason)}</p>
       <div class="pd-action-coverage">Evidence coverage: ${Number(action.evidenceCoveragePercent) || 0}%</div>
-      ${missing.length ? `<details><summary>Required evidence and safe next step</summary>
+      ${missing.length ? `<details ${action.decision === "ALLOWED" ? "" : "open"}><summary>Required evidence and safe next step</summary>
         <ul>${missing.map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.detail)}</li>`).join("")}</ul>
         <ol>${(action.verificationSteps || []).map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
       </details>` : ""}
@@ -386,8 +395,8 @@ function renderEvidenceChallenge(result) {
     <article class="pd-challenge-item">
       <div><strong>${escapeHtml(challenge.actionLabel)}</strong><b>${escapeHtml(String(challenge.status || "").replace(/_/g, " "))}</b></div>
       <p>${escapeHtml(challenge.reason)}</p>
-      ${(challenge.unresolvedEvidence || []).length ? `<details><summary>${challenge.unresolvedEvidence.length} unresolved requirement(s)</summary><ul>${challenge.unresolvedEvidence.map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.detail)}</li>`).join("")}</ul></details>` : ""}
-      ${(challenge.safeVerificationSteps || []).length ? `<details><summary>Independent verification checklist</summary><ol>${challenge.safeVerificationSteps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol></details>` : ""}
+      ${(challenge.unresolvedEvidence || []).length ? `<details open><summary>${challenge.unresolvedEvidence.length} unresolved requirement(s)</summary><ul>${challenge.unresolvedEvidence.map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.detail)}</li>`).join("")}</ul></details>` : ""}
+      ${(challenge.safeVerificationSteps || []).length ? `<details open><summary>Independent verification checklist</summary><ol>${challenge.safeVerificationSteps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol></details>` : ""}
     </article>`).join("");
   const counts = engine.evidenceSummary?.stateCounts || {};
   return `<div class="pd-dashboard-section pd-evidence-challenge">
@@ -399,7 +408,7 @@ function renderEvidenceChallenge(result) {
       <span>${Number(counts.INFERRED) || 0} inferred</span>
       <span>${Number(counts.UNAVAILABLE) || 0} unavailable</span>
     </div>
-    <details class="pd-evidence-ledger"><summary>Evidence confidence ledger (${engine.evidenceLedger.length})</summary><ul>${evidenceRows}</ul></details>
+    <details class="pd-evidence-ledger" ${engine.overallStatus === "NO_CHALLENGE" ? "" : "open"}><summary>Evidence confidence ledger (${engine.evidenceLedger.length})</summary><ul>${evidenceRows}</ul></details>
     ${challengeRows ? `<div class="pd-challenge-list"><h3>Required challenges</h3>${challengeRows}</div>` : `<p class="pd-challenge-none">No additional challenge was generated for the detected read-only action.</p>`}
     <p class="pd-action-limitation">A completed checklist supports a safer decision; it does not prove human intent or authorization.</p>
   </div>`;
@@ -537,6 +546,19 @@ function buildScanReport(result) {
     deductions: (result.breakdown || []).filter(item => typeof item.delta === "number" && item.delta < 0),
     statistics: result.stats,
     aiClassification: result.aiClassification || null,
+    aiInputDiagnostics: result.aiClassification ? {
+      providerIndependentModel: true,
+      inputVersion: result.aiClassification.inputVersion || null,
+      inputFingerprint: result.aiClassification.inputFingerprint || null,
+      inputCharacters: result.aiClassification.inputCharacters ?? null,
+      tokensAnalyzed: result.aiClassification.tokensAnalyzed ?? null,
+      extraction: result.extractionDiagnostics || null,
+      comparabilityRule: "Two provider scans are directly comparable only when their AI input fingerprints match."
+    } : null,
+    assistantBoundary: {
+      overridesDeterministicResults: false,
+      statement: "Athena explains approved scan evidence and never changes the deterministic trust score, verdict or action decision."
+    },
     evidencePassport: {
       schema: "aegis.evidence-passport",
       schemaVersion: "1.0",
@@ -735,6 +757,14 @@ function paintGmailOAuthStatus(status, overrideMessage = "") {
   connectGmailBtn.classList.remove("pd-hidden");
   disconnectGmailBtn.classList.add("pd-hidden");
 
+  if (status?.supported === false) {
+    gmailOAuthStatusEl.textContent = "Unavailable in Edge";
+    gmailOAuthDot.classList.add("pd-oauth-dot-error");
+    connectGmailBtn.disabled = true;
+    gmailOAuthMessage.textContent = overrideMessage || status.error || "Core Gmail scanning remains active. Use Chrome only if you need optional provider-reported SPF, DKIM and DMARC metadata.";
+    return;
+  }
+
   if (!status?.configured) {
     gmailOAuthStatusEl.textContent = "Setup required";
     gmailOAuthDot.classList.add("pd-oauth-dot-error");
@@ -928,11 +958,26 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && athenaLauncher?.getAttribute("aria-expanded") === "true") setAthenaPopupOpen(false);
 });
 
+function formatAthenaResponse(text) {
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  const formatted = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trimEnd()
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1");
+    if (/^[-*]\s+/.test(line)) line = `• ${line.replace(/^[-*]\s+/, "")}`;
+    if ((/^•\s/.test(line) || /^\d+[.)]\s/.test(line)) && formatted.length && formatted[formatted.length - 1] !== "") formatted.push("");
+    formatted.push(line);
+  }
+  return formatted.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function chatAppend(text, who = "bot") {
   if (!chatMessages) return null;
   const bubble = document.createElement("div");
   bubble.className = `pd-chat-msg pd-chat-msg-${who}`;
-  bubble.textContent = String(text || "");
+  bubble.textContent = who === "bot" ? formatAthenaResponse(text) : String(text || "");
   chatMessages.appendChild(bubble);
   chatMessages.scrollTop = chatMessages.scrollHeight;
   return bubble;
@@ -1186,7 +1231,7 @@ async function handleChatQuestion(question) {
     }
   });
   const responseText = response.ok ? response.result.answer : response.error;
-  if (pending) pending.textContent = responseText || "No answer was returned.";
+  if (pending) pending.textContent = formatAthenaResponse(responseText || "No answer was returned.");
   athenaConversation.push({ role: "user", text: cleanQuestion }, { role: "model", text: responseText || "No answer was returned." });
   while (athenaConversation.length > 8) athenaConversation.shift();
   athenaRequestInFlight = false;

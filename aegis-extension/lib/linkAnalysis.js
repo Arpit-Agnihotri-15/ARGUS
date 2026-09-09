@@ -66,6 +66,62 @@ function isPunycode(hostname) {
   return (hostname || "").split(".").some(label => label.startsWith("xn--"));
 }
 
+// RFC 3492 decoder kept local so Unicode lookalikes can be explained as
+// characters instead of every internationalized hostname being reduced to
+// the generic label "punycode". Invalid labels are left encoded.
+function adaptPunycodeBias(delta, points, firstTime) {
+  delta = firstTime ? Math.floor(delta / 700) : delta >> 1;
+  delta += Math.floor(delta / points);
+  let k = 0;
+  while (delta > 455) {
+    delta = Math.floor(delta / 35);
+    k += 36;
+  }
+  return k + Math.floor((36 * delta) / (delta + 38));
+}
+
+function decodeLinkPunycodeLabel(label) {
+  if (!/^xn--[a-z0-9-]{1,59}$/i.test(label || "")) return label;
+  const input = label.slice(4).toLowerCase();
+  const output = [];
+  const delimiter = input.lastIndexOf("-");
+  let index = delimiter >= 0 ? delimiter + 1 : 0;
+  if (delimiter >= 0) {
+    for (const char of input.slice(0, delimiter)) output.push(char.codePointAt(0));
+  }
+  let n = 128;
+  let i = 0;
+  let bias = 72;
+  while (index < input.length) {
+    const oldI = i;
+    let weight = 1;
+    for (let k = 36; ; k += 36) {
+      if (index >= input.length) return label;
+      const code = input.charCodeAt(index++);
+      const digit = code >= 48 && code <= 57 ? code - 22 : code >= 97 && code <= 122 ? code - 97 : 36;
+      if (digit >= 36 || digit > Math.floor((Number.MAX_SAFE_INTEGER - i) / weight)) return label;
+      i += digit * weight;
+      const threshold = k <= bias + 1 ? 1 : k >= bias + 26 ? 26 : k - bias;
+      if (digit < threshold) break;
+      const baseMinusThreshold = 36 - threshold;
+      if (weight > Math.floor(Number.MAX_SAFE_INTEGER / baseMinusThreshold)) return label;
+      weight *= baseMinusThreshold;
+    }
+    const points = output.length + 1;
+    bias = adaptPunycodeBias(i - oldI, points, oldI === 0);
+    n += Math.floor(i / points);
+    i %= points;
+    if (n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return label;
+    output.splice(i, 0, n);
+    i += 1;
+  }
+  try { return String.fromCodePoint(...output); } catch (_) { return label; }
+}
+
+function decodeLinkPunycodeHostname(hostname) {
+  return String(hostname || "").split(".").map(decodeLinkPunycodeLabel).join(".");
+}
+
 function getTld(hostname) {
   const parts = (hostname || "").split(".");
   return parts.length > 1 ? parts[parts.length - 1] : "";
@@ -98,6 +154,7 @@ async function analyzeLinks(links, deps = {}) {
     punycodeCount: 0,
     suspiciousTldCount: 0,
     deepSubdomainCount: 0,
+    informationalIdnCount: 0,
     typosquatDomains: [],
     impersonationDomains: [],
     youngDomains: [],
@@ -154,7 +211,7 @@ async function analyzeLinks(links, deps = {}) {
     if (IPV4_REGEX.test(hostname)) { result.ipLiteralCount++; markLinkRisk(link.href, "Destination uses a raw IP address"); }
     if (SHORTENER_DOMAINS.has(hostname)) { result.shortenerCount++; markLinkRisk(link.href, "URL shortener hides the final destination"); }
     if (hasUserinfoTrick(link.href)) { result.userinfoTrickCount++; markLinkRisk(link.href, "Fake user@ section can disguise the real domain"); }
-    if (isPunycode(hostname)) { result.punycodeCount++; markLinkRisk(link.href, "Encoded international domain may imitate familiar characters"); }
+    if (isPunycode(hostname)) result.informationalIdnCount++;
     if (SUSPICIOUS_TLDS.has(getTld(hostname))) { result.suspiciousTldCount++; markLinkRisk(link.href, "Domain ending is frequently abused in phishing"); }
     if (hasExcessiveSubdomainDepth(hostname)) { result.deepSubdomainCount++; markLinkRisk(link.href, "Long subdomain chain can hide the real registered domain"); }
 
@@ -172,21 +229,27 @@ async function analyzeLinks(links, deps = {}) {
     // retaining it dilutes edit-distance similarity for otherwise obvious
     // lookalikes such as www.gekforgeks.org.
     const comparisonHostname = hostname.replace(/^www\./, "");
-    const match = checkTyposquat(comparisonHostname);
+    const decodedHostname = decodeLinkPunycodeHostname(comparisonHostname);
+    const match = checkTyposquat(decodedHostname);
     if (match.score >= threshold) {
+      if (isPunycode(hostname)) result.punycodeCount += 1;
       result.typosquatDomains.push({
         domain: hostname,
+        decodedDomain: decodedHostname === comparisonHostname ? null : decodedHostname,
         brand: match.brand,
         score: match.score,
         unicodeEvidence: match.unicodeEvidence || null
       });
-      markHostnameRisk(hostname, `Domain resembles ${match.brand}`);
+      markHostnameRisk(hostname, decodedHostname === comparisonHostname
+        ? `Domain resembles ${match.brand}`
+        : `Internationalized domain ${decodedHostname} resembles ${match.brand}`);
       continue; // already the strongest signal for this hostname — don't double-count impersonation too
     }
     if (typeof checkBrandImpersonation === "function") {
-      const imp = checkBrandImpersonation(comparisonHostname);
+      const imp = checkBrandImpersonation(decodedHostname);
       if (imp.matched) {
-        result.impersonationDomains.push({ domain: hostname, brand: imp.brand });
+        if (isPunycode(hostname)) result.punycodeCount += 1;
+        result.impersonationDomains.push({ domain: hostname, decodedDomain: decodedHostname === comparisonHostname ? null : decodedHostname, brand: imp.brand });
         markHostnameRisk(hostname, `Domain embeds the brand name ${imp.brand} without being its official domain`);
       }
     }
@@ -235,6 +298,7 @@ if (typeof module !== "undefined") {
   }
   module.exports = {
     analyzeLinks, extractHostname, extractDomainFromText, hasUserinfoTrick, isPunycode,
+    decodeLinkPunycodeLabel, decodeLinkPunycodeHostname,
     hasExcessiveSubdomainDepth, SHORTENER_DOMAINS, SUSPICIOUS_TLDS, IPV4_REGEX
   };
 }

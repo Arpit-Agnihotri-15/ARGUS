@@ -1,5 +1,16 @@
 # A.E.G.I.S. — Change Log
 
+# v1.43.2 — Provider Parity QA
+
+- Invalidates an open-message cache entry when the rendered body, links or attachment list changes, preventing Outlook from retaining an early partial-body AI result.
+- Uses a larger visible-text snapshot and the same canonical local-model path for Gmail and Outlook; withholds the AI percentage when the body is not available.
+- Adds non-content AI input fingerprints and extraction diagnostics to exported reports so cross-provider comparisons can distinguish model disagreement from different DOM input.
+- Tightens attachment-chip extraction and gives attachment-only warnings an explicit in-message verdict.
+- Decodes IDN labels locally for character-level lookalike evidence instead of describing every case only as punycode.
+- Makes Evidence Challenge requirements and checklists visible by default when action is required.
+- Improves Athena response spacing, current-date discipline and concise output limits.
+- Explains that optional Gmail Verified Header Mode is unavailable in Microsoft Edge while core local Gmail scanning remains active.
+
 # v1.43.1 — Outlook Identity and Draft Guard
 
 - Prevents Outlook new-message, draft and inline compose surfaces from being treated as received messages.
