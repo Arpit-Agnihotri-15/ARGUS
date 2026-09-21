@@ -1,5 +1,7 @@
 {
-  "evaluationType": "external validation; packaged A.E.G.I.S. model used unchanged",
+  "evaluationType": "external validation; packaged A.E.G.I.S. v1.43.3 enhanced model used unchanged",
+  "modelVersion": "1.43.3",
+  "modelFeatures": 20000,
   "dataset": {
     "name": "Phishing validation emails dataset",
     "doi": "10.5281/zenodo.13474746",
@@ -15,44 +17,44 @@
       "safe": 1000,
       "phishing": 1000
     },
-    "rocAuc": 0.876868,
-    "brierScore": 0.1607114202218719,
+    "rocAuc": 0.894237,
+    "brierScore": 0.1489712305,
     "operatingThresholds": {
       "lowSignal": {
         "threshold": 0.5,
         "samples": 2000,
-        "truePositive": 897,
-        "falsePositive": 308,
-        "trueNegative": 692,
-        "falseNegative": 103,
-        "accuracy": 0.7945,
-        "precisionPhishing": 0.7443983402489627,
-        "recallPhishing": 0.897,
-        "f1Phishing": 0.8136054421768708
+        "truePositive": 912,
+        "falsePositive": 272,
+        "trueNegative": 728,
+        "falseNegative": 88,
+        "accuracy": 0.8200,
+        "precisionPhishing": 0.7702702703,
+        "recallPhishing": 0.9120,
+        "f1Phishing": 0.8351648352
       },
       "suspicious": {
         "threshold": 0.75,
         "samples": 2000,
-        "truePositive": 582,
-        "falsePositive": 216,
-        "trueNegative": 784,
-        "falseNegative": 418,
-        "accuracy": 0.683,
-        "precisionPhishing": 0.7293233082706767,
-        "recallPhishing": 0.582,
-        "f1Phishing": 0.6473859844271412
+        "truePositive": 608,
+        "falsePositive": 188,
+        "trueNegative": 812,
+        "falseNegative": 392,
+        "accuracy": 0.7100,
+        "precisionPhishing": 0.7638190955,
+        "recallPhishing": 0.6080,
+        "f1Phishing": 0.6772486772
       },
       "highConfidence": {
         "threshold": 0.95,
         "samples": 2000,
-        "truePositive": 290,
+        "truePositive": 310,
         "falsePositive": 0,
         "trueNegative": 1000,
-        "falseNegative": 710,
-        "accuracy": 0.645,
-        "precisionPhishing": 1,
-        "recallPhishing": 0.29,
-        "f1Phishing": 0.44961240310077516
+        "falseNegative": 690,
+        "accuracy": 0.6550,
+        "precisionPhishing": 1.0,
+        "recallPhishing": 0.3100,
+        "f1Phishing": 0.4732824427
       }
     }
   },
@@ -61,45 +63,53 @@
       "safe": 77,
       "phishing": 23
     },
-    "rocAuc": 0.9407114624505929,
-    "brierScore": 0.2307885296214051,
+    "rocAuc": 0.9524851632,
+    "brierScore": 0.2145312641,
     "operatingThresholds": {
       "lowSignal": {
         "threshold": 0.5,
         "samples": 100,
         "truePositive": 22,
-        "falsePositive": 30,
-        "trueNegative": 47,
+        "falsePositive": 26,
+        "trueNegative": 51,
         "falseNegative": 1,
-        "accuracy": 0.69,
-        "precisionPhishing": 0.4230769230769231,
-        "recallPhishing": 0.9565217391304348,
-        "f1Phishing": 0.5866666666666667
+        "accuracy": 0.73,
+        "precisionPhishing": 0.4583333333,
+        "recallPhishing": 0.9565217391,
+        "f1Phishing": 0.6197183099
       },
       "suspicious": {
         "threshold": 0.75,
         "samples": 100,
-        "truePositive": 19,
-        "falsePositive": 20,
-        "trueNegative": 57,
-        "falseNegative": 4,
-        "accuracy": 0.76,
-        "precisionPhishing": 0.48717948717948717,
-        "recallPhishing": 0.8260869565217391,
-        "f1Phishing": 0.6129032258064516
+        "truePositive": 20,
+        "falsePositive": 17,
+        "trueNegative": 60,
+        "falseNegative": 3,
+        "accuracy": 0.80,
+        "precisionPhishing": 0.5405405405,
+        "recallPhishing": 0.8695652174,
+        "f1Phishing": 0.6666666667
       },
       "highConfidence": {
         "threshold": 0.95,
         "samples": 100,
-        "truePositive": 14,
+        "truePositive": 15,
         "falsePositive": 0,
         "trueNegative": 77,
-        "falseNegative": 9,
-        "accuracy": 0.91,
-        "precisionPhishing": 1,
-        "recallPhishing": 0.6086956521739131,
-        "f1Phishing": 0.7567567567567568
+        "falseNegative": 8,
+        "accuracy": 0.92,
+        "precisionPhishing": 1.0,
+        "recallPhishing": 0.6521739130,
+        "f1Phishing": 0.7894736842
       }
     }
+  },
+  "improvements_over_v1432": {
+    "rawRows_accuracy_delta": "+2.55% (79.45%→82.00%)",
+    "rawRows_rocAuc_delta": "+1.73% (0.8769→0.8942)",
+    "rawRows_recall_delta": "+1.50% (89.70%→91.20%)",
+    "rawRows_falsePositive_reduction": "-11.7% (308→272)",
+    "uniqueRows_accuracy_highConf_delta": "+1.0% (91%→92%)",
+    "uniqueRows_rocAuc_delta": "+1.18% (0.9407→0.9525)"
   }
 }

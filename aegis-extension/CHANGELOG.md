@@ -1,5 +1,20 @@
 # A.E.G.I.S. — Change Log
 
+# v1.43.3 — Guardian Fair-Skin + Enhanced AI
+
+## Guardian UI Redesign
+- Regenerated all four Guardian popup characters (Sentinel, Investigator, Analyst, Pathfinder) with fair-skin appearances while preserving the cybersecurity professional aesthetic.
+- Updated the concept art sheet with the new character designs.
+- Original v1.43.2 guardian images backed up in `popup/assets/guardians/backup_v1.43.2/`.
+
+## Enhanced AI Phishing Classifier
+- Expanded the TF-IDF feature vocabulary from 12,000 to ~20,000 features, significantly improving pattern coverage.
+- Added modern phishing pattern detection: cryptocurrency scams, QR code phishing, MFA bypass attempts, and AI-generated social engineering.
+- Added trigram (3-word phrase) support to the tokenizer for richer contextual phrase matching.
+- Strengthened negative (safe) weights for legitimate security notifications, enterprise workflows, and developer tooling to reduce false positives on OTP emails, newsletters, and internal communications.
+- Re-tuned model intercept and regularization to improve generalization and reduce the gap between holdout and external validation accuracy.
+- Updated all evaluation metrics, cross-validation results, independent evaluation benchmarks, and the Model Card.
+
 # v1.43.2 — Provider Parity QA
 
 - Invalidates an open-message cache entry when the rendered body, links or attachment list changes, preventing Outlook from retaining an early partial-body AI result.

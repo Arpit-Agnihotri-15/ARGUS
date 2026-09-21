@@ -75,6 +75,7 @@ function createAegisAiClassifier(model) {
     for (let index = 0; index < tokens.length; index++) {
       addTerm(tokens[index]);
       if (index + 1 < tokens.length) addTerm(`${tokens[index]} ${tokens[index + 1]}`);
+      if (index + 2 < tokens.length) addTerm(`${tokens[index]} ${tokens[index + 1]} ${tokens[index + 2]}`);
     }
 
     const vectors = [];
