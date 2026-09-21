@@ -414,75 +414,183 @@ function renderEvidenceChallenge(result) {
   </div>`;
 }
 
+const GUARDIANS = {
+  sentinel: {
+    name: "Sentinel",
+    role: "Identity & Domain",
+    image: "assets/guardians/sentinel.png",
+    icon: "◈",
+    description: "Who is behind this email, and can I trust the identity?",
+    sections: result => [renderAuthSection(result.stats || {}), renderMessageAuthSection(result)]
+  },
+  investigator: {
+    name: "Investigator",
+    role: "Evidence & Risk",
+    image: "assets/guardians/investigator.png",
+    icon: "⌕",
+    description: "Let me show you what A.E.G.I.S. found.",
+    sections: result => [renderEvidenceChallenge(result), `<div class="pd-dashboard-section pd-investigator-risk"><h2>Risk factor breakdown</h2><div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(result.stats || {})}</div></div>`]
+  },
+  analyst: {
+    name: "Analyst",
+    role: "AI & Score",
+    image: "assets/guardians/analyst.png",
+    icon: "⌘",
+    description: "Here is how the evidence contributes to the assessment.",
+    sections: result => [renderAiSection(result)]
+  },
+  pathfinder: {
+    name: "Pathfinder",
+    role: "Links & Actions",
+    image: "assets/guardians/pathfinder.png",
+    icon: "↗",
+    description: "Let’s see where this link actually leads and what you can safely do.",
+    sections: result => [renderLinksSection(result), renderActionAssurance(result), renderAttachmentsSection(result)]
+  }
+};
+
+function renderLinksSection(result) {
+  if (!result.links?.length) {
+    return `<div class="pd-dashboard-section pd-links-section"><h2>Link reputation & destination check</h2><p class="muted small">No visible links were found in this message.</p></div>`;
+  }
+  return `<div class="pd-dashboard-section pd-links-section">
+    <h2>Link reputation &amp; destination check (${result.links.length})</h2>
+    <ul class="breakdown">
+      ${result.links.slice(0, 8).map(l => {
+        let host = l.href || l;
+        try { host = new URL(l.href || l).hostname; } catch (e) {}
+        const textPart = l.text ? ` — anchor text: "${escapeHtml(l.text.slice(0, 30))}"` : "";
+        return `<li><span class="pd-link-host">${escapeHtml(host)}</span>${textPart}</li>`;
+      }).join("")}
+    </ul>
+  </div>`;
+}
+
+function renderGuardianCard(key, guardian, result) {
+  const statuses = {
+    sentinel: result.senderAddressUnavailable ? "Partial identity" : "Identity checked",
+    investigator: result.evidenceChallenge?.overallStatus === "DO_NOT_PROCEED" ? "Verification required" : "Evidence ready",
+    analyst: result.aiClassification?.available ? "Analysis ready" : "Local model unavailable",
+    pathfinder: result.links?.length ? `${result.links.length} link${result.links.length === 1 ? "" : "s"} checked` : "No links found"
+  };
+  return `<button class="pd-guardian-card pd-guardian-${key}" type="button" data-guardian="${key}" aria-expanded="false">
+    <div class="pd-guardian-art-wrap">
+      <img class="pd-guardian-art" src="${guardian.image}" alt="" aria-hidden="true" />
+      <span class="pd-guardian-sigil" aria-hidden="true">${guardian.icon}</span>
+    </div>
+    <div class="pd-guardian-copy">
+      <strong>${guardian.name}</strong>
+      <span>${guardian.role}</span>
+      <small>${statuses[key]}</small>
+    </div>
+    <span class="pd-guardian-chevron" aria-hidden="true">›</span>
+  </button>`;
+}
+
+function bindGuardianInteractions(result) {
+  const cards = [...document.querySelectorAll(".pd-guardian-card")];
+  const detail = document.getElementById("guardianDetail");
+  const grid = document.getElementById("guardianGrid");
+  const close = document.getElementById("guardianDetailClose");
+  if (!cards.length || !detail || !grid) return;
+
+  const openGuardian = key => {
+    const guardian = GUARDIANS[key];
+    if (!guardian) return;
+    cards.forEach(card => {
+      const active = card.dataset.guardian === key;
+      card.classList.toggle("pd-guardian-selected", active);
+      card.setAttribute("aria-expanded", active ? "true" : "false");
+    });
+    grid.classList.add("pd-guardian-grid-dimmed");
+    detail.classList.remove("pd-hidden");
+    detail.classList.add("pd-guardian-detail-open");
+    detail.innerHTML = `
+      <div class="pd-guardian-detail-head">
+        <div class="pd-guardian-detail-portrait"><img src="${guardian.image}" alt="${guardian.name}" /></div>
+        <div class="pd-guardian-detail-title"><span class="pd-guardian-detail-sigil">${guardian.icon}</span><div><strong>${guardian.name}</strong><span>${guardian.role}</span></div></div>
+        <button id="guardianDetailClose" class="pd-guardian-close" type="button" aria-label="Close ${guardian.name} details">×</button>
+      </div>
+      <p class="pd-guardian-detail-intro">${guardian.description}</p>
+      <div class="pd-guardian-detail-body">${guardian.sections(result).filter(Boolean).join("")}</div>
+    `;
+    detail.querySelector("#guardianDetailClose")?.addEventListener("click", closeGuardian);
+    detail.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const closeGuardian = () => {
+    detail.classList.remove("pd-guardian-detail-open");
+    detail.classList.add("pd-hidden");
+    grid.classList.remove("pd-guardian-grid-dimmed");
+    cards.forEach(card => {
+      card.classList.remove("pd-guardian-selected");
+      card.setAttribute("aria-expanded", "false");
+    });
+  };
+
+  cards.forEach(card => card.addEventListener("click", () => openGuardian(card.dataset.guardian)));
+  close?.addEventListener("click", closeGuardian);
+}
+
 function renderResult(result) {
   currentResult = result;
   const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
   const label = OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
-  const stats = result.stats || {};
   const coverage = result.scanCoverage || {
     mode: result.senderAddressUnavailable ? "partial" : "full",
     completed: result.senderAddressUnavailable ? ["Message content", "Links", "Attachment filenames"] : ["Sender", "Domain posture", "Content", "Links", "Attachments"],
     unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
   };
   const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : coverage.mode === "trusted-message" ? "Trusted-message scan" : coverage.mode === "verified" ? "Verified Outlook scan" : "Full scan";
-
-  const linksHtml = (result.links && result.links.length)
-    ? `<div class="pd-dashboard-section pd-links-section">
-        <h2>🔗 Link reputation &amp; destination check (${result.links.length})</h2>
-        <ul class="breakdown">
-          ${result.links.slice(0, 8).map(l => {
-            let host = l.href || l;
-            try { host = new URL(l.href || l).hostname; } catch (e) {}
-            const textPart = l.text ? ` — anchor text: "${escapeHtml(l.text.slice(0, 30))}"` : "";
-            return `<li><span class="pd-link-host">${escapeHtml(host)}</span>${textPart}</li>`;
-          }).join("")}
-        </ul>
-      </div>`
-    : "";
+  const statusMessage = result.senderAddressUnavailable
+    ? "Some identity evidence is unavailable in this view."
+    : (v.message || "A.E.G.I.S. completed the available checks.");
 
   contentEl.innerHTML = `
-    <div class="sender">${escapeHtml(result.senderLabel || result.email)}</div>
-    ${result.senderAddressUnavailable ? '<p class="pd-partial-scan-note">Partial scan: Outlook hid the sender address in this view, so domain checks were unavailable.</p>' : ''}
-    <div class="pd-coverage-card ${coverage.mode === "partial" ? "pd-coverage-partial" : ""}">
-      <strong>${coverageLabel}</strong>
-      <span>${coverage.completed.length} checks completed${coverage.unavailable.length ? ` · ${coverage.unavailable.length} unavailable` : ""}</span>
-      <span>${typeof result.scanDurationMs === "number" ? `Completed in ${result.scanDurationMs} ms` : "Duration unavailable"}</span>
-      <small>Checked: ${coverage.completed.map(escapeHtml).join(" · ")}</small>
-      ${coverage.unavailable.length ? `<small>Unavailable: ${coverage.unavailable.map(escapeHtml).join(" · ")}</small>` : ""}
-    </div>
-    <div class="pd-gauge-wrap">
-      ${buildGaugeSVG(result.score)}
-      <div class="pd-gauge-score" style="color:${color}">${result.score}</div>
-      <div class="pd-gauge-label" style="color:${color}">${label}</div>
-    </div>
-    <div class="pd-verdict-box" style="border-color:${color}">
-      <span class="pd-verdict-icon">${v.icon || ""}</span>
-      <span><strong>${v.title || ""}</strong> — ${v.message || ""}</span>
-    </div>
-    ${renderEvidenceChallenge(result)}
-    ${renderActionAssurance(result)}
-    ${renderAuthSection(stats)}
-    ${renderMessageAuthSection(result)}
-    ${renderAiSection(result)}
-    ${renderScoreCalculation(result)}
-    <div class="pd-dashboard-section">
-      <h2>🕵️ Risk factor breakdown</h2>
-      <div class="pd-summary-rows">${renderSummaryRows(result.summary)}${renderStats(stats)}</div>
-    </div>
-    ${linksHtml}
-    ${renderAttachmentsSection(result)}
-    <div class="pd-result-actions">
-      ${(result.isKnownContact || result.isTrustedMessage) ? `<button id="removeCurrentTrustBtn" class="pd-btn" type="button">${result.isTrustedMessage ? "Remove message trust" : "Remove trust"}</button>` : ''}
-      <button id="exportPdfReportBtn" class="pd-btn pd-btn-primary" type="button">Export PDF report</button>
-      <button id="exportJsonReportBtn" class="pd-btn" type="button">Export JSON</button>
+    <div class="pd-home-shell">
+      <div class="pd-email-context">
+        <span class="pd-email-label">CURRENT EMAIL</span>
+        <strong>${escapeHtml(result.senderLabel || result.email)}</strong>
+      </div>
+      ${result.senderAddressUnavailable ? '<p class="pd-partial-scan-note">Partial scan: Outlook hid the sender address in this view, so some identity and domain checks are unavailable.</p>' : ''}
+
+      <div class="pd-gauge-wrap pd-home-gauge">
+        ${buildGaugeSVG(result.score)}
+        <div class="pd-gauge-score" style="color:${color}">${result.score}<span>/100</span></div>
+        <div class="pd-gauge-label" style="color:${color}">${label}</div>
+        <div class="pd-home-verdict" style="border-color:${color}">
+          <span class="pd-verdict-icon">${v.icon || ""}</span>
+          <div><strong>${escapeHtml(v.title || label)}</strong><span>${escapeHtml(statusMessage)}</span></div>
+        </div>
+        <div class="pd-scan-coverage"><span>${coverageLabel}</span><span>${coverage.completed.length} checks completed${coverage.unavailable.length ? ` · ${coverage.unavailable.length} unavailable` : ""}</span></div>
+      </div>
+
+      <div class="pd-guardian-intro"><strong>Explore the evidence</strong><span>Choose an area when you want more detail.</span></div>
+      <div id="guardianGrid" class="pd-guardian-grid">
+        ${Object.entries(GUARDIANS).map(([key, guardian]) => renderGuardianCard(key, guardian, result)).join("")}
+      </div>
+      <div id="guardianDetail" class="pd-guardian-detail pd-hidden" aria-live="polite"></div>
+
+      <details class="pd-score-method">
+        <summary><span>How was the score calculated?</span><span aria-hidden="true">+</span></summary>
+        <div class="pd-score-method-body">${renderScoreCalculation(result)}</div>
+      </details>
+
+      <div class="pd-result-actions pd-home-actions">
+        ${(result.isKnownContact || result.isTrustedMessage) ? `<button id="removeCurrentTrustBtn" class="pd-btn" type="button">${result.isTrustedMessage ? "Remove message trust" : "Remove trust"}</button>` : ''}
+        <button id="exportPdfReportBtn" class="pd-btn pd-btn-primary" type="button">View / Export Full Report</button>
+        <button id="exportJsonReportBtn" class="pd-btn" type="button">Export JSON</button>
+      </div>
     </div>
   `;
+
   document.getElementById("removeCurrentTrustBtn")?.addEventListener("click", () =>
     removeTrust(result.email, true, !!result.isTrustedMessage, result.subject, result.scanCacheKeyEmail)
   );
   document.getElementById("exportPdfReportBtn")?.addEventListener("click", () => exportPdfScanReport(result));
   document.getElementById("exportJsonReportBtn")?.addEventListener("click", () => exportScanReport(result));
+  bindGuardianInteractions(result);
   scanBtn.textContent = "Rescan this email";
 }
 
