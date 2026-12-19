@@ -3,3 +3,6 @@ dist/
 .env
 .env.*
 Areeba_Git_Workflow_Guide.pdf
+playwright-report/
+test-results/
+!.env.example
