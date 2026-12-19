@@ -89,9 +89,7 @@ export default function Project() {
           (t) => (
             <details key={t.id}>
               <summary className="cursor-pointer">{t.scenario}</summary>
-              <p className="text-mint py-2">
-                Expected {t.verdict}
-              </p>
+              <p className="text-mint py-2">Expected {t.verdict}</p>
             </details>
           ),
         )}

@@ -1,9 +1,6 @@
 import { InteractiveAiCharts } from "./InteractiveAiCharts";
 import { MembraneTopologyChart } from "./MembraneTopologyChart";
-import { useState } from "react";
-import { CyberGlobe3D } from "./CyberGlobe3D";
-export default function Technology({ theme }) {
-  const [open, toggle] = useState(false);
+export default function Technology() {
   return (
     <div className="page space-y-8">
       <p className="eyeline">Technology · Interactive examples</p>
@@ -15,10 +12,6 @@ export default function Technology({ theme }) {
       </p>
       <MembraneTopologyChart />
       <InteractiveAiCharts />
-      <details onToggle={(e) => toggle(e.currentTarget.open)} className="sheet">
-        <summary className="cursor-pointer">Illustrative network map</summary>
-        {open && <CyberGlobe3D theme={theme} />}
-      </details>
     </div>
   );
 }

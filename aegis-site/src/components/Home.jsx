@@ -1,6 +1,7 @@
+import { CyberGlobe3D } from "./CyberGlobe3D";
 import { ThreatDetonationChamber } from "./ThreatDetonationChamber";
 import { ConfusableInspector } from "./ConfusableInspector";
-export function Home({ navigate, status }) {
+export function Home({ navigate, status, theme }) {
   return (
     <>
       <section className="bg-fade border-b border-line">
@@ -31,6 +32,17 @@ export function Home({ navigate, status }) {
             </div>
             <p className="text-sm text-muted">Extension · {status}</p>
           </div>
+          <div className="orb">
+            <CyberGlobe3D theme={theme} />
+          </div>
+        </div>
+      </section>
+      <div className="page space-y-12">
+        <section id="demo">
+          <ThreatDetonationChamber />
+        </section>
+        <div className="grid lg:grid-cols-[2fr_3fr] gap-6 items-start">
+          {" "}
           <div className="sheet shadow-xl space-y-5">
             <div className="eyeline flex justify-between border-b border-line pb-4">
               <span>Inbox preview</span>
@@ -60,13 +72,8 @@ export function Home({ navigate, status }) {
               identity.
             </p>
           </div>
+          <ConfusableInspector />
         </div>
-      </section>
-      <div className="page space-y-12">
-        <section id="demo">
-          <ThreatDetonationChamber />
-        </section>
-        <ConfusableInspector />
         <button className="primary" onClick={() => navigate("architecture")}>
           Explore the detection pipeline →
         </button>

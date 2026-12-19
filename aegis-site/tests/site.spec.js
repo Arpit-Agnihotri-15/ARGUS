@@ -37,18 +37,52 @@ for (const width of [375, 1366])
     }
     await page.getByText("Explore demo").click();
     await expect(page.getByText("Scans (6)")).toBeVisible();
+    if (process.env.REVIEW)
+      await page.screenshot({ path: "test-results/scans" + width + ".png" });
+    await page.getByRole("button", { name: "Ranges", exact: true }).click();
+    await page.locator(".analysis-bar").last().click();
+    await expect(page.getByText("Scans (2)")).toBeVisible();
+    await page.getByText(/Clear filters/).click();
+    await page.getByRole("button", { name: "Findings", exact: true }).click();
+    await page.getByRole("button", { name: "Mean trust" }).click();
+    await expect(page.locator(".analysis-bar").first()).toContainText("25.0");
+    await page.locator(".analysis-bar").first().click();
+    await expect(page.getByText("Scans (3)")).toBeVisible();
+    await page.getByText(/Clear filters/).click();
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.locator(".analysis-bar").filter({ hasText: "BLOCKED" }).click();
+    await expect(page.getByText("Scans (3)")).toBeVisible();
+    await page.getByText(/Clear filters/).click();
+    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await page.locator(".dot").first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByText("← Previous").click();
+    await expect(page.getByRole("dialog")).toContainText("5 of 6");
+    await page.getByLabel("Close investigation").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+
     await page
       .getByLabel("Search sender or subject")
       .fill("billing information");
     await page.getByText(/URGENT: Verify/).click();
     await expect(page.getByText("Evidence record")).toBeVisible();
+    if (process.env.REVIEW)
+      await page.screenshot({ path: "test-results/details" + width + ".png" });
+    expect(
+      await page
+        .getByRole("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBeTruthy();
     const snapshot = page.waitForEvent("download");
     await page.getByText("Download JSON").click();
     const bytes = await readFile(await (await snapshot).path());
     const checksum = createHash("sha256").update(bytes).digest("hex");
     await expect(page.getByText(checksum)).toBeVisible();
     const download = page.waitForEvent("download");
-    await page.getByText("Download PDF").click();
+    await page.getByRole("dialog").getByText("Download PDF").click();
     expect((await download).suggestedFilename()).toContain("Simulation");
     expect(errors).toEqual([]);
   });
@@ -80,6 +114,7 @@ test("extension contract and clear", async ({ page }) => {
   await expect(
     page.getByText("Unavailable", { exact: true }).first(),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByText("Clear tab history").click();
   await expect(page.getByText("Waiting for the first scan")).toBeVisible();
   expect(
@@ -127,12 +162,16 @@ test("disconnect keeps last snapshot labeled and pauses collection", async ({
     };
   });
   await page.goto("/?view=dashboard");
-  await expect(page.getByText("One scan")).toBeVisible();
+  await expect(
+    page.locator(".scan-row").filter({ hasText: "One scan" }),
+  ).toBeVisible();
   await page.evaluate(() => (window.offline = true));
   await expect(page.getByText(/Disconnected · Last sync/)).toBeVisible({
     timeout: 12000,
   });
-  await expect(page.getByText("One scan")).toBeVisible();
+  await expect(
+    page.locator(".scan-row").filter({ hasText: "One scan" }),
+  ).toBeVisible();
   await page.getByText("Pause", { exact: true }).click();
   await expect(page.getByText("Resume")).toBeVisible();
 });

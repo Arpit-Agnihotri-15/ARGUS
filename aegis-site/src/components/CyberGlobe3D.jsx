@@ -27,11 +27,14 @@ export function CyberGlobe3D({ className = "", theme = "dark" }) {
       if (!canvas.parentElement) return;
       width = canvas.width = canvas.parentElement.clientWidth || 500;
       height = canvas.height = canvas.parentElement.clientHeight || 500;
+      radius = Math.min(width, height) * 0.37;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        render();
     };
     window.addEventListener("resize", handleResize);
 
     // Globe parameters
-    const radius = Math.min(width, height) * 0.37;
+    let radius = Math.min(width, height) * 0.37;
     let rotX = 0.22;
     let rotY = 0;
 
@@ -451,19 +454,17 @@ export function CyberGlobe3D({ className = "", theme = "dark" }) {
         className="w-full h-full cursor-grab active:cursor-grabbing"
       />
 
-      <p className="absolute top-3 left-3 eyeline">
-        Simulation · Fictional routes
-      </p>
+      <p className="absolute top-3 left-3 eyeline">Illustrative network</p>
       {/* Hover Node Tooltip */}
       {activeNode && (
         <div
-          className={`absolute pointer-events-none mono text-xs px-3.5 py-2.5 rounded-md shadow-2xl backdrop-blur-md transition-all duration-150 z-20 border ${
+          className={`absolute pointer-events-none max-w-[230px] mono text-xs px-3.5 py-2.5 rounded-md shadow-2xl backdrop-blur-md transition-all duration-150 z-20 border ${
             isLight
               ? "bg-white/95 border-slate-300 text-slate-800"
               : "bg-panel2 border-mint/50 text-white"
           }`}
           style={{
-            left: `${Math.min(activeNode.px + 12, 280)}px`,
+            left: `${Math.max(0, Math.min(activeNode.px + 12, canvasRef.current.clientWidth - 235))}px`,
             top: `${Math.max(activeNode.py - 30, 20)}px`,
           }}
         >

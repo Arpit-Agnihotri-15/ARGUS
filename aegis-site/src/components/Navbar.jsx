@@ -33,7 +33,7 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
             dashboard: "Dashboard",
           }).map(([id, label]) => (
             <button
-              className="control"
+              className="control nav-link"
               key={id}
               aria-current={id === activeView ? "page" : undefined}
               onClick={() => go(id)}
