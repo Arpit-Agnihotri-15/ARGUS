@@ -532,9 +532,7 @@ export function ThreatDetonationChamber() {
 
             <div className="mono text-xs text-muted text-right truncate max-w-xs">
               <span className="block text-mint">SIMULATION</span>
-              <span className="truncate block">
-                {activeScenario.id}
-              </span>
+              <span className="truncate block">{activeScenario.id}</span>
             </div>
           </div>
         </div>

@@ -81,9 +81,9 @@ export default function App() {
             }
           >
             {view === "home" && (
-              <Home navigate={navigate} status={bridge.status} />
+              <Home theme={theme} navigate={navigate} status={bridge.status} />
             )}
-            {view === "architecture" && <Technology theme={theme} />}
+            {view === "architecture" && <Technology />}
             {view === "dashboard" && (
               <Dashboard bridge={bridge} demo={demo} setDemo={setDemo} />
             )}

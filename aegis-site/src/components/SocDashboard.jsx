@@ -2,24 +2,38 @@ import { useState, useEffect } from "react";
 import { examples } from "../demo.js";
 import { labels, readScans, merge } from "../evidence.ts";
 import { Investigation, ExportButton } from "./Investigation";
-import { Analytics } from "./Analytics";
+import { Analytics, matches, tone } from "./Analytics";
 const samples = merge(
   [],
   examples.flatMap((lastScan) => readScans({ lastScan }, true)),
 );
 function History({ scans }) {
-  const [filter, change] = useState("");
+  const [filter, change] = useState(null);
+  const [sort, order] = useState("Newest");
   const [term, search] = useState("");
   const [selected, select] = useState(null);
   const visible = scans.filter(
     ({ evidence: e }) =>
-      (!filter || filter === e.outcome) &&
+      matches(e, filter) &&
       (e.sender + " " + e.subject)
         .toLowerCase()
         .includes(term.trim().toLowerCase()),
   );
-  if (selected)
-    return <Investigation scan={selected} onBack={() => select(null)} />;
+  if (sort !== "Newest")
+    visible.sort((a, b) => {
+      const x = a.evidence.score,
+        y = b.evidence.score;
+      return x === null
+        ? Number(y !== null)
+        : y === null
+          ? -1
+          : sort === "Lowest trust"
+            ? x - y
+            : y - x;
+    });
+  const position = selected
+    ? visible.findIndex((s) => s.key === selected.key)
+    : -1;
   if (!scans.length)
     return (
       <section className="sheet">
@@ -35,7 +49,22 @@ function History({ scans }) {
     );
   return (
     <>
-      <Analytics scans={scans} filter={filter} change={change} />
+      {selected && (
+        <Investigation
+          key={selected.key}
+          position={position}
+          total={visible.length}
+          move={(i) => select(visible[i])}
+          scan={selected}
+          onBack={() => select(null)}
+        />
+      )}
+      <Analytics
+        inspect={select}
+        scans={scans}
+        filter={filter}
+        change={change}
+      />
       <section className="sheet">
         <div className="flex gap-3 flex-wrap items-center mb-4">
           <h2 className="mr-auto">Scans ({visible.length})</h2>
@@ -46,20 +75,46 @@ function History({ scans }) {
             value={term}
             onChange={(e) => search(e.target.value)}
           />
+          <select
+            aria-label="Sort messages"
+            value={sort}
+            onChange={(e) => order(e.target.value)}
+            className="control"
+          >
+            <option>Newest</option>
+            <option>Lowest trust</option>
+            <option>Highest trust</option>
+          </select>
           <ExportButton scans={visible} />
         </div>
+        {(filter || term) && (
+          <button
+            className="control mb-3 text-mint"
+            onClick={() => {
+              change(null);
+              search("");
+            }}
+          >
+            Clear filters · {filter?.label || "Search"} ×
+          </button>
+        )}
         {!visible.length && (
-          <p>No matches. Try another search or choose All.</p>
+          <p>No matches. Try another search or clear the filters.</p>
         )}
         {visible.map((s) => (
           <button
             key={s.key}
-            className="w-full text-left py-4 grid gap-2 sm:grid-cols-[1fr_auto] border-t border-line hover:bg-panel2"
+            className="scan-row w-full text-left py-4 grid gap-3 grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] border-t border-line hover:bg-panel2"
             onClick={() => {
               select(s);
-              window.scrollTo(0, 0);
             }}
           >
+            <span
+              className="score-tile"
+              style={{ color: tone[s.evidence.outcome] }}
+            >
+              {s.evidence.score ?? "—"}
+            </span>
             <span className="min-w-0">
               <bdi className="block font-semibold">
                 {s.evidence.subject || "Subject unavailable"}
@@ -68,7 +123,7 @@ function History({ scans }) {
                 {s.evidence.sender || "Sender unavailable"}
               </bdi>
             </span>
-            <span className="sm:text-right">
+            <span className="col-start-2 sm:col-start-auto sm:text-right">
               <span
                 className={
                   s.evidence.outcome === "QUARANTINE"
@@ -78,7 +133,7 @@ function History({ scans }) {
                       : "text-white"
                 }
               >
-                {labels[s.evidence.outcome]} · {s.evidence.score ?? "—"}
+                {labels[s.evidence.outcome]} ↗
               </span>
               <span className="block text-muted text-sm">
                 {s.evidence.timestamp
@@ -145,31 +200,36 @@ function Share() {
 }
 export function SocDashboard({ bridge, demo, setDemo }) {
   return (
-    <div className="page space-y-6">
+    <div className="page dashboard space-y-4">
       <div className="flex flex-wrap justify-between gap-4 items-center">
-        <h1 className="text-3xl font-semibold">Security dashboard</h1>
-        <button className="control" onClick={() => setDemo(!demo)}>
+        <div>
+          <p className="eyeline mb-1">
+            {demo
+              ? "Simulation · Six fictional messages"
+              : "Extension · Tab history"}
+          </p>
+          <h1 className="text-3xl font-semibold">Security dashboard</h1>
+        </div>
+        <button className="primary" onClick={() => setDemo(!demo)}>
           {demo ? "Return to extension" : "Explore demo"}
         </button>
       </div>
-      {demo ? (
-        <p className="sheet text-amber">
-          Simulation · Six fictional messages. Samples are separate from your
-          extension scans.
-        </p>
-      ) : (
-        <div className="sheet space-y-3">
+      {!demo && (
+        <div className="sheet flex items-center justify-between flex-wrap gap-3">
           <p role="status" className="eyeline">
             {bridge.status} ·{" "}
             {bridge.updated
               ? "Last sync " + bridge.updated.toLocaleTimeString()
               : "No sync yet"}
           </p>
-          <p>
-            Up to 250 records stay in this tab’s memory until reload or
-            clearing. Clearing pauses collection. Resuming can retrieve records
-            again from the extension.
-          </p>
+          <details className="text-sm text-muted">
+            <summary className="cursor-pointer">Storage &amp; privacy</summary>
+            <p className="max-w-sm">
+              Up to 250 records stay in this tab’s memory until reload or
+              clearing. Clearing pauses collection. Resuming can retrieve
+              records again from the extension.
+            </p>
+          </details>
           <div className="flex flex-wrap gap-2">
             <button
               className="control"

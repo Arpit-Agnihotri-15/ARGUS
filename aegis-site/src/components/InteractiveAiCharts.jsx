@@ -131,8 +131,7 @@ const SENSITIVITY_PROFILES = [
     threshold: 40,
     target: "Executive, Finance & High-Value Inboxes",
 
-    description:
-      "A lower threshold flags more examples for review.",
+    description: "A lower threshold flags more examples for review.",
     policyDetails: [
       {
         label: "Suspicious Links",

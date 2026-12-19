@@ -514,8 +514,7 @@ export function MembraneTopologyChart() {
             </div>
             {activeStepIndex === -1 ? (
               <div className="text-muted italic text-xs">
-                Click "Run simulation" to start the example
-                process.
+                Click "Run simulation" to start the example process.
               </div>
             ) : (
               <div className="text-white text-xs">
