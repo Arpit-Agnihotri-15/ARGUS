@@ -38,7 +38,9 @@ body {
   background-color: var(--bg-ink);
   color: var(--text-main);
   font-family: "Space Grotesk", sans-serif;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 /* =========================================================================
@@ -57,7 +59,9 @@ html.light [class*="bg-ink"] {
 
 html.light [class*="bg-panel"] {
   background-color: #ffffff !important;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 1px 3px 0 rgba(0, 0, 0, 0.04),
+    0 1px 2px -1px rgba(0, 0, 0, 0.04);
 }
 
 html.light [class*="bg-panel2"] {
@@ -153,7 +157,9 @@ html.light select:focus {
 /* Dropdown Menus & Modals in Light Mode */
 html.light .shadow-2xl,
 html.light .shadow-xl {
-  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.1) !important;
+  box-shadow:
+    0 10px 25px -5px rgba(15, 23, 42, 0.1),
+    0 8px 10px -6px rgba(15, 23, 42, 0.1) !important;
 }
 
 html.light code {
@@ -166,13 +172,31 @@ html.light code {
 }
 
 .bg-fade {
-  background: radial-gradient(60% 50% at 70% 0%, rgba(126,242,176,0.10), transparent 60%),
-              radial-gradient(40% 40% at 10% 30%, rgba(126,242,176,0.06), transparent 60%);
+  background:
+    radial-gradient(
+      60% 50% at 70% 0%,
+      rgba(126, 242, 176, 0.1),
+      transparent 60%
+    ),
+    radial-gradient(
+      40% 40% at 10% 30%,
+      rgba(126, 242, 176, 0.06),
+      transparent 60%
+    );
 }
 
 html.light .bg-fade {
-  background: radial-gradient(60% 50% at 70% 0%, rgba(5,150,105,0.08), transparent 60%),
-              radial-gradient(40% 40% at 10% 30%, rgba(5,150,105,0.05), transparent 60%);
+  background:
+    radial-gradient(
+      60% 50% at 70% 0%,
+      rgba(5, 150, 105, 0.08),
+      transparent 60%
+    ),
+    radial-gradient(
+      40% 40% at 10% 30%,
+      rgba(5, 150, 105, 0.05),
+      transparent 60%
+    );
 }
 
 ::selection {
@@ -195,10 +219,21 @@ html.light :focus-visible {
 }
 
 /* Thin, unobtrusive scrollbar */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: var(--bg-ink); }
-::-webkit-scrollbar-thumb { background: #16261f; border-radius: 8px; border: 2px solid var(--bg-ink); }
-::-webkit-scrollbar-thumb:hover { background: #1e332a; }
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-ink);
+}
+::-webkit-scrollbar-thumb {
+  background: #16261f;
+  border-radius: 8px;
+  border: 2px solid var(--bg-ink);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #1e332a;
+}
 
 html.light ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
@@ -210,10 +245,100 @@ html.light ::-webkit-scrollbar-thumb:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+@layer components {
+  .page {
+    @apply max-w-7xl mx-auto px-4 sm:px-8 py-10;
+  }
+  .sheet {
+    @apply bg-panel border border-line rounded-2xl p-5 sm:p-7;
+  }
+  .sheet h2 {
+    @apply text-xl font-semibold;
+  }
+  .control {
+    @apply rounded-lg border border-line2 bg-panel2 px-3 py-2 text-sm;
+  }
+  .control:hover,
+  .control[aria-current],
+  .control[aria-pressed="true"] {
+    @apply text-mint border-mint;
+  }
+  .primary {
+    @apply inline-block px-5 py-3 bg-mint text-ink font-bold rounded-lg;
+  }
+  .eyeline {
+    @apply font-mono text-sm tracking-wider text-mint uppercase;
+  }
+}
+main {
+  overflow-wrap: anywhere;
+}
+[id] {
+  scroll-margin-top: 5rem;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+html.light .text-mint {
+  color: #046749 !important;
+}
+html.light .text-amber {
+  color: #92400e !important;
+}
+html.light .text-rose {
+  color: #b91c1c !important;
+}
+html.light button.bg-mint,
+html.light .bg-mint {
+  background-color: #047857 !important;
+}
+html.light .primary {
+  color: white !important;
+}
+html.light .control[aria-current],
+html.light .control[aria-pressed="true"] {
+  color: #046749 !important;
+  border-color: #047857 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+html.light .control,
+html.light .sheet {
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border-color: var(--border-line2);
+}
+html.light .control:hover,
+html.light .eyeline {
+  color: #046749;
+}
+html.light .primary {
+  background: #047857;
+}
+html.light .control:disabled {
+  opacity: 0.75;
+}
+.bg-rose.text-white {
+  color: #290705;
+}
+html.light .bg-rose.text-white {
+  color: #290705 !important;
+}
+main .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.35rem;
 }

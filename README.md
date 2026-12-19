@@ -1,0 +1,60 @@
+# ARGUS · A.E.G.I.S. website
+
+React, Tailwind and Vite companion for a separately maintained browser extension. This repository contains the website, educational scenarios and a Vercel function for Athena. It has no mailbox access or phishing classifier of its own.
+
+## Run locally
+
+Use Node 24 or newer and npm. From the repository root run
+
+```sh
+cd aegis-site
+npm ci
+npm run dev
+```
+
+Open the address printed by Vite. The dashboard's **Explore demo** works without a mailbox or extension. The Technology sandbox uses sample weights. The case study shows expected responses, without measured performance claims.
+
+## Connect the prototype
+
+1. Obtain the trusted extension from the project team. In Chrome or Edge, load the unpacked folder containing manifest.json in Developer mode.
+2. Compare its ID with the setup page. Override VITE_EXTENSION_ID in aegis-site/.env.local if needed and restart Vite. The extension must permit the website origin for external messaging.
+3. Open the same browser profile's mail tab and dashboard. Check a known non-sensitive message. Compare sender, subject, outcome, findings and action with the extension. Disable it to confirm the dashboard labels the old snapshot disconnected.
+4. For deployment set the Vercel project root to aegis-site. Vite alone does not host api/athena.js.
+
+## Messaging and evidence
+
+The bridge probes PING, expects an ok boolean and requests GET_TELEMETRY only while the extension dashboard is active and unpaused. It waits five seconds after each poll and times out individual calls after three seconds. Responses have this shape, with optional fields shown.
+
+```json
+{"ok":true,"telemetry":{"scanResultsByEmail":{},"lastScan":{
+  "messageId":"example-1","ts":1760000000000,"email":"office@example.org",
+  "subject":"Invoice","outcome":"WARNING_BANNER","score":60,
+  "summary":{"M2":[{"label":"Lookalike","delta":-20}]},
+  "actionAssurance":{"requestedAction":"Payment","decision":"VERIFY","reason":"Account change"},
+  "authentication":{"spf":"pass","dkim":"pass","dmarc":"pass"}
+}}}
+```
+
+The optional authentication and identity fields need confirmation against the extension build. The site accepts sender and subjectKey aliases, a millisecond timestamp and scores from 0 through 100. Only SAFE_INBOX, WARNING_BANNER and QUARANTINE map to known outcomes. A high score never supplies missing authentication. Records use messageId or internetMessageId, then sender, subject key and time. If time is missing the normalized payload distinguishes updates. Identical records without unique identifiers cannot be distinguished. The sender-indexed extension map can omit earlier messages.
+
+The tab holds up to 250 normalized records, with 512 UTF-16 code units per text field and 100 findings per record. Switching pages retains memory. Reload or clear to discard. Resuming may fetch previous records. Old localStorage history is excluded. Use Delete old history on the dashboard to erase it. Theme is stored locally. QR shares only the dashboard URL. PDFs and JSON can contain private data.
+
+The single-record JSON download contains exactly the UTF-8 bytes used for the displayed SHA-256 checksum. Compare with Get-FileHash on Windows or sha256sum on Linux. The digest identifies this normalized snapshot only. It cannot establish authenticity, custody or original email integrity. PDF reports use Unicode escapes and may wrap long fields.
+
+## Athena
+
+Configure server variables from .env.example. POST /api/athena accepts a question, up to six recent history entries and an optional evidence object. The function sends selected data to Gemini. Dashboard exports and simulations do not call it. The existing extension origin and web origin are allowed by default. Override ATHENA_ORIGINS when changing deployment or extension ID.
+
+Origin filtering does not identify callers. ATHENA_CLIENT_TOKEN optionally requires a bearer credential for trusted server clients. Enabling this without updating callers rejects the current unauthenticated contract. Never embed credentials in a public browser bundle. Apply provider spending limits and a trusted identity layer before exposing a paid endpoint. The default quota of 20 requests per ten minutes is per warm instance. Configure both KV_REST_API_URL and KV_REST_API_TOKEN for a shared Redis REST pipeline with fixed windows. A configured quota outage returns 503. Use a proxy that controls forwarded addresses.
+
+## Verify changes
+
+```sh
+npm run check
+npm run e2e
+npm run benchmark
+```
+
+Check runs TypeScript on the evidence module, ESLint, Node tests and production build. Browser tests use installed Chrome locally. CI installs Chromium. API tests mock Gemini and browser tests inject synthetic extension replies. They cannot establish live extension compatibility. The benchmark measures normalization and merging of 250 synthetic records after ten warmups over 100 iterations. It does not evaluate detection accuracy or extension latency.
+
+For a detection study, publish the extension revision, labeled held-out sample counts, collection dates, hardware, provider versions, false positives, false negatives and timing boundaries alongside the results. Keep raw mailbox data out of the repository.

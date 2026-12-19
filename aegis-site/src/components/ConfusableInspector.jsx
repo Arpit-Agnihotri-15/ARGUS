@@ -5,92 +5,30 @@ const CONFUSABLE_PRESETS = [
     label: "PayPal (Cyrillic 'а')",
     domain: "pаypal.com",
     target: "paypal.com",
-    chars: [
-      { char: "p", code: "U+0070", script: "Latin", skeleton: "p", spoof: false },
-      { char: "а", code: "U+0430", script: "Cyrillic", skeleton: "a", spoof: true },
-      { char: "y", code: "U+0079", script: "Latin", skeleton: "y", spoof: false },
-      { char: "p", code: "U+0070", script: "Latin", skeleton: "p", spoof: false },
-      { char: "a", code: "U+0061", script: "Latin", skeleton: "a", spoof: false },
-      { char: "l", code: "U+006C", script: "Latin", skeleton: "l", spoof: false },
-      { char: ".", code: "U+002E", script: "Common", skeleton: ".", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false }
-    ]
   },
   {
     label: "Google (Cyrillic 'о's)",
     domain: "gооgle.com",
     target: "google.com",
-    chars: [
-      { char: "g", code: "U+0067", script: "Latin", skeleton: "g", spoof: false },
-      { char: "о", code: "U+043E", script: "Cyrillic", skeleton: "o", spoof: true },
-      { char: "о", code: "U+043E", script: "Cyrillic", skeleton: "o", spoof: true },
-      { char: "g", code: "U+0067", script: "Latin", skeleton: "g", spoof: false },
-      { char: "l", code: "U+006C", script: "Latin", skeleton: "l", spoof: false },
-      { char: "e", code: "U+0065", script: "Latin", skeleton: "e", spoof: false },
-      { char: ".", code: "U+002E", script: "Common", skeleton: ".", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false }
-    ]
   },
   {
     label: "Apple (Cyrillic 'ӏ')",
     domain: "appӏe.com",
     target: "apple.com",
-    chars: [
-      { char: "a", code: "U+0061", script: "Latin", skeleton: "a", spoof: false },
-      { char: "p", code: "U+0070", script: "Latin", skeleton: "p", spoof: false },
-      { char: "p", code: "U+0070", script: "Latin", skeleton: "p", spoof: false },
-      { char: "ӏ", code: "U+04CF", script: "Cyrillic", skeleton: "l", spoof: true },
-      { char: "e", code: "U+0065", script: "Latin", skeleton: "e", spoof: false },
-      { char: ".", code: "U+002E", script: "Common", skeleton: ".", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false }
-    ]
   },
   {
     label: "Amazon (Greek 'ο')",
     domain: "amazοn.com",
     target: "amazon.com",
-    chars: [
-      { char: "a", code: "U+0061", script: "Latin", skeleton: "a", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false },
-      { char: "a", code: "U+0061", script: "Latin", skeleton: "a", spoof: false },
-      { char: "z", code: "U+007A", script: "Latin", skeleton: "z", spoof: false },
-      { char: "ο", code: "U+03BF", script: "Greek", skeleton: "o", spoof: true },
-      { char: "n", code: "U+006E", script: "Latin", skeleton: "n", spoof: false },
-      { char: ".", code: "U+002E", script: "Common", skeleton: ".", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false }
-    ]
   },
   {
     label: "Microsoft (Clean ASCII)",
     domain: "microsoft.com",
     target: "microsoft.com",
-    chars: [
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false },
-      { char: "i", code: "U+0069", script: "Latin", skeleton: "i", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "r", code: "U+0072", script: "Latin", skeleton: "r", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "s", code: "U+0073", script: "Latin", skeleton: "s", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "f", code: "U+0066", script: "Latin", skeleton: "f", spoof: false },
-      { char: "t", code: "U+0074", script: "Latin", skeleton: "t", spoof: false },
-      { char: ".", code: "U+002E", script: "Common", skeleton: ".", spoof: false },
-      { char: "c", code: "U+0063", script: "Latin", skeleton: "c", spoof: false },
-      { char: "o", code: "U+006F", script: "Latin", skeleton: "o", spoof: false },
-      { char: "m", code: "U+006D", script: "Latin", skeleton: "m", spoof: false }
-    ]
-  }
+  },
 ];
 
-export function ConfusableInspector({ theme = "dark" }) {
+export function ConfusableInspector() {
   const [selectedPreset, setSelectedPreset] = useState(CONFUSABLE_PRESETS[0]);
   const [customInput, setCustomInput] = useState("");
 
@@ -98,16 +36,27 @@ export function ConfusableInspector({ theme = "dark" }) {
 
   // Real-time character breakdown
   const characters = useMemo(() => {
-    if (!customInput) return selectedPreset.chars;
-
-    return customInput.split("").map((c) => {
-      const codePoint = c.charCodeAt(0);
+    return Array.from(activeInput).map((c) => {
+      const codePoint = c.codePointAt(0);
       const isCyrillic = /[\u0400-\u04FF]/.test(c);
       const isGreek = /[\u0370-\u03FF]/.test(c);
       const isCommon = /[.\-_@0-9]/.test(c);
-      const hexCode = "U+" + codePoint.toString(16).toUpperCase().padStart(4, "0");
+      const hexCode =
+        "U+" + codePoint.toString(16).toUpperCase().padStart(4, "0");
 
-      let script = "Latin/ASCII";
+      const mapped = {
+        а: "a",
+        е: "e",
+        о: "o",
+        р: "p",
+        с: "c",
+        х: "x",
+        ӏ: "l",
+        ο: "o",
+        α: "a",
+        ρ: "p",
+      }[c];
+      let script = /[a-z]/i.test(c) ? "Latin" : "Other";
       if (isCyrillic) script = "Cyrillic";
       else if (isGreek) script = "Greek";
       else if (isCommon) script = "Common";
@@ -116,11 +65,11 @@ export function ConfusableInspector({ theme = "dark" }) {
         char: c,
         code: hexCode,
         script: script,
-        skeleton: isCyrillic || isGreek ? "lookalike" : c,
-        spoof: isCyrillic || isGreek
+        skeleton: mapped || c,
+        spoof: Boolean(mapped),
       };
     });
-  }, [customInput, selectedPreset]);
+  }, [activeInput]);
 
   const hasSpoof = characters.some((c) => c.spoof);
   const spoofCount = characters.filter((c) => c.spoof).length;
@@ -132,14 +81,15 @@ export function ConfusableInspector({ theme = "dark" }) {
         <div>
           <div className="flex items-center gap-2 mono text-xs tracking-widest text-mint mb-2">
             <span className="w-5 h-px bg-current inline-block" />
-            HOMOGLYPH DEFENSE · UNICODE UTS #39 SKELETON ALGORITHM
+            SAMPLE CHARACTER MAP
           </div>
           <h3 className="text-2xl sm:text-3xl font-bold text-white">
-            Interactive Confusable &amp; Lookalike Inspector
+            Lookalike domain inspector
           </h3>
           <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-            Attackers mix Cyrillic and Greek characters with Latin letters to forge visually identical phishing domains.
-            A.E.G.I.S. unpacks internationalized domains character-by-character in &lt; 0.2ms.
+            Attackers mix Cyrillic and Greek characters with Latin letters to
+            forge visually identical phishing domains. This local demo checks a
+            limited list of similar characters.
           </p>
         </div>
 
@@ -150,7 +100,7 @@ export function ConfusableInspector({ theme = "dark" }) {
 
       {/* Preset Buttons */}
       <div className="space-y-2">
-        <label className="block mono text-[10px] text-muted tracking-wider uppercase">
+        <label className="block mono text-xs text-muted tracking-wider uppercase">
           Choose an Attack Scenario or Genuine Brand:
         </label>
         <div className="flex flex-wrap gap-2">
@@ -179,19 +129,21 @@ export function ConfusableInspector({ theme = "dark" }) {
       {/* Custom Input */}
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label className="mono text-[10px] text-muted uppercase">
+          <label className="mono text-xs text-muted uppercase">
             OR TEST YOUR OWN DOMAIN / SENDER ADDRESS:
           </label>
           {customInput && (
             <button
               onClick={() => setCustomInput("")}
-              className="mono text-[10px] text-rose hover:underline"
+              className="mono text-xs text-rose hover:underline"
             >
               Reset to Preset
             </button>
           )}
         </div>
         <input
+          maxLength={253}
+          aria-label="Domain to inspect"
           type="text"
           value={customInput}
           onChange={(e) => setCustomInput(e.target.value)}
@@ -201,29 +153,31 @@ export function ConfusableInspector({ theme = "dark" }) {
       </div>
 
       {/* Live Verdict Banner */}
-      <div className={`p-4 rounded-lg border transition-all flex items-start gap-3 ${
-        hasSpoof
-          ? "bg-rose/10 border-rose/40 text-rose"
-          : "bg-mint/10 border-mint/40 text-mint"
-      }`}>
+      <div
+        className={`p-4 rounded-lg border transition-all flex items-start gap-3 ${
+          hasSpoof
+            ? "bg-rose/10 border-rose/40 text-rose"
+            : "bg-mint/10 border-mint/40 text-mint"
+        }`}
+      >
         <span className="text-xl shrink-0 mt-0.5">{hasSpoof ? "⚠️" : "✓"}</span>
         <div className="space-y-0.5">
           <div className="font-bold text-sm">
             {hasSpoof
-              ? `CRITICAL HOMOGLYPH SPOOF DETECTED (${spoofCount} Spoofed Character${spoofCount > 1 ? "s" : ""})`
-              : "CLEAN DOMAIN IDENTITY VERIFIED"}
+              ? `LOOKALIKE FOUND (${spoofCount} Similar Character${spoofCount > 1 ? "s" : ""})`
+              : "NO MATCH IN SAMPLE MAP"}
           </div>
           <div className="text-xs opacity-90 leading-relaxed">
             {hasSpoof
-              ? `The domain "${activeInput}" contains non-Latin codepoints masquerading as Latin characters. Intercepted by M2 Domain Intelligence before user interaction.`
-              : `All codepoints in "${activeInput}" belong to genuine Latin ASCII character sets. No Cyrillic or Greek homoglyphs found.`}
+              ? `The domain "${activeInput}" contains a possible lookalike. Check the address independently.`
+              : `No listed character matched. Domain ownership and safety are unknown.`}
           </div>
         </div>
       </div>
 
       {/* Character Breakdown Visualizer Cards */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between mono text-[11px] text-muted">
+        <div className="flex items-center justify-between mono text-xs text-muted">
           <span>CHARACTER-BY-CHARACTER CODEPOINT BREAKDOWN:</span>
           <span>{characters.length} CHARACTERS EVALUATED</span>
         </div>
@@ -238,18 +192,24 @@ export function ConfusableInspector({ theme = "dark" }) {
                   : "bg-panel2 border-line text-white shadow-sm"
               }`}
             >
-              <span className="text-2xl font-bold font-mono my-1">{c.char}</span>
-              <span className="mono text-[10px] text-muted font-semibold">{c.code}</span>
-              <span className={`mono text-[9px] mt-1 font-bold ${c.spoof ? "text-rose" : "text-mint"}`}>
+              <span className="text-2xl font-bold font-mono my-1">
+                {c.char}
+              </span>
+              <span className="mono text-xs text-muted font-semibold">
+                {c.code}
+              </span>
+              <span
+                className={`mono text-xs mt-1 font-bold ${c.spoof ? "text-rose" : "text-mint"}`}
+              >
                 {c.script}
               </span>
               {c.spoof ? (
-                <span className="mono text-[8px] bg-rose text-white px-1.5 py-0.2 rounded font-bold mt-1.5">
-                  SPOOF
+                <span className="mono text-xs bg-rose text-white px-1.5 py-0.2 rounded font-bold mt-1.5">
+                  LOOKALIKE
                 </span>
               ) : (
-                <span className="mono text-[8px] bg-mint/15 text-mint px-1.5 py-0.2 rounded font-medium mt-1.5">
-                  CLEAN
+                <span className="mono text-xs bg-mint/15 text-mint px-1.5 py-0.2 rounded font-medium mt-1.5">
+                  NO MATCH
                 </span>
               )}
             </div>
@@ -258,13 +218,12 @@ export function ConfusableInspector({ theme = "dark" }) {
       </div>
 
       {/* Zero Cloud Footnote */}
-      <div className="border-t border-line pt-4 flex items-center justify-between flex-wrap gap-2 mono text-[11px] text-muted">
+      <div className="border-t border-line pt-4 flex items-center justify-between flex-wrap gap-2 mono text-xs text-muted">
         <span className="flex items-center gap-1.5">
-          <span className="text-mint">◆</span> ZERO EXTERNAL API LOOKUPS REQUIRED
+          <span className="text-mint">◆</span> ZERO EXTERNAL API LOOKUPS
+          REQUIRED
         </span>
-        <span className="text-mint font-semibold">
-          EXECUTION TIME: 0.18ms · 100% IN-BROWSER
-        </span>
+        <span className="text-mint font-semibold">LOCAL EXAMPLE</span>
       </div>
     </div>
   );

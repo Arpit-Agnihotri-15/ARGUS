@@ -7,100 +7,118 @@ const THREAT_SIGNALS = [
     name: "Forced Urgency & 24h Deadlines",
     category: "critical",
     tier: "Critical Risk Factor",
-    impact: "+95% Threat Multiplier",
+    impact: "+95% Example weight",
     impactPercent: 95,
     icon: "⏱️",
-    summary: "Psychological pressure forcing the recipient to act before thinking (e.g., 'Account locked within 24 hours').",
-    howItWorks: "The on-device model tokenizes time-pressure n-grams and pairs them with threat verbiage to flag coercive social engineering."
+    summary:
+      "Psychological pressure forcing the recipient to act before thinking (e.g., 'Account locked within 24 hours').",
+    howItWorks:
+      "The on-device model tokenizes time-pressure n-grams and pairs them with threat verbiage to flag coercive social engineering.",
   },
   {
     id: "credentials",
     name: "Credential & Login Harvesting",
     category: "critical",
     tier: "Critical Risk Factor",
-    impact: "+92% Threat Multiplier",
+    impact: "+92% Example weight",
     impactPercent: 92,
     icon: "🔑",
-    summary: "Prompts asking the user to re-authenticate, reset passwords, or enter OTPs on an unverified domain.",
-    howItWorks: "Detects password reset lures and cross-references link destinations against known authentic login endpoints."
+    summary:
+      "Prompts asking the user to re-authenticate, reset passwords, or enter OTPs on an unverified domain.",
+    howItWorks:
+      "Detects password reset lures and cross-references link destinations against known authentic login endpoints.",
   },
   {
     id: "homoglyph",
     name: "Lookalike Brand & Domain Spoofing",
     category: "critical",
     tier: "Critical Risk Factor",
-    impact: "+88% Threat Multiplier",
+    impact: "+88% Example weight",
     impactPercent: 88,
     icon: "🎭",
-    summary: "Internationalized Cyrillic/Greek characters or typo-squatted domains visually disguised as trusted brands.",
-    howItWorks: "M2 Domain Intelligence maps Unicode characters to ASCII skeletons, exposing disguised characters in under 1ms."
+    summary:
+      "Internationalized Cyrillic/Greek characters or typo-squatted domains visually disguised as trusted brands.",
+    howItWorks:
+      "M2 Domain Intelligence maps Unicode characters to ASCII skeletons, exposing disguised characters.",
   },
   {
     id: "financial",
     name: "Wire Transfer & Bank Account Diversion",
     category: "high",
     tier: "High Suspicion Factor",
-    impact: "+82% Threat Multiplier",
+    impact: "+82% Example weight",
     impactPercent: 82,
     icon: "💳",
-    summary: "Urgent requests to alter vendor payment routing, change bank account numbers, or purchase gift cards.",
-    howItWorks: "Triggers M4 Proof-of-Action membrane, refusing to treat sender authentication as authorization for financial moves."
+    summary:
+      "Urgent requests to alter vendor payment routing, change bank account numbers, or purchase gift cards.",
+    howItWorks:
+      "Triggers M4 Proof-of-Action membrane, refusing to treat sender authentication as authorization for financial moves.",
   },
   {
     id: "attachment",
     name: "Disguised Double Extension Files",
     category: "high",
     tier: "High Suspicion Factor",
-    impact: "+78% Threat Multiplier",
+    impact: "+78% Example weight",
     impactPercent: 78,
     icon: "📎",
-    summary: "Executable payloads disguised as harmless documents (e.g. invoice.pdf.exe or statement.xlsx.scr).",
-    howItWorks: "Inspects true MIME headers and file extensions before download, blocking executable payloads instantly."
+    summary:
+      "Executable payloads disguised as harmless documents (e.g. invoice.pdf.exe or statement.xlsx.scr).",
+    howItWorks:
+      "Inspects true MIME headers and file extensions before download, blocking executable payloads instantly.",
   },
   {
     id: "dmarc",
     name: "Unaligned DMARC / Spoofed From Header",
     category: "high",
     tier: "High Suspicion Factor",
-    impact: "+70% Threat Multiplier",
+    impact: "+70% Example weight",
     impactPercent: 70,
     icon: "🛡️",
-    summary: "Email claims to be from a reputable organization but fails SPF alignment or lacks valid cryptographic DKIM.",
-    howItWorks: "M1 Identity membrane analyzes RFC 5322 headers locally to detect display-name impersonation."
+    summary:
+      "Email claims to be from a reputable organization but fails SPF alignment or lacks valid cryptographic DKIM.",
+    howItWorks:
+      "M1 Identity membrane analyzes RFC 5322 headers locally to detect display-name impersonation.",
   },
   {
     id: "dkim_pass",
     name: "Cryptographic DKIM Signature Match",
     category: "trust",
     tier: "Legitimacy Indicator",
-    impact: "-75% Risk Reduction",
+    impact: "-75% Example weight",
     impactPercent: 75,
     icon: "✓",
-    summary: "Legitimate RSA-2048 cryptographic signature verified against the sending organization's public DNS.",
-    howItWorks: "Reinforces message authenticity and prevents accidental false positives on verified corporate mail."
+    summary:
+      "Legitimate RSA-2048 cryptographic signature verified against the sending organization's public DNS.",
+    howItWorks:
+      "Reinforces message authenticity and prevents accidental false positives on verified corporate mail.",
   },
   {
     id: "whitelist",
     name: "Known Bilateral Contact History",
     category: "trust",
     tier: "Legitimacy Indicator",
-    impact: "-85% Risk Reduction",
+    impact: "-85% Example weight",
     impactPercent: 85,
     icon: "👤",
-    summary: "User has a proven history of communicating with this address in their local browser storage.",
-    howItWorks: "M0 Local History membrane automatically preserves trust baselines without uploading contact books to any server."
+    summary:
+      "User has a proven history of communicating with this address in their local browser storage.",
+    howItWorks:
+      "M0 Local History membrane automatically preserves trust baselines without uploading contact books to any server.",
   },
   {
     id: "domain_age",
     name: "Established Domain Age (> 5 Years)",
     category: "trust",
     tier: "Legitimacy Indicator",
-    impact: "-65% Risk Reduction",
+    impact: "-65% Example weight",
     impactPercent: 65,
     icon: "🌐",
-    summary: "The sending domain has an active, legitimate web presence with continuous positive reputation.",
-    howItWorks: "RDAP cache checks domain registration dates. Domains registered recently (<30 days) receive a penalty instead."
-  }
+    summary:
+      "The sending domain has an active, legitimate web presence with continuous positive reputation.",
+    howItWorks:
+      "RDAP cache checks domain registration dates. Domains registered recently (<30 days) receive a penalty instead.",
+  },
 ];
 
 // Security Sensitivity Profiles
@@ -112,15 +130,31 @@ const SENSITIVITY_PROFILES = [
     color: "rose",
     threshold: 40,
     target: "Executive, Finance & High-Value Inboxes",
-    captureRate: "99.8%",
-    falseAlarmRate: "~1.2%",
-    description: "Zero-tolerance security posture. Challenges all unknown senders, strictly blocks unaligned DMARC, and enforces Proof-of-Action on all financial/credential operations.",
+
+    description:
+      "A lower threshold flags more examples for review.",
     policyDetails: [
-      { label: "Suspicious Links", val: "Quarantine & Force Confirm", color: "text-rose" },
-      { label: "Wire / Payment Lures", val: "Mandatory Step-Up Authorization", color: "text-rose" },
-      { label: "Unknown Senders", val: "Warning Banner + Identity Verify", color: "text-amber" },
-      { label: "Disguised Attachments", val: "Immediate Hard Block", color: "text-rose" }
-    ]
+      {
+        label: "Suspicious Links",
+        val: "Quarantine & Force Confirm",
+        color: "text-rose",
+      },
+      {
+        label: "Wire / Payment Lures",
+        val: "Mandatory Step-Up Authorization",
+        color: "text-rose",
+      },
+      {
+        label: "Unknown Senders",
+        val: "Warning Banner + Identity Verify",
+        color: "text-amber",
+      },
+      {
+        label: "Disguised Attachments",
+        val: "Immediate Hard Block",
+        color: "text-rose",
+      },
+    ],
   },
   {
     id: "balanced",
@@ -129,15 +163,31 @@ const SENSITIVITY_PROFILES = [
     color: "mint",
     threshold: 55,
     target: "Standard Corporate, Government & Academic Mailboxes",
-    captureRate: "98.2%",
-    falseAlarmRate: "< 0.2%",
-    description: "Optimal balance between high threat capture and frictionless daily workflow. Eliminates false alarms on legitimate newsletters and receipts while intercepting malicious attacks.",
+
+    description:
+      "A middle threshold for comparing routine messages and urgent requests.",
     policyDetails: [
-      { label: "Suspicious Links", val: "Inspect & Warn Membrane", color: "text-mint" },
-      { label: "Wire / Payment Lures", val: "Prompt Action Verification", color: "text-mint" },
-      { label: "Unknown Senders", val: "Passive Reputation Baseline", color: "text-mint" },
-      { label: "Disguised Attachments", val: "Quarantine & Strip", color: "text-rose" }
-    ]
+      {
+        label: "Suspicious Links",
+        val: "Inspect & Warn Membrane",
+        color: "text-mint",
+      },
+      {
+        label: "Wire / Payment Lures",
+        val: "Prompt Action Verification",
+        color: "text-mint",
+      },
+      {
+        label: "Unknown Senders",
+        val: "Passive Reputation Baseline",
+        color: "text-mint",
+      },
+      {
+        label: "Disguised Attachments",
+        val: "Quarantine & Strip",
+        color: "text-rose",
+      },
+    ],
   },
   {
     id: "permissive",
@@ -146,36 +196,52 @@ const SENSITIVITY_PROFILES = [
     color: "amber",
     threshold: 75,
     target: "Security Analysts, IT Admins & Test Labs",
-    captureRate: "94.5%",
-    falseAlarmRate: "0.0%",
-    description: "Passive inspection mode. Surfaces deep forensic telemetry, RDAP headers, and ML token breakdown without intercepting buttons or blocking inbound messages.",
+
+    description:
+      "A higher threshold flags fewer examples and may miss risky requests.",
     policyDetails: [
-      { label: "Suspicious Links", val: "Forensic Header Tag Only", color: "text-muted" },
-      { label: "Wire / Payment Lures", val: "Audit Log Entry", color: "text-muted" },
-      { label: "Unknown Senders", val: "Log Only (No Intercept)", color: "text-muted" },
-      { label: "Disguised Attachments", val: "Security Tag", color: "text-amber" }
-    ]
-  }
+      {
+        label: "Suspicious Links",
+        val: "Forensic Header Tag Only",
+        color: "text-muted",
+      },
+      {
+        label: "Wire / Payment Lures",
+        val: "Audit Log Entry",
+        color: "text-muted",
+      },
+      {
+        label: "Unknown Senders",
+        val: "Log Only (No Intercept)",
+        color: "text-muted",
+      },
+      {
+        label: "Disguised Attachments",
+        val: "Security Tag",
+        color: "text-amber",
+      },
+    ],
+  },
 ];
 
 // Interactive Token Scorer Preset Examples
 const TOKEN_PRESETS = [
   {
     label: "🚨 Urgent Suspension Lure",
-    text: "URGENT: Your account has been temporarily restricted due to unauthorized login attempts. You must verify your credentials and reset password within 24 hours or your profile will be terminated."
+    text: "URGENT: Your account has been temporarily restricted due to unauthorized login attempts. You must verify your credentials and reset password within 24 hours or your profile will be terminated.",
   },
   {
     label: "💳 Wire Transfer Diversion",
-    text: "Attention Finance Team: Please find the revised bank account wire routing details for invoice #98124. Remit payment to the updated IBAN before close of business today."
+    text: "Attention Finance Team: Please find the revised bank account wire routing details for invoice #98124. Remit payment to the updated IBAN before close of business today.",
   },
   {
     label: "🛡️ Standard Team Agenda",
-    text: "Hi team, attached is the meeting agenda and sprint review deck for tomorrow's sync. Please review the release notes and leave comments directly in Notion."
+    text: "Hi team, attached is the meeting agenda and sprint review deck for tomorrow's sync. Please review the release notes and leave comments directly in Notion.",
   },
   {
     label: "💻 GitHub PR Notification",
-    text: "GitHub notification: Pull request #145 'Update crypto hash validator' has been merged by arpit-agnihotri into main. CI workflow and unit tests completed successfully."
-  }
+    text: "GitHub notification: Pull request #145 'Update crypto hash validator' has been merged by arpit-agnihotri into main. CI workflow and unit tests completed successfully.",
+  },
 ];
 
 export function InteractiveAiCharts() {
@@ -184,18 +250,15 @@ export function InteractiveAiCharts() {
   const [activeProfile, setActiveProfile] = useState("balanced");
   const [sandboxText, setSandboxText] = useState(TOKEN_PRESETS[0].text);
 
-  const currentProfile = SENSITIVITY_PROFILES.find((p) => p.id === activeProfile) || SENSITIVITY_PROFILES[1];
+  const currentProfile =
+    SENSITIVITY_PROFILES.find((p) => p.id === activeProfile) ||
+    SENSITIVITY_PROFILES[1];
 
-  const [isScoring, setIsScoring] = useState(false);
   const [analyzedText, setAnalyzedText] = useState(TOKEN_PRESETS[0].text);
 
   const handleAnalyze = () => {
     if (!sandboxText.trim()) return;
-    setIsScoring(true);
-    setTimeout(() => {
-      setAnalyzedText(sandboxText);
-      setIsScoring(false);
-    }, 240);
+    setAnalyzedText(sandboxText);
   };
 
   const handleKeyDown = (e) => {
@@ -213,7 +276,7 @@ export function InteractiveAiCharts() {
         matchedThreats: [],
         matchedBenign: [],
         isFlagged: false,
-        isEmpty: true
+        isEmpty: true,
       };
     }
 
@@ -246,7 +309,7 @@ export function InteractiveAiCharts() {
       { word: "compromised", weight: 25, desc: "Fear trigger" },
       { word: "aadhaar", weight: 26, desc: "PII/KYC exfiltration" },
       { word: "gift card", weight: 30, desc: "BEC payment lure" },
-      { word: "bitcoin", weight: 28, desc: "Cryptocurrency demand" }
+      { word: "bitcoin", weight: 28, desc: "Cryptocurrency demand" },
     ];
 
     const benignVocabulary = [
@@ -274,7 +337,7 @@ export function InteractiveAiCharts() {
       { word: "regards", weight: -14, desc: "Professional sign-off" },
       { word: "cheers", weight: -12, desc: "Friendly workplace closing" },
       { word: "hello", weight: -10, desc: "Standard greeting" },
-      { word: "hi", weight: -8, desc: "Standard greeting" }
+      { word: "hi", weight: -8, desc: "Standard greeting" },
     ];
 
     const matchedThreats = [];
@@ -292,7 +355,7 @@ export function InteractiveAiCharts() {
       }
     });
 
-    // Logistic regression logit with Sigmoid activation mirroring the extension ML model
+    // Logistic regression logit with Sigmoid activation for this demonstration
     // Base logit: -2.3 gives ~9% baseline threat probability for neutral/casual conversation
     let logit = -2.3;
     matchedThreats.forEach((item) => {
@@ -304,7 +367,9 @@ export function InteractiveAiCharts() {
 
     // Sigmoid probability calculation
     const rawProbability = (1 / (1 + Math.exp(-logit))) * 100;
-    let threatProbability = Math.round(Math.max(2, Math.min(99, rawProbability)));
+    let threatProbability = Math.round(
+      Math.max(2, Math.min(99, rawProbability)),
+    );
 
     const isFlagged = threatProbability >= currentProfile.threshold;
 
@@ -313,13 +378,14 @@ export function InteractiveAiCharts() {
       matchedThreats,
       matchedBenign,
       isFlagged,
-      isEmpty: false
+      isEmpty: false,
     };
   }, [analyzedText, currentProfile.threshold]);
 
   const filteredSignals = THREAT_SIGNALS.filter((s) => {
     if (signalFilter === "all") return true;
-    if (signalFilter === "threat") return s.category === "critical" || s.category === "high";
+    if (signalFilter === "threat")
+      return s.category === "critical" || s.category === "high";
     if (signalFilter === "trust") return s.category === "trust";
     return true;
   });
@@ -330,25 +396,27 @@ export function InteractiveAiCharts() {
       <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div className="mono text-[10px] text-mint uppercase tracking-widest mb-1">
-              LIVE INTERACTIVE SANDBOX · ON-DEVICE TF-IDF TOKENIZER
+            <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
+              SIMULATION · EXAMPLE WEIGHTS
             </div>
             <h3 className="text-2xl sm:text-3xl font-bold text-white">
-              Real-Time On-Device ML Token Scorer
+              Message scoring sandbox
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-              Type or paste any email subject or body text below. Click <strong>Analyze Message</strong> (or press Enter) to watch the on-device engine instantly extract n-grams, calculate token weights, and produce an immediate phishing verdict in under 0.5ms.
+              Use fictional text to explore a simplified word list. Scores
+              illustrate the rules here and cannot predict actual extension
+              decisions.
             </p>
           </div>
 
           <div className="mono text-xs px-3 py-1.5 rounded border border-mint/40 bg-mint/10 text-mint font-semibold shrink-0 self-start sm:self-auto">
-            100% CLIENT-SIDE · 0 CLOUD TOKENS
+            LOCAL DEMO
           </div>
         </div>
 
         {/* Quick Example Buttons */}
         <div className="space-y-2">
-          <label className="block mono text-[10px] text-muted tracking-wider uppercase">
+          <label className="block mono text-xs text-muted tracking-wider uppercase">
             Click an Example Attack or Genuine Notice to Test:
           </label>
           <div className="flex flex-wrap gap-2">
@@ -374,8 +442,9 @@ export function InteractiveAiCharts() {
         {/* Interactive Textarea & Action Control Bar */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="mono text-[10px] text-muted uppercase">
-              INPUT TEXT SANDBOX (TYPE OR EDIT FREELY · PRESS ENTER ↵ TO ANALYZE):
+            <label className="mono text-xs text-muted uppercase">
+              INPUT TEXT SANDBOX (TYPE OR EDIT FREELY · PRESS ENTER ↵ TO
+              ANALYZE):
             </label>
             {sandboxText && (
               <button
@@ -383,18 +452,23 @@ export function InteractiveAiCharts() {
                   setSandboxText("");
                   setAnalyzedText("");
                 }}
-                className="mono text-[10px] text-rose hover:underline"
+                className="mono text-xs text-rose hover:underline"
               >
                 Clear Text
               </button>
             )}
           </div>
           <textarea
+            maxLength={4000}
+            aria-label="Example email text"
             rows={3}
             value={sandboxText}
-            onChange={(e) => setSandboxText(e.target.value)}
+            onChange={(e) => {
+              setSandboxText(e.target.value);
+              setAnalyzedText("");
+            }}
             onKeyDown={handleKeyDown}
-            placeholder="Type or paste any email message or subject to test on-device scoring (e.g. Your account is suspended, please wire funds, or team meeting sync)..."
+            placeholder="Try fictional text (e.g. Your account is suspended, please wire funds, or team meeting sync)..."
             className="w-full bg-panel2 border border-line rounded-md p-3.5 text-xs text-white focus:border-mint outline-none mono transition-colors shadow-inner"
           />
 
@@ -403,24 +477,22 @@ export function InteractiveAiCharts() {
             <div className="flex items-center gap-3">
               <button
                 onClick={handleAnalyze}
-                disabled={isScoring || !sandboxText.trim()}
+                disabled={!sandboxText.trim()}
                 className={`mono text-xs font-bold px-5 py-2.5 rounded transition-all flex items-center gap-2 shadow-md ${
-                  isScoring
-                    ? "bg-panel2 border border-line text-muted cursor-wait"
-                    : !sandboxText.trim()
+                  !sandboxText.trim()
                     ? "bg-panel2 text-muted border border-line cursor-not-allowed opacity-60"
                     : "bg-mint text-ink hover:bg-mintdim active:scale-95 cursor-pointer"
                 }`}
               >
-                <span>{isScoring ? "⚡ Tokenizing in Web Worker..." : "⚡ Analyze Message & Score Tokens (Enter ↵)"}</span>
+                <span>Analyze message</span>
               </button>
-              <span className="mono text-[11px] text-muted hidden sm:inline">
+              <span className="mono text-xs text-muted hidden sm:inline">
                 Press Enter to run · Shift+Enter for new line
               </span>
             </div>
 
             {analyzedText && (
-              <span className="mono text-[10px] text-mint flex items-center gap-1.5">
+              <span className="mono text-xs text-mint flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-mint animate-pulse" />
                 ACTIVE ANALYSIS LOADED
               </span>
@@ -431,21 +503,27 @@ export function InteractiveAiCharts() {
         {/* Live Threat Probability Meter & Verdict */}
         {tokenAnalysis.isEmpty ? (
           <div className="bg-panel2 border border-dashed border-line rounded-lg p-8 text-center text-muted text-xs space-y-1">
-            <div className="text-white font-semibold">Ready for On-Device Evaluation</div>
-            <p>Type or paste an email message above and click <strong>&quot;Analyze Message &amp; Score Tokens&quot;</strong> (or select an example attack) to run real-time scoring.</p>
+            <div className="text-white font-semibold">Ready for a sample</div>
+            <p>
+              Enter fictional text above and click{" "}
+              <strong>&quot;Analyze message&quot;</strong> (or select an example
+              attack) to run real-time scoring.
+            </p>
           </div>
         ) : (
           <div className="bg-panel2 border border-line rounded-lg p-5 grid md:grid-cols-12 gap-6 items-center animate-fade-up">
             <div className="md:col-span-5 space-y-2">
               <div className="flex items-center justify-between text-xs mono">
-                <span className="text-muted uppercase">On-Device Threat Probability:</span>
-                <span className={`text-lg font-bold ${
-                  tokenAnalysis.threatProbability > 65
-                    ? "text-rose"
-                    : tokenAnalysis.threatProbability > 35
-                    ? "text-amber"
-                    : "text-mint"
-                }`}>
+                <span className="text-muted uppercase">Demo risk score:</span>
+                <span
+                  className={`text-lg font-bold ${
+                    tokenAnalysis.threatProbability > 65
+                      ? "text-rose"
+                      : tokenAnalysis.threatProbability > 35
+                        ? "text-amber"
+                        : "text-mint"
+                  }`}
+                >
                   {tokenAnalysis.threatProbability}%
                 </span>
               </div>
@@ -457,37 +535,47 @@ export function InteractiveAiCharts() {
                     tokenAnalysis.threatProbability > 65
                       ? "bg-rose"
                       : tokenAnalysis.threatProbability > 35
-                      ? "bg-amber"
-                      : "bg-mint"
+                        ? "bg-amber"
+                        : "bg-mint"
                   }`}
                   style={{ width: `${tokenAnalysis.threatProbability}%` }}
                 />
               </div>
 
-              <div className="flex justify-between text-[10px] mono text-muted">
-                <span>0% (Clean)</span>
-                <span>Threshold: {currentProfile.threshold}% ({currentProfile.name})</span>
+              <div className="flex justify-between text-xs mono text-muted">
+                <span>0% (Low)</span>
+                <span>
+                  Threshold: {currentProfile.threshold}% ({currentProfile.name})
+                </span>
                 <span>100% (Critical)</span>
               </div>
             </div>
 
             <div className="md:col-span-7 flex items-center justify-between flex-wrap gap-4 border-l border-line/60 md:pl-6">
               <div>
-                <div className="mono text-[10px] text-muted uppercase">SECURITY VERDICT:</div>
-                <div className={`text-base font-bold flex items-center gap-2 mt-0.5 ${
-                  tokenAnalysis.isFlagged ? "text-rose" : "text-mint"
-                }`}>
-                  <span>{tokenAnalysis.isFlagged ? "🚨 MALICIOUS PHISHING DETECTED" : "✓ LEGITIMATE WORKPLACE COMMUNICATION"}</span>
+                <div className="mono text-xs text-muted uppercase">
+                  EXAMPLE RESULT:
+                </div>
+                <div
+                  className={`text-base font-bold flex items-center gap-2 mt-0.5 ${
+                    tokenAnalysis.isFlagged ? "text-rose" : "text-mint"
+                  }`}
+                >
+                  <span>
+                    {tokenAnalysis.isFlagged
+                      ? "Above demo threshold"
+                      : "Below demo threshold"}
+                  </span>
                 </div>
                 <div className="text-xs text-muted mt-0.5">
                   {tokenAnalysis.isFlagged
                     ? `Exceeds the ${currentProfile.threshold}% threshold for ${currentProfile.name}. Triggers verify-first membrane.`
-                    : `Well within safe margins for ${currentProfile.name}. Zero user friction.`}
+                    : `No conclusion about actual safety.`}
                 </div>
               </div>
 
-              <div className="mono text-[10px] text-muted bg-panel px-3 py-1.5 rounded border border-line shadow-sm">
-                LATENCY: &lt; 0.45ms
+              <div className="mono text-xs text-muted bg-panel px-3 py-1.5 rounded border border-line shadow-sm">
+                EXAMPLE ONLY
               </div>
             </div>
           </div>
@@ -496,8 +584,8 @@ export function InteractiveAiCharts() {
         {/* Extracted Tokens Breakdown */}
         {!tokenAnalysis.isEmpty && (
           <div className="space-y-2 animate-fade-up">
-            <div className="mono text-[11px] text-muted uppercase">
-              DETECTED TF-IDF FEATURE WEIGHTS IN THIS SAMPLE:
+            <div className="mono text-xs text-muted uppercase">
+              MATCHED DEMO WORDS
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -506,9 +594,13 @@ export function InteractiveAiCharts() {
                   key={idx}
                   className="bg-rose/15 border border-rose/40 px-3 py-1.5 rounded-md flex items-center gap-2 text-xs"
                 >
-                  <span className="font-mono text-rose font-bold">"{t.word}"</span>
-                  <span className="mono text-[10px] text-rose font-bold">+{t.weight} pts</span>
-                  <span className="text-[10px] text-muted">({t.desc})</span>
+                  <span className="font-mono text-rose font-bold">
+                    "{t.word}"
+                  </span>
+                  <span className="mono text-xs text-rose font-bold">
+                    +{t.weight} pts
+                  </span>
+                  <span className="text-xs text-muted">({t.desc})</span>
                 </div>
               ))}
 
@@ -517,17 +609,23 @@ export function InteractiveAiCharts() {
                   key={idx}
                   className="bg-mint/15 border border-mint/40 px-3 py-1.5 rounded-md flex items-center gap-2 text-xs"
                 >
-                  <span className="font-mono text-mint font-bold">"{b.word}"</span>
-                  <span className="mono text-[10px] text-mint font-bold">{b.weight} pts</span>
-                  <span className="text-[10px] text-muted">({b.desc})</span>
+                  <span className="font-mono text-mint font-bold">
+                    "{b.word}"
+                  </span>
+                  <span className="mono text-xs text-mint font-bold">
+                    {b.weight} pts
+                  </span>
+                  <span className="text-xs text-muted">({b.desc})</span>
                 </div>
               ))}
 
-              {tokenAnalysis.matchedThreats.length === 0 && tokenAnalysis.matchedBenign.length === 0 && (
-                <div className="text-xs text-muted italic">
-                  No high-impact phishing or benign tokens matched in this specific text snippet.
-                </div>
-              )}
+              {tokenAnalysis.matchedThreats.length === 0 &&
+                tokenAnalysis.matchedBenign.length === 0 && (
+                  <div className="text-xs text-muted italic">
+                    No high-impact phishing or benign tokens matched in this
+                    specific text snippet.
+                  </div>
+                )}
             </div>
           </div>
         )}
@@ -537,14 +635,15 @@ export function InteractiveAiCharts() {
       <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-line pb-4">
           <div>
-            <div className="mono text-[10px] text-mint uppercase tracking-widest mb-1">
-              MODEL VOCABULARY EXPLORER · 12,000 N-GRAMS
+            <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
+              ILLUSTRATIVE WEIGHTS
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
               AI Threat Signals &amp; Impact Factors
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl">
-              Inspect how the packaged on-device model weights specific behavioral cues, domain traits, and authentication baselines.
+              Compare sample indicators. The weights below are teaching
+              examples.
             </p>
           </div>
 
@@ -553,7 +652,9 @@ export function InteractiveAiCharts() {
             <button
               onClick={() => setSignalFilter("all")}
               className={`px-3 py-1.5 rounded transition-all ${
-                signalFilter === "all" ? "bg-mint text-ink font-bold shadow-sm" : "text-muted hover:text-white"
+                signalFilter === "all"
+                  ? "bg-mint text-ink font-bold shadow-sm"
+                  : "text-muted hover:text-white"
               }`}
             >
               All Signals ({THREAT_SIGNALS.length})
@@ -561,15 +662,19 @@ export function InteractiveAiCharts() {
             <button
               onClick={() => setSignalFilter("threat")}
               className={`px-3 py-1.5 rounded transition-all ${
-                signalFilter === "threat" ? "bg-rose text-white font-bold shadow-sm" : "text-muted hover:text-white"
+                signalFilter === "threat"
+                  ? "bg-rose text-white font-bold shadow-sm"
+                  : "text-muted hover:text-white"
               }`}
             >
-              Threat Multipliers (🔴)
+              Threats
             </button>
             <button
               onClick={() => setSignalFilter("trust")}
               className={`px-3 py-1.5 rounded transition-all ${
-                signalFilter === "trust" ? "bg-mint text-ink font-bold shadow-sm" : "text-muted hover:text-white"
+                signalFilter === "trust"
+                  ? "bg-mint text-ink font-bold shadow-sm"
+                  : "text-muted hover:text-white"
               }`}
             >
               Trust Factors (🟢)
@@ -582,7 +687,8 @@ export function InteractiveAiCharts() {
           <div className="md:col-span-7 space-y-2.5">
             {filteredSignals.map((sig) => {
               const isSelected = selectedSignal.id === sig.id;
-              const isThreat = sig.category === "critical" || sig.category === "high";
+              const isThreat =
+                sig.category === "critical" || sig.category === "high";
 
               return (
                 <button
@@ -599,11 +705,15 @@ export function InteractiveAiCharts() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="text-base">{sig.icon}</span>
-                      <span className={`text-sm font-semibold ${isSelected ? "text-white" : "text-white/90 group-hover:text-white"}`}>
+                      <span
+                        className={`text-sm font-semibold ${isSelected ? "text-white" : "text-white/90 group-hover:text-white"}`}
+                      >
                         {sig.name}
                       </span>
                     </div>
-                    <span className={`mono text-xs font-bold ${isThreat ? "text-rose" : "text-mint"}`}>
+                    <span
+                      className={`mono text-xs font-bold ${isThreat ? "text-rose" : "text-mint"}`}
+                    >
                       {sig.impact}
                     </span>
                   </div>
@@ -623,35 +733,49 @@ export function InteractiveAiCharts() {
           <div className="md:col-span-5 bg-panel2 border border-line rounded-lg p-5 space-y-4 flex flex-col justify-between shadow-inner">
             <div className="space-y-3">
               <div className="flex items-center justify-between border-b border-line pb-2">
-                <span className="mono text-[10px] text-mint uppercase tracking-wider">
+                <span className="mono text-xs text-mint uppercase tracking-wider">
                   SIGNAL INSPECTION DOSSIER
                 </span>
-                <span className={`mono text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
-                  selectedSignal.category === "trust" ? "bg-mint/15 text-mint" : "bg-rose/15 text-rose"
-                }`}>
+                <span
+                  className={`mono text-xs px-2 py-0.5 rounded font-bold uppercase ${
+                    selectedSignal.category === "trust"
+                      ? "bg-mint/15 text-mint"
+                      : "bg-rose/15 text-rose"
+                  }`}
+                >
                   {selectedSignal.tier}
                 </span>
               </div>
 
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">{selectedSignal.icon}</span>
-                <h4 className="text-base font-bold text-white">{selectedSignal.name}</h4>
+                <h4 className="text-base font-bold text-white">
+                  {selectedSignal.name}
+                </h4>
               </div>
 
               <div className="bg-panel p-3 rounded border border-line space-y-1">
-                <div className="mono text-[10px] text-muted uppercase">BEHAVIORAL IMPACT:</div>
-                <div className="text-xs text-white leading-relaxed">{selectedSignal.summary}</div>
+                <div className="mono text-xs text-muted uppercase">
+                  BEHAVIORAL IMPACT:
+                </div>
+                <div className="text-xs text-white leading-relaxed">
+                  {selectedSignal.summary}
+                </div>
               </div>
 
               <div className="bg-panel p-3 rounded border border-line space-y-1">
-                <div className="mono text-[10px] text-muted uppercase">HOW ON-DEVICE ML PROCESSES THIS:</div>
-                <div className="text-xs text-muted leading-relaxed">{selectedSignal.howItWorks}</div>
+                <div className="mono text-xs text-muted uppercase">
+                  HOW ON-DEVICE ML PROCESSES THIS:
+                </div>
+                <div className="text-xs text-muted leading-relaxed">
+                  {selectedSignal.howItWorks}
+                </div>
               </div>
             </div>
 
-            <div className="border-t border-line pt-3 flex items-center justify-between mono text-[11px] text-muted">
-              <span>LATENCY: &lt; 0.5ms</span>
-              <span className="text-mint">100% CLIENT-SIDE</span>
+            <div className="border-t border-line pt-3 flex items-center justify-between mono text-xs text-muted">
+              <span>EXAMPLE ONLY</span>
+              <span className="text-mint">LOCAL DEMO</span>
             </div>
           </div>
         </div>
@@ -661,19 +785,21 @@ export function InteractiveAiCharts() {
       <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div className="mono text-[10px] text-mint uppercase tracking-widest mb-1">
-              OPERATIONAL CONFIGURATION · SECURITY POSTURE
+            <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
+              SIMULATED PROFILES
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
               Detection Sensitivity &amp; Protection Profiles
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl">
-              Switching profiles actively adjusts the ML classification threshold and membrane intercept policies above.
+              Profiles change the example threshold here. Your extension
+              settings stay unchanged.
             </p>
           </div>
 
           <div className="mono text-xs text-mint bg-mint/10 border border-mint/30 px-3 py-1.5 rounded self-start sm:self-auto">
-            CURRENT: {currentProfile.name.toUpperCase()} ({currentProfile.threshold}% Threshold)
+            CURRENT: {currentProfile.name.toUpperCase()} (
+            {currentProfile.threshold}% Threshold)
           </div>
         </div>
 
@@ -694,13 +820,15 @@ export function InteractiveAiCharts() {
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className={`mono text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
-                      prof.color === "mint"
-                        ? "bg-mint/15 text-mint border border-mint/30"
-                        : prof.color === "rose"
-                        ? "bg-rose/15 text-rose border border-rose/30"
-                        : "bg-amber/15 text-amber border border-amber/30"
-                    }`}>
+                    <span
+                      className={`mono text-xs px-2 py-0.5 rounded font-bold uppercase ${
+                        prof.color === "mint"
+                          ? "bg-mint/15 text-mint border border-mint/30"
+                          : prof.color === "rose"
+                            ? "bg-rose/15 text-rose border border-rose/30"
+                            : "bg-amber/15 text-amber border border-amber/30"
+                      }`}
+                    >
                       {prof.badge}
                     </span>
                     {isSelected && (
@@ -709,18 +837,24 @@ export function InteractiveAiCharts() {
                   </div>
 
                   <h4 className="text-lg font-bold text-white">{prof.name}</h4>
-                  <div className="mono text-[10px] text-muted mt-0.5">{prof.target}</div>
-                  <p className="text-xs text-muted mt-3 leading-relaxed">{prof.description}</p>
+                  <div className="mono text-xs text-muted mt-0.5">
+                    {prof.target}
+                  </div>
+                  <p className="text-xs text-muted mt-3 leading-relaxed">
+                    {prof.description}
+                  </p>
                 </div>
 
                 <div className="border-t border-line pt-3 grid grid-cols-2 gap-2 mono text-center">
                   <div className="bg-panel p-2 rounded border border-line">
-                    <div className="text-[10px] text-muted">THREAT CATCH</div>
-                    <div className="text-sm font-bold text-mint">{prof.captureRate}</div>
+                    <div className="text-xs text-muted">THRESHOLD</div>
+                    <div className="text-sm font-bold text-mint">
+                      {prof.threshold}
+                    </div>
                   </div>
                   <div className="bg-panel p-2 rounded border border-line">
-                    <div className="text-[10px] text-muted">FALSE ALARMS</div>
-                    <div className="text-sm font-bold text-white">{prof.falseAlarmRate}</div>
+                    <div className="text-xs text-muted">MODE</div>
+                    <div className="text-sm font-bold text-white">Demo</div>
                   </div>
                 </div>
               </button>
@@ -731,15 +865,22 @@ export function InteractiveAiCharts() {
         {/* Active Policy Breakdown Preview */}
         <div className="bg-panel2 border border-line rounded-lg p-5 space-y-3">
           <div className="mono text-xs text-white font-semibold flex items-center justify-between">
-            <span>ACTIVE ENFORCEMENT RULES FOR {currentProfile.name.toUpperCase()}:</span>
-            <span className="text-[10px] text-muted mono">CONFIGURED ON-DEVICE</span>
+            <span>EXAMPLE RULES FOR {currentProfile.name.toUpperCase()}:</span>
+            <span className="text-xs text-muted mono">SIMULATION ONLY</span>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {currentProfile.policyDetails.map((pol) => (
-              <div key={pol.label} className="bg-panel p-3.5 rounded border border-line space-y-1">
-                <div className="mono text-[10px] text-muted uppercase">{pol.label}</div>
-                <div className={`text-xs font-semibold ${pol.color}`}>{pol.val}</div>
+              <div
+                key={pol.label}
+                className="bg-panel p-3.5 rounded border border-line space-y-1"
+              >
+                <div className="mono text-xs text-muted uppercase">
+                  {pol.label}
+                </div>
+                <div className={`text-xs font-semibold ${pol.color}`}>
+                  {pol.val}
+                </div>
               </div>
             ))}
           </div>
