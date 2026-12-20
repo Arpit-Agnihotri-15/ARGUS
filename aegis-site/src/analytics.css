@@ -297,30 +297,6 @@ html:has(.inspector[open]) {
 .inspector header button {
   white-space: nowrap;
 }
-.gauge {
-  border-radius: 50%;
-  width: 114px;
-  height: 114px;
-  padding: 8px;
-  flex: none;
-  background: conic-gradient(var(--tone) var(--amount), var(--bg-panel3) 0);
-}
-.gauge div {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  background: var(--bg-panel);
-  height: 100%;
-  border-radius: 50%;
-}
-.gauge strong {
-  font-size: 30px;
-  color: var(--tone);
-}
-.gauge small {
-  font-size: 12px;
-  color: var(--text-muted);
-}
 .decision {
   border-left: 3px solid var(--tone);
   border-radius: 8px;
@@ -380,17 +356,6 @@ html:has(.inspector[open]) {
   .identity {
     gap: 12px;
   }
-  .gauge {
-    width: 86px;
-    height: 86px;
-    padding: 6px;
-  }
-  .gauge strong {
-    font-size: 22px;
-  }
-  .gauge small {
-    font-size: 10px;
-  }
   .inspector header {
     padding: 12px;
   }
@@ -408,4 +373,57 @@ html:has(.inspector[open]) {
 .analysis-bar b {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.trust-dial {
+  width: 155px;
+  flex: none;
+  color: inherit;
+}
+.membranes details {
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+  font-size: 14px;
+}
+.membranes summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.membranes summary small {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+.membranes summary:after {
+  content: "+";
+}
+.membranes [open] summary:after {
+  content: "-";
+}
+.membranes details p {
+  margin-top: 8px;
+}
+.membranes summary:hover strong,
+.membranes [open] strong {
+  color: var(--beam);
+}
+@media (max-width: 560px) {
+  .inspector .identity {
+    flex-direction: column;
+    align-items: start;
+  }
+  .trust-dial {
+    align-self: center;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trust-dial [pathLength] {
+    animation: fill-trust 0.65s ease-out;
+  }
+}
+@keyframes fill-trust {
+  from {
+    stroke-dasharray: 0 100;
+  }
 }

@@ -99,7 +99,7 @@ function History({ scans }) {
             <option>Lowest trust</option>
             <option>Highest trust</option>
           </select>
-          <ExportButton scans={visible} />
+          <ExportButton batch scans={visible} />
         </div>
         {(filter || term) && (
           <button

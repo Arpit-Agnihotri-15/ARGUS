@@ -112,8 +112,135 @@ export function merge(history: Scan[], incoming: Scan[]) {
     .sort((a, b) => b.evidence.timestamp.localeCompare(a.evidence.timestamp))
     .slice(0, 250);
 }
+
+const stages = [
+  [
+    "Sender history",
+    "Check whether the sender has contacted you before.",
+    "sender history",
+  ],
+  [
+    "Identity & authentication",
+    "Compare the sender with the reply address.",
+    "authentication",
+    "sender mismatch",
+    "spf",
+    "dkim",
+    "dmarc",
+  ],
+  [
+    "Domain intelligence",
+    "Check spelling and domain age against a known address.",
+    "lookalike",
+    "domain age",
+    "domain intelligence",
+  ],
+  [
+    "Language & intent",
+    "Look for pressure to skip normal checks.",
+    "urgency",
+    "content",
+    "language",
+  ],
+  [
+    "Action assurance",
+    "Confirm who authorized the requested action.",
+    "bec / finance",
+    "sensitive data",
+    "action assurance",
+  ],
+  [
+    "Evidence record",
+    "Compare the downloaded JSON with the local SHA-256 below.",
+  ],
+  ["Other findings", "No membrane assignment available."],
+];
+export function analysis(e: Scan["evidence"]) {
+  const auth = [
+    ["SPF", e.spf],
+    ["DKIM", e.dkim],
+    ["DMARC", e.dmarc],
+  ]
+    .filter(([, v]) => v)
+    .map((pair) => pair.join(" "))
+    .join(" / ");
+  const action = [e.action, e.decision, e.reason].filter(Boolean).join(" | ");
+  const groups = stages.map(([name, hint], i) => ({
+    id: i === 6 ? "Other" : "M" + i,
+    name,
+    hint,
+    detail: i === 1 ? auth : i === 4 ? action : "",
+    indexes: [] as number[],
+  }));
+  e.findings.forEach(({ category }, index) => {
+    const explicit = /^M([0-5])\b/i.exec(category);
+    const i = explicit
+      ? Number(explicit[1])
+      : stages.findIndex((row) =>
+          row.slice(2).includes(category.toLowerCase()),
+        );
+    groups[i < 0 ? 6 : i].indexes.push(index);
+  });
+  return groups.filter((g) => g.id !== "Other" || g.indexes.length);
+}
+export function recommendation(e: Scan["evidence"]) {
+  if (e.outcome === "QUARANTINE" || /block|deny|denied/i.test(e.decision))
+    return "Leave links and attachments unopened. Ask your security team to review the message.";
+  if (e.outcome === "WARNING_BANNER" || /verify/i.test(e.decision))
+    return "Pause before acting. Confirm the request through a contact method you already trust.";
+  if (e.outcome === "UNKNOWN")
+    return "No classification supplied. Verify the sender independently before acting.";
+  return "Confirm sensitive requests separately, even with a low-risk classification.";
+}
+export function overview(scans: Scan[]) {
+  const scores = scans.flatMap(({ evidence: e }) =>
+    e.score === null ? [] : [e.score],
+  );
+  return {
+    records: scans.length,
+    scored: scores.length,
+    meanTrust: scores.length
+      ? Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2))
+      : null,
+    outcomes: Object.fromEntries(
+      Object.keys(labels).map((k) => [
+        k,
+        scans.filter((s) => s.evidence.outcome === k).length,
+      ]),
+    ),
+  };
+}
+function record({ evidence: e }: Scan) {
+  return {
+    schema: "aegis.scan.v2",
+    ...e,
+    trustScale: { min: 0, max: 100, higher: "more trust" },
+    normalization: {
+      maxFieldLength: 512,
+      maxFindings: 100,
+      missing: "Empty string, null or UNKNOWN",
+    },
+    dashboardGrouping: analysis(e).map(({ id, name, indexes }) => ({
+      id,
+      name,
+      findingIndexes: indexes,
+    })),
+  };
+}
+export function serializeBatch(scans: Scan[]) {
+  return JSON.stringify(
+    {
+      schema: "aegis.selection.v1",
+      exportedAt: new Date().toISOString(),
+      summary: overview(scans),
+      records: scans.map(record),
+    },
+    null,
+    2,
+  );
+}
 export function serialize(scan: Scan) {
-  return JSON.stringify(scan.evidence);
+  return JSON.stringify(record(scan), null, 2);
 }
 export async function digest(scan: Scan) {
   if (!globalThis.crypto?.subtle) return "Unavailable";

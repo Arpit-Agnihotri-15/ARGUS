@@ -68,7 +68,13 @@ for (const width of [375, 820, 1366])
       .getByLabel("Search sender or subject")
       .fill("billing information");
     await page.getByText(/URGENT: Verify/).click();
-    await expect(page.getByText("Evidence record")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Evidence record" }),
+    ).toBeVisible();
+    const stages = page.locator(".membranes details");
+    await expect(stages).toHaveCount(6);
+    await stages.nth(2).locator("summary").click();
+    await expect(stages.nth(2)).toContainText("Domain registered");
     if (process.env.REVIEW)
       await page.screenshot({ path: "test-results/details" + width + ".png" });
     expect(

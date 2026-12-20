@@ -12,27 +12,33 @@ function pdfEscape(str) {
   return sanitizeAscii(str).replace(/([\\()])/g, "\\$1");
 }
 
-function wrapText(text, maxChars = 85) {
-  const clean = sanitizeAscii(text).replace(/\s+/g, " ").trim();
-  if (!clean) return [""];
-  const words = clean.split(" ");
+// Conservative Helvetica and Helvetica Bold advances in ems for printable ASCII.
+const charWidth = (c) =>
+  "MWmw@%".includes(c)
+    ? 1.02
+    : /[A-Z]/.test(c)
+      ? 0.8
+      : /[a-z0-9]/.test(c)
+        ? 0.62
+        : c === " "
+          ? 0.28
+          : 1;
+function wrapText(text, width) {
   const lines = [];
-  let current = "";
-
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (test.length <= maxChars) {
-      current = test;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      while (current.length > maxChars) {
-        lines.push(current.slice(0, maxChars));
-        current = current.slice(maxChars);
-      }
+  let line = "",
+    used = 0;
+  for (const c of sanitizeAscii(text)) {
+    const advance = charWidth(c);
+    if (used + advance > width) {
+      const cut = line.lastIndexOf(" ") + 1 || line.length;
+      lines.push(line.slice(0, cut).trimEnd());
+      line = line.slice(cut);
+      used = Array.from(line).reduce((sum, char) => sum + charWidth(char), 0);
     }
+    line += c;
+    used += advance;
   }
-  if (current) lines.push(current);
+  if (line) lines.push(line);
   return lines;
 }
 
@@ -44,44 +50,22 @@ function buildPdfFromLines(docLines) {
   const BOTTOM = 55;
   const LEFT = 45;
 
-  const getLineHeight = (style) => {
-    switch (style) {
-      case "doc-title":
-        return 22;
-      case "doc-subtitle":
-        return 16;
-      case "h1":
-        return 18;
-      case "h2":
-        return 15;
-      case "alert":
-        return 14;
-      case "space":
-        return 7;
-      case "divider":
-        return 10;
-      default:
-        return 12;
-    }
-  };
-
-  // Paginate lines
   const pages = [];
-  let currentPage = [];
-  let currentY = TOP;
-
-  for (const line of docLines) {
-    const height = getLineHeight(line.style);
-    if (currentY - height < BOTTOM && currentPage.length > 0) {
-      pages.push(currentPage);
-      currentPage = [];
-      currentY = TOP;
+  let page = [],
+    y = TOP;
+  for (const item of docLines) {
+    if (
+      page.length &&
+      (item.breakBefore || y - (item.keep || item.height) < BOTTOM)
+    ) {
+      pages.push(page);
+      page = [];
+      y = TOP;
     }
-    currentPage.push({ ...line, y: currentY });
-    currentY -= height;
+    page.push({ ...item, y });
+    y -= item.height;
   }
-  if (currentPage.length > 0) pages.push(currentPage);
-
+  if (page.length) pages.push(page);
   const objects = [];
   const addObject = (val) => {
     objects.push(val);
@@ -112,89 +96,36 @@ function buildPdfFromLines(docLines) {
       "0.00 0.90 0.60 RG 2 w 0 754 m 612 754 l S",
     ];
 
-    for (const item of lines) {
-      if (item.style === "space" || !item.text) continue;
-
-      if (item.style === "divider") {
+    for (const { text, y, size, bold, color, bar, tint } of lines) {
+      if (tint)
+        commands.push("0.91 0.96 0.96 rg 45 " + (y - 6) + " 522 20 re f");
+      if (bar != null) {
+        commands.push("0.87 0.91 0.93 rg 265 " + y + " 302 7 re f");
         commands.push(
-          `0.80 0.82 0.85 RG 0.75 w ${LEFT} ${item.y + 4} m 567 ${item.y + 4} l S`,
+          color + " rg 265 " + y + " " + (302 * bar).toFixed(3) + " 7 re f",
         );
-        continue;
       }
-
-      let fontKey = "F1";
-      let fontSize = 9;
-      let color = "0.15 0.18 0.22"; // default body dark gray
-      let indent = LEFT;
-
-      switch (item.style) {
-        case "doc-title":
-          fontKey = "F2";
-          fontSize = 15;
-          color = "0.05 0.10 0.20";
-          break;
-        case "doc-subtitle":
-          fontKey = "F1";
-          fontSize = 9.5;
-          color = "0.35 0.40 0.45";
-          break;
-        case "h1":
-          fontKey = "F2";
-          fontSize = 11.5;
-          color = "0.04 0.35 0.40"; // deep teal
-          break;
-        case "h2":
-          fontKey = "F2";
-          fontSize = 10;
-          color = "0.10 0.15 0.25";
-          break;
-        case "alert-danger":
-          fontKey = "F2";
-          fontSize = 9.5;
-          color = "0.80 0.15 0.15"; // deep red
-          break;
-        case "alert-warning":
-          fontKey = "F2";
-          fontSize = 9.5;
-          color = "0.75 0.45 0.05"; // amber
-          break;
-        case "alert-safe":
-          fontKey = "F2";
-          fontSize = 9.5;
-          color = "0.05 0.55 0.35"; // emerald green
-          break;
-        case "bullet":
-          indent = LEFT + 12;
-          fontKey = "F1";
-          fontSize = 8.5;
-          color = "0.20 0.22 0.26";
-          break;
-        case "field-label":
-          fontKey = "F2";
-          fontSize = 8.5;
-          color = "0.25 0.30 0.35";
-          break;
-        case "mono":
-          fontKey = "F1";
-          fontSize = 8;
-          color = "0.30 0.35 0.40";
-          break;
-        default:
-          fontKey = "F1";
-          fontSize = 8.5;
-          color = "0.15 0.18 0.22";
-      }
-
       commands.push(
-        `BT /${fontKey} ${fontSize} Tf ${color} rg ${indent} ${item.y} Td (${pdfEscape(item.text)}) Tj ET`,
+        "BT /" +
+          (bold ? "F2" : "F1") +
+          " " +
+          size +
+          " Tf " +
+          color +
+          " rg " +
+          (tint ? 52 : 45) +
+          " " +
+          y +
+          " Td (" +
+          pdfEscape(text) +
+          ") Tj ET",
       );
     }
-
     // Footer
     commands.push(
       "0.85 0.88 0.90 RG 0.5 w 45 42 m 567 42 l S",
       `BT /F1 7 Tf 0.45 0.50 0.55 rg ${LEFT} 30 Td (Local report - inspect the JSON record for exact Unicode text) Tj ET`,
-      `BT /F2 7 Tf 0.04 0.45 0.50 rg 450 30 Td (AICTE Cyber Security Cell) Tj ET`,
+      `BT /F2 7 Tf 0.04 0.45 0.50 rg 450 30 Td (ARGUS   /   PRIVATE) Tj ET`,
     );
 
     const stream = commands.join("\n");
@@ -240,45 +171,192 @@ function triggerBrowserDownload(bytes, fileName) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-import { digest, labels } from "../evidence.ts";
-export async function report(scans) {
-  const lines = [];
-  function add(value, style = "body") {
-    for (const text of wrapText(value, style === "h1" ? 52 : 80))
-      lines.push({ text, style });
-  }
-  add("A.E.G.I.S. | Email investigation", "h1");
-  add(
-    "Generated " + new Date().toISOString() + " | " + scans.length + " records",
-  );
-  add(
-    "SHA-256 covers each normalized JSON record. It does not authenticate the sender or prove custody.",
-  );
-  add(
-    "Text is shortened at ingestion. Non-ASCII characters appear as Unicode escapes.",
-  );
-  for (const [i, scan] of scans.entries()) {
-    const e = scan.evidence;
-    add(i + 1 + ". " + e.source + " / " + labels[e.outcome], "h1");
-    const escape = (v) =>
-      JSON.stringify(v).replace(
+import {
+  digest,
+  labels,
+  overview,
+  analysis,
+  recommendation,
+} from "../evidence.ts";
+const ink = "0.06 0.14 0.22",
+  teal = "0.02 0.39 0.38",
+  muted = "0.28 0.36 0.43";
+const palette = {
+  QUARANTINE: "0.72 0.16 0.20",
+  WARNING_BANNER: "0.62 0.31 0.02",
+  SAFE_INBOX: teal,
+  UNKNOWN: muted,
+};
+function literal(v) {
+  return v
+    ? JSON.stringify(v).replace(
         /[^\x20-\x7e]/g,
         (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
-      );
-    for (const [k, v] of Object.entries(e)) {
-      if (k === "findings") {
-        for (const item of v) add("Finding " + escape(item));
-        continue;
-      }
-      add(k + " = " + (v === "" || v === null ? "Unavailable" : escape(v)));
+      )
+    : "Unavailable";
+}
+export async function report(scans, batch = scans.length > 1) {
+  const lines = [];
+  const date = new Date().toISOString();
+  function add(value, options = {}) {
+    const { size = 10 } = options;
+    const chunks = wrapText(value, Math.floor(505 / size));
+    chunks.forEach((text, i) =>
+      lines.push({
+        size,
+        color: ink,
+        height: size + 4,
+        ...options,
+        text,
+        breakBefore: !i && options.breakBefore,
+      }),
+    );
+  }
+  const title = (value) =>
+    add(value, { size: 17, height: 26, bold: true, breakBefore: true });
+  const section = (value) =>
+    add(value, { tint: true, color: teal, height: 21, keep: 40, bold: true });
+  const note = (value) => add(value, { size: 9, color: muted, height: 15 });
+  if (batch) {
+    const totals = overview(scans);
+    title("Mailbox review");
+    note(
+      "Selected scans only   /   " +
+        date +
+        "   /   " +
+        [...new Set(scans.map((s) => s.evidence.source))].join(", "),
+    );
+    add(
+      totals.records +
+        " records    /    " +
+        totals.scored +
+        " scored    /    Mean trust " +
+        (totals.meanTrust ?? "unavailable"),
+      { bold: true, size: 13, height: 32 },
+    );
+    section("01    Outcome distribution");
+    for (const [key, count] of Object.entries(totals.outcomes)) {
+      add(labels[key] + "     " + count + " of " + totals.records, {
+        bold: true,
+        height: 25,
+        color: palette[key],
+        bar: count / Math.max(1, totals.records),
+      });
     }
-    add("SHA-256 " + (await digest(scan)));
+    section("02    Evidence coverage");
+    for (const { id, name } of analysis(
+      scans[0]?.evidence ?? { findings: [] },
+    ).slice(0, 6)) {
+      const count = scans.filter((s) =>
+        analysis(s.evidence).some(
+          (g) => g.id === id && (g.indexes.length || g.detail),
+        ),
+      ).length;
+      add(id + "   " + name + "    " + count, {
+        height: 20,
+        bar: count / Math.max(1, totals.records),
+        color: teal,
+      });
+    }
+    note(
+      "Counts show records with findings or explicit fields. Local checksums are excluded.",
+    );
+    note(
+      "Missing scores are excluded from the mean. Higher scores indicate more trust.",
+    );
+    add("Review priorities", { bold: true, size: 14, height: 23 });
+    add(
+      "Start with quarantined messages and warnings. Verify changes to payment details or access requests through a known channel. Review unknown outcomes separately.",
+    );
+    add(
+      "Each record follows in dashboard order. Use its message ID to locate the matching JSON entry.",
+    );
+  }
+  for (const [i, scan] of scans.entries()) {
+    const e = scan.evidence;
+    title("Record " + (i + 1) + " / " + scans.length + "     " + e.source);
+    note(
+      "Scan   " +
+        (e.timestamp || "Unavailable") +
+        "     /     Export   " +
+        date,
+    );
+    add("Subject    " + literal(e.subject), { bold: true, size: 11 });
+    add("From    " + literal(e.sender));
+    note("Message ID    " + literal(e.messageId));
+    add(labels[e.outcome] + "   /   " + e.outcome, {
+      bold: true,
+      color: palette[e.outcome],
+      height: 19,
+    });
+    add("Trust    " + (e.score === null ? "Unavailable" : e.score + " / 100"), {
+      bold: true,
+      bar: e.score === null ? null : e.score / 100,
+      color: teal,
+      height: 16,
+    });
+    note(
+      "Higher trust indicates lower estimated risk. Findings may explain only part of the score.",
+    );
+    add(recommendation(e), { bold: true, height: 19 });
+    section("Membrane analysis    /    " + e.findings.length + " findings");
+    note(
+      "Dashboard grouping by category. Missing evidence does not indicate a pass.",
+    );
+    for (const g of analysis(e)) {
+      add(g.id + "    " + g.name, {
+        bold: true,
+        color: teal,
+        keep: 31,
+        height: 16,
+      });
+      if (g.id === "M1")
+        note(
+          "SPF " +
+            literal(e.spf) +
+            "   /   DKIM " +
+            literal(e.dkim) +
+            "   /   DMARC " +
+            literal(e.dmarc),
+        );
+      else if (g.id === "M4") {
+        add(
+          "Request " +
+            literal(e.action) +
+            "   /   Decision " +
+            literal(e.decision),
+        );
+        add("Reason " + literal(e.reason));
+      } else if (g.id === "M5") note(g.hint);
+      else if (!g.indexes.length) note("No findings supplied. " + g.hint);
+      for (const j of g.indexes) {
+        const f = e.findings[j];
+        add(
+          (f.delta === null ? "Points unavailable" : f.delta + " pts") +
+            "  /  " +
+            literal(f.category) +
+            "  " +
+            literal(f.label),
+        );
+      }
+    }
+    section("SHA-256    /    Individual JSON file");
+    add(await digest(scan).catch(() => "Unavailable"), { size: 9, bold: true });
+    note(
+      "Checks file integrity only. It cannot verify sender identity. Non-ASCII text uses Unicode escapes.",
+    );
+    note(
+      "Normalized snapshot limited to 512 characters per field and 100 findings. Handle as private data.",
+    );
   }
   return buildPdfFromLines(lines);
 }
-export async function downloadReport(scans) {
+export async function downloadReport(scans, batch) {
   triggerBrowserDownload(
-    await report(scans),
-    "AEGIS-" + scans[0].evidence.source + ".pdf",
+    await report(scans, batch),
+    "AEGIS-" +
+      scans[0].evidence.source +
+      (batch ? "-selection" : "-record") +
+      ".pdf",
   );
 }

@@ -1,7 +1,14 @@
 import { tone } from "./Analytics";
 import { useEffect, useState, useRef } from "react";
-import { digest, serialize, labels } from "../evidence.ts";
-export function ExportButton({ scans }) {
+import {
+  digest,
+  serialize,
+  labels,
+  analysis,
+  recommendation,
+  serializeBatch,
+} from "../evidence.ts";
+export function ExportButton({ scans, batch = false }) {
   const [status, set] = useState("");
   return (
     <>
@@ -12,7 +19,7 @@ export function ExportButton({ scans }) {
           try {
             set("Preparing…");
             const pdf = await import("../utils/pdfGenerator.js");
-            await pdf.downloadReport(scans);
+            await pdf.downloadReport(scans, batch);
             set("");
           } catch {
             set("Download failed. Try again.");
@@ -21,6 +28,24 @@ export function ExportButton({ scans }) {
       >
         Download PDF
       </button>
+      {batch && (
+        <button
+          className="control"
+          disabled={!scans.length}
+          onClick={() => {
+            const url = URL.createObjectURL(
+              new Blob([serializeBatch(scans)], { type: "application/json" }),
+            );
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "AEGIS-selection.json";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+          }}
+        >
+          Batch JSON
+        </button>
+      )}
       <span role="status">{status}</span>
     </>
   );
@@ -96,18 +121,58 @@ export function Investigation({ scan, onBack, position, total, move }) {
             </div>
           )}
           <div className="identity">
-            <div
-              className="gauge"
-              style={{
-                "--tone": tone[e.outcome],
-                "--amount": (e.score ?? 0) * 3.6 + "deg",
-              }}
+            <svg
+              className="trust-dial"
+              viewBox="0 0 180 116"
+              role="img"
+              aria-label={
+                e.score === null
+                  ? "Trust unavailable"
+                  : "Trust " + e.score + " out of 100"
+              }
             >
-              <div>
-                <strong>{e.score ?? "—"}</strong>
-                <small>Trust / 100</small>
-              </div>
-            </div>
+              <path
+                d="M14 88 A76 76 0 0 1 166 88"
+                fill="none"
+                stroke="currentColor"
+                opacity=".13"
+                strokeWidth="10"
+              />
+              {e.score !== null && (
+                <path
+                  pathLength="100"
+                  d="M14 88 A76 76 0 0 1 166 88"
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-mint"
+                  strokeWidth="10"
+                  strokeDasharray={e.score + " 100"}
+                />
+              )}
+              {Array.from({ length: 21 }, (_, i) => (
+                <path
+                  key={i}
+                  d={i % 5 ? "M90 22v4" : "M90 22v9"}
+                  transform={"rotate(" + (i * 9 - 90) + " 90 88)"}
+                  stroke="currentColor"
+                  opacity=".6"
+                />
+              ))}
+              <g fill="currentColor" textAnchor="middle" fontSize="13">
+                <text x="90" y="76" fontSize="29" fontWeight="650">
+                  {e.score === null ? "--" : +e.score.toFixed(2)}
+                </text>
+                <text x="90" y="98">
+                  Trust
+                </text>
+                <text x="14" y="108">
+                  0
+                </text>
+                <text x="165" y="108">
+                  100
+                </text>
+              </g>
+            </svg>
             <div className="min-w-0">
               <h2 id="investigation-title" className="text-xl font-semibold">
                 <bdi>{e.subject || "Subject unavailable"}</bdi>
@@ -116,6 +181,10 @@ export function Investigation({ scan, onBack, position, total, move }) {
                 <bdi>{e.sender || "Sender unavailable"}</bdi>
               </p>
               <p className="caption">
+                {e.score === null
+                  ? "Score unavailable"
+                  : "Higher trust means lower estimated risk"}{" "}
+                ·{" "}
                 {e.timestamp
                   ? new Date(e.timestamp).toLocaleString()
                   : "Time unavailable"}
@@ -131,6 +200,7 @@ export function Investigation({ scan, onBack, position, total, move }) {
               <bdi>{e.reason || "No reason supplied."}</bdi>
             </p>
           </div>
+          <p className="font-medium">{recommendation(e)}</p>
           <dl className="grid grid-cols-3 gap-2">
             {Object.entries({ SPF: e.spf, DKIM: e.dkim, DMARC: e.dmarc }).map(
               ([label, value]) => (
@@ -143,11 +213,55 @@ export function Investigation({ scan, onBack, position, total, move }) {
               ),
             )}
           </dl>
+          <section className="membranes">
+            <h2 className="text-xl font-semibold">Membrane analysis</h2>
+            <p className="caption mb-3">
+              Grouped by the dashboard from reported categories. Missing
+              evidence does not indicate a pass.
+            </p>
+            {analysis(e).map((g) => (
+              <details key={g.id}>
+                <summary>
+                  <span className="text-mint">{g.id}</span>
+                  <strong>{g.name}</strong>
+                  <small>
+                    {g.indexes.length
+                      ? g.indexes.length +
+                        " finding" +
+                        (g.indexes.length === 1 ? "" : "s")
+                      : g.detail
+                        ? "Reported"
+                        : g.id === "M5"
+                          ? "Local JSON"
+                          : "No data"}
+                  </small>
+                </summary>
+                <p className="text-muted">{g.hint}</p>
+                {g.detail && (
+                  <p>
+                    <bdi>{g.detail}</bdi>
+                  </p>
+                )}
+                {g.indexes.map((i) => {
+                  const f = e.findings[i];
+                  return (
+                    <p key={i}>
+                      <bdi>{f.label}</bdi>{" "}
+                      {f.delta !== null && <strong>({f.delta} pts)</strong>}
+                    </p>
+                  );
+                })}
+              </details>
+            ))}
+          </section>
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>
             <p className="caption">
-              Bar length shows the relative size of each reported point change.
-              These may explain only part of the score.
+              {e.score === null
+                ? "Score unavailable"
+                : "Higher trust means lower estimated risk"}{" "}
+              · Bar length shows the relative size of each reported point
+              change. These may explain only part of the score.
             </p>
             {!e.findings.length && (
               <p>No findings supplied. This does not establish safety.</p>
