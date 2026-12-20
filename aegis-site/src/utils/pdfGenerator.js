@@ -247,7 +247,7 @@ export async function report(scans, batch = scans.length > 1) {
     }
     section("02    Evidence coverage");
     for (const { id, name } of analysis(
-      scans[0]?.evidence ?? { findings: [] },
+      scans[0]?.evidence ?? { findings: [], domainPolicy: {} },
     ).slice(0, 6)) {
       const count = scans.filter((s) =>
         analysis(s.evidence).some(
@@ -312,16 +312,43 @@ export async function report(scans, batch = scans.length > 1) {
         keep: 31,
         height: 16,
       });
-      if (g.id === "M1")
+      if (g.detail && ["M0", "M2", "M3"].includes(g.id)) note(g.detail);
+      if (g.id === "M1") {
         note(
-          "SPF " +
+          "Message SPF " +
             literal(e.spf) +
             "   /   DKIM " +
             literal(e.dkim) +
             "   /   DMARC " +
             literal(e.dmarc),
         );
-      else if (g.id === "M4") {
+        if (e.provider || e.authSource)
+          note("Provider " + literal(e.provider || e.authSource));
+        if (e.authReason) note(literal(e.authReason));
+        if (Object.values(e.domainPolicy).some(Boolean))
+          note(
+            "Domain DNS only   /   SPF " +
+              literal(e.domainPolicy.spf) +
+              "   DKIM " +
+              literal(e.domainPolicy.dkim) +
+              "   DMARC " +
+              literal(e.domainPolicy.dmarc),
+          );
+      } else if (g.id === "M4" && e.actions.length) {
+        note("Overall decision " + literal(e.decision));
+        for (const a of e.actions) {
+          add(
+            literal(a.label) +
+              " / " +
+              literal(a.decision) +
+              (a.coverage === null
+                ? ""
+                : " / Evidence coverage " + a.coverage + "%"),
+          );
+          note("Reason " + literal(a.reason));
+          for (const step of a.steps) note("- " + literal(step));
+        }
+      } else if (g.id === "M4") {
         add(
           "Request " +
             literal(e.action) +

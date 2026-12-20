@@ -48,7 +48,7 @@ export function CyberGlobe3D({ choose }) {
         cos = Math.cos(a),
         sin = Math.sin(a);
       ctx.clearRect(0, 0, 900, 900);
-      ctx.fillStyle = "#95ffed";
+      ctx.fillStyle = "#a6ffc2";
       for (const [x, y, z] of dots) {
         const depth = z * cos - x * sin;
         const front = depth * 0.94 + y * 0.342;

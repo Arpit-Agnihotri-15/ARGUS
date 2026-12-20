@@ -100,3 +100,99 @@ test("specific advice follows supplied evidence", () => {
   assert.match(interpretation(e, analysis(e)[3]), /deadline/);
   assert.match(interpretation(e, analysis(e)[2]), /No domain/);
 });
+
+test("provider checks survive normalization independently of domain policy", async () => {
+  const s = scan({
+    messageAuthentication: {
+      available: true,
+      provider: "Gmail",
+      spf: "pass",
+      dkim: "pass",
+      dmarc: "pass",
+    },
+    stats: {
+      spfStatus: "published",
+      dkimStatus: "unavailable",
+      dmarcStatus: "none",
+    },
+  });
+  const e = JSON.parse(serialize(s));
+  assert.deepEqual([e.spf, e.dkim, e.dmarc], ["pass", "pass", "pass"]);
+  assert.equal(e.domainPolicy.dmarc, "none");
+  const pdf = new TextDecoder().decode(await report([s]));
+  assert.match(pdf, /Message SPF "pass"/);
+  assert.match(pdf, /Domain DNS only/);
+});
+test("message stats, zero counts and extension categories reach their membranes", () => {
+  const s = scan({
+    isKnownContact: false,
+    stats: {
+      messageAuthAvailable: true,
+      messageSpfStatus: "pass",
+      messageDkimStatus: "fail",
+      messageDmarcStatus: "none",
+      senderFirstSeenDays: 0,
+      senderDomainAgeDays: 2,
+      aiProbabilityPercent: 0,
+    },
+    summary: {
+      sender: [
+        { label: "Sender domain registered only 2 days ago" },
+        { label: "No SPF record published on sending domain" },
+      ],
+      ai: [{ label: "local estimate" }],
+    },
+  });
+  const e = s.evidence,
+    g = analysis(e);
+  assert.equal(e.dkim, "fail");
+  assert.match(g[0].detail, /0 days/);
+  assert.deepEqual(g[1].indexes, [1]);
+  assert.deepEqual(g[2].indexes, [0]);
+  assert.deepEqual(g[3].indexes, [2]);
+  assert.match(g[3].detail, /0%/);
+});
+test("domain records and unavailable provider data never become message passes", () => {
+  for (const data of [
+    { stats: { spfStatus: "published", dmarcStatus: "reject" } },
+    {
+      messageAuthentication: { available: false, spf: "pass" },
+      stats: { messageSpfStatus: "pass" },
+    },
+  ]) {
+    assert.equal(scan(data).evidence.spf, "");
+  }
+});
+test("timestamp-free lastScan copy preserves the indexed time", () => {
+  const copy = { subjectKey: "invoice", stats: { messageDkimStatus: "pass" } };
+  const rows = readScans({
+    lastScan: { ...copy, email: "A@example.org" },
+    scanResultsByEmail: { "a@example.org": { ...copy, ts: 1 } },
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].evidence.timestamp, new Date(1).toISOString());
+});
+
+test("multi-action scans retain individual decisions and match the summary to its reason", async () => {
+  const s = scan({
+    actionAssurance: {
+      summaryDecision: "BLOCKED",
+      actions: [
+        { label: "Read", decision: "ALLOWED" },
+        {
+          label: "Payment",
+          decision: "BLOCKED",
+          reason: "Changed account",
+          evidenceCoveragePercent: 0,
+          verificationSteps: ["Call supplier"],
+        },
+      ],
+    },
+  });
+  assert.equal(s.evidence.action, "Payment");
+  assert.equal(s.evidence.reason, "Changed account");
+  assert.equal(s.evidence.actions[1].coverage, 0);
+  const pdf = new TextDecoder().decode(await report([s]));
+  assert.match(pdf, /Call supplier/);
+  assert.match(pdf, /"Read" \/ "ALLOWED"/);
+});
