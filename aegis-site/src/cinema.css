@@ -17,9 +17,9 @@ h3,
 }
 .hero {
   background:
-    radial-gradient(ellipse at 72% 52%, #11746888, transparent 47%),
-    radial-gradient(ellipse at 64% 130%, #283f7288, transparent 60%),
-    linear-gradient(130deg, #020909, #071821 75%, #062a31);
+    radial-gradient(ellipse at 72% 52%, #20543880, transparent 47%),
+    radial-gradient(ellipse at 64% 130%, #213c2366, transparent 60%),
+    linear-gradient(130deg, #050b09, #09160f 75%, #0c2014);
 }
 .streaks {
   position: absolute;
@@ -30,15 +30,15 @@ h3,
     repeating-linear-gradient(
       126deg,
       transparent 0 70px,
-      #76eacd20 71px,
+      #a0ffad18 71px,
       transparent 72px 140px
     ),
     linear-gradient(
       126deg,
       transparent 48%,
-      #42e9d330 53%,
+      #96fabb21 53%,
       transparent 53.1% 67%,
-      #4490ff23 67.1%,
+      #8eea9c18 67.1%,
       transparent 80%
     );
   mask-image: linear-gradient(90deg, transparent 22%, black 68%, transparent);
@@ -391,4 +391,9 @@ h3,
     opacity: 1;
     transform: none;
   }
+}
+
+html.light .streaks {
+  filter: sepia(1) brightness(0.55);
+  opacity: 0.28;
 }

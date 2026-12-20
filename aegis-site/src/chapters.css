@@ -20,14 +20,18 @@
   --accent: var(--scene);
   --halo: #a888ff16;
 }
+.light .tech,
+.light .project {
+  --halo: #b47b3521;
+}
 .light .tech {
-  --scene: #00628a;
+  --scene: #844322;
 }
 .light .dashboard {
-  --scene: #08607a;
+  --scene: #724022;
 }
 .light .project {
-  --scene: #6b3aac;
+  --scene: #783e36;
 }
 .project #casestudy,
 .lab {
@@ -41,7 +45,7 @@
   --scene: #9adfff;
 }
 .light .domain-story {
-  --scene: #00628a;
+  --scene: #844322;
 }
 .display,
 .dash-title {

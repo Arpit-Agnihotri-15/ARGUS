@@ -18,11 +18,11 @@ for (const width of [375, 820, 1366])
         await expect(page.locator("html")).toHaveClass("light");
         await expect(page.locator(".sheet").first()).toHaveCSS(
           "background-color",
-          "rgb(255, 255, 255)",
+          "rgb(255, 250, 241)",
         );
         await expect(page.getByLabel("Toggle theme")).toHaveCSS(
           "background-color",
-          "rgb(255, 255, 255)",
+          "rgb(255, 250, 241)",
         );
       }
       if (process.env.REVIEW)

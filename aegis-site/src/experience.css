@@ -13,11 +13,11 @@
   --edge: rgba(180, 233, 221, 0.16);
 }
 html.light {
-  --accent: #006653;
-  --halo: rgba(32, 180, 145, 0.14);
-  --quiet: #435961;
-  --surface: #fff;
-  --edge: #cadbd9;
+  --accent: #814527;
+  --halo: rgba(170, 102, 45, 0.14);
+  --quiet: #695343;
+  --surface: var(--bg-panel);
+  --edge: #d6bfa6;
 }
 body {
   font-family: Manrope, system-ui, sans-serif;
@@ -75,10 +75,6 @@ h3 {
   color: var(--accent);
 }
 .hero {
-  background:
-    radial-gradient(ellipse 53% 75% at 76% 56%, #12656188, transparent),
-    radial-gradient(ellipse at 38% 120%, #10354a88, transparent 66%),
-    linear-gradient(130deg, #06100f, #061418 60%, #061a20);
   isolation: isolate;
   position: relative;
   overflow: hidden;
@@ -96,8 +92,8 @@ h3 {
 }
 html.light .hero {
   background:
-    radial-gradient(ellipse at 75% 60%, #97e2d5, transparent 48%),
-    linear-gradient(140deg, #fff, #e4f4f8);
+    radial-gradient(ellipse at 75% 60%, #ddbb91, transparent 48%),
+    linear-gradient(140deg, #fffaf1, #ead8c1);
 }
 .hero-inner {
   display: grid;
@@ -206,7 +202,7 @@ html.light .hero {
   position: relative;
   aspect-ratio: 1;
   min-width: 0;
-  color: #76eacd;
+  color: #91e4ae;
 }
 .sphere,
 .orbits {
@@ -221,24 +217,24 @@ html.light .hero {
   border-radius: 100%;
   background: radial-gradient(
     circle at 32% 20%,
-    #164d50,
-    #081e29 56%,
-    #051019 73%,
-    #0c474b 96%
+    #234d35,
+    #0c2418 56%,
+    #05120b 73%,
+    #123a23 96%
   );
   box-shadow:
-    inset -4px 4px 19px #5affe9aa,
-    inset 0 -15px 35px #08a3ce55,
-    0 0 50px #22b7ae45,
-    0 0 120px #19eac123;
-  border: 1px solid #7cf8df99;
+    inset -4px 4px 19px #9bffc584,
+    inset 0 -15px 35px #4dc97738,
+    0 0 50px #4cb77933,
+    0 0 120px #6ad48a17;
+  border: 1px solid #99f5ae88;
 }
 .sphere canvas {
   width: 100%;
   height: 100%;
 }
 html.light .orbits {
-  color: #08796b;
+  color: #7a472c;
 }
 .packet,
 .rotation {
@@ -246,8 +242,8 @@ html.light .orbits {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #92f8d74d;
-  background: #071a20ed;
+  border: 1px solid #92f8b74d;
+  background: #091b12ed;
   color: #efffff;
   padding: 12px 16px;
   border-radius: 14px;
@@ -261,7 +257,7 @@ html.light .orbits {
 .packet:hover,
 .packet:focus-visible {
   transform: translateY(-4px);
-  background: #114347;
+  background: #18422b;
 }
 .packet svg,
 .packet span {
@@ -900,4 +896,45 @@ footer button:hover {
   .tech section:not([hidden]) {
     animation: arrive 0.26s ease-out both;
   }
+}
+
+html.light .sphere {
+  background: radial-gradient(
+    circle at 32% 20%,
+    #906143,
+    #57341f 56%,
+    #321f16 76%,
+    #795139
+  );
+  border-color: #a7764e;
+  box-shadow:
+    inset 2px 2px 22px #ffc98e80,
+    0 22px 60px #71422338;
+}
+html.light .sphere canvas {
+  filter: sepia(1) saturate(1.45);
+}
+html.light .packet,
+html.light .rotation {
+  background: var(--surface);
+  color: var(--text-main);
+  border-color: var(--edge);
+  box-shadow: 0 6px 18px #48270f18;
+}
+html.light .packet:hover,
+html.light .rotation:hover {
+  background: var(--bg-panel2);
+}
+html.light .packet :is(b, span, strong) {
+  color: var(--accent);
+}
+
+html.light .packet svg {
+  color: var(--accent);
+}
+html.light .pin0 svg {
+  color: var(--coral);
+}
+html.light .pin1 svg {
+  color: var(--gold);
 }

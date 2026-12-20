@@ -17,17 +17,17 @@
 }
 
 html.light {
-  --bg-ink: #f8fafc;
-  --bg-panel: #ffffff;
-  --bg-panel2: #f1f5f9;
-  --bg-panel3: #e2e8f0;
-  --border-line: rgba(15, 23, 42, 0.12);
-  --border-line2: rgba(15, 23, 42, 0.22);
-  --text-main: #0f172a;
-  --text-muted: #475569;
-  --color-mint: #059669;
-  --color-mintdim: #047857;
-  --placeholder-color: #64748b;
+  --bg-ink: #f4ecdf;
+  --bg-panel: #fffaf1;
+  --bg-panel2: #efe3d2;
+  --bg-panel3: #e5d3bc;
+  --border-line: rgba(85, 51, 30, 0.12);
+  --border-line2: rgba(85, 51, 30, 0.22);
+  --text-main: #302018;
+  --text-muted: #675346;
+  --color-mint: #824727;
+  --color-mintdim: #713d24;
+  --placeholder-color: #796151;
 }
 
 html {
@@ -48,74 +48,74 @@ body {
    ========================================================================= */
 
 html.light body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--bg-ink);
+  color: #302018;
 }
 
 /* Backgrounds */
 html.light [class*="bg-ink"] {
-  background-color: #f8fafc !important;
+  background-color: var(--bg-ink) !important;
 }
 
 html.light [class*="bg-panel"] {
-  background-color: #ffffff !important;
+  background-color: var(--bg-panel) !important;
   box-shadow:
     0 1px 3px 0 rgba(0, 0, 0, 0.04),
     0 1px 2px -1px rgba(0, 0, 0, 0.04);
 }
 
 html.light [class*="bg-panel2"] {
-  background-color: #f1f5f9 !important;
+  background-color: var(--bg-panel2) !important;
 }
 
 html.light [class*="bg-panel3"] {
-  background-color: #e2e8f0 !important;
+  background-color: var(--bg-panel3) !important;
 }
 
 /* Borders */
 html.light [class*="border-line"] {
-  border-color: rgba(15, 23, 42, 0.12) !important;
+  border-color: rgba(85, 51, 30, 0.12) !important;
 }
 
 html.light [class*="border-line2"] {
-  border-color: rgba(15, 23, 42, 0.22) !important;
+  border-color: rgba(85, 51, 30, 0.22) !important;
 }
 
 /* Typography Visibility */
 html.light [class*="text-white"] {
-  color: #0f172a !important;
+  color: var(--text-main) !important;
 }
 
 html.light [class*="text-muted"] {
-  color: #475569 !important;
+  color: var(--text-muted) !important;
 }
 
 /* Primary Accents */
 html.light .text-mint {
-  color: #059669 !important;
+  color: #824727 !important;
 }
 
 html.light .bg-mint {
-  background-color: #059669 !important;
-  color: #ffffff !important;
+  background-color: #824727 !important;
+  color: #fffaf1 !important;
 }
 
 html.light button.bg-mint,
 html.light .bg-mint.text-ink,
 html.light .bg-mint .text-ink {
-  color: #ffffff !important;
+  color: #fffaf1 !important;
 }
 
 html.light .border-mint\/40,
 html.light .border-mint\/30,
 html.light .border-mint\/50 {
-  border-color: rgba(5, 150, 105, 0.45) !important;
+  border-color: rgba(137, 75, 40, 0.45) !important;
 }
 
 html.light .bg-mint\/10,
 html.light .bg-mint\/15,
 html.light .bg-mint\/20 {
-  background-color: rgba(5, 150, 105, 0.12) !important;
+  background-color: rgba(137, 75, 40, 0.12) !important;
 }
 
 /* Input Fields, Textareas & Explicit Adaptive Placeholders */
@@ -134,37 +134,37 @@ textarea::placeholder {
 html.light input,
 html.light textarea,
 html.light select {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border: 1px solid #cbd5e1 !important;
+  background-color: var(--bg-panel) !important;
+  color: var(--text-main) !important;
+  border: 1px solid #cbb49c !important;
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
 }
 
 html.light input::placeholder,
 html.light textarea::placeholder {
-  color: #64748b !important;
+  color: #796151 !important;
   opacity: 1 !important;
 }
 
 html.light input:focus,
 html.light textarea:focus,
 html.light select:focus {
-  border-color: #059669 !important;
+  border-color: #824727 !important;
   outline: none !important;
-  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.2) !important;
+  box-shadow: 0 0 0 2px rgba(137, 75, 40, 0.2) !important;
 }
 
 /* Dropdown Menus & Modals in Light Mode */
 html.light .shadow-2xl,
 html.light .shadow-xl {
   box-shadow:
-    0 10px 25px -5px rgba(15, 23, 42, 0.1),
-    0 8px 10px -6px rgba(15, 23, 42, 0.1) !important;
+    0 10px 25px -5px rgba(85, 51, 30, 0.1),
+    0 8px 10px -6px rgba(85, 51, 30, 0.1) !important;
 }
 
 html.light code {
-  background-color: #f1f5f9 !important;
-  color: #059669 !important;
+  background-color: var(--bg-panel2) !important;
+  color: #824727 !important;
 }
 
 .mono {
@@ -189,12 +189,12 @@ html.light .bg-fade {
   background:
     radial-gradient(
       60% 50% at 70% 0%,
-      rgba(5, 150, 105, 0.08),
+      rgba(137, 75, 40, 0.08),
       transparent 60%
     ),
     radial-gradient(
       40% 40% at 10% 30%,
-      rgba(5, 150, 105, 0.05),
+      rgba(137, 75, 40, 0.05),
       transparent 60%
     );
 }
@@ -205,8 +205,8 @@ html.light .bg-fade {
 }
 
 html.light ::selection {
-  background: rgba(5, 150, 105, 0.2);
-  color: #0f172a;
+  background: rgba(137, 75, 40, 0.2);
+  color: #302018;
 }
 
 :focus-visible {
@@ -215,7 +215,7 @@ html.light ::selection {
 }
 
 html.light :focus-visible {
-  outline: 2px solid #059669;
+  outline: 2px solid #824727;
 }
 
 /* Thin, unobtrusive scrollbar */
@@ -236,12 +236,12 @@ html.light :focus-visible {
 }
 
 html.light ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-color: #f8fafc;
+  background: #cbb49c;
+  border-color: #f4ecdf;
 }
 
 html.light ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #a67d5e;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -290,7 +290,7 @@ button:disabled {
   opacity: 0.6;
 }
 html.light .text-mint {
-  color: #046749 !important;
+  color: #773f22 !important;
 }
 html.light .text-amber {
   color: #92400e !important;
@@ -300,15 +300,15 @@ html.light .text-rose {
 }
 html.light button.bg-mint,
 html.light .bg-mint {
-  background-color: #047857 !important;
+  background-color: #713d24 !important;
 }
 html.light .primary {
   color: white !important;
 }
 html.light .control[aria-current],
 html.light .control[aria-pressed="true"] {
-  color: #046749 !important;
-  border-color: #047857 !important;
+  color: #773f22 !important;
+  border-color: #713d24 !important;
 }
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -324,10 +324,10 @@ html.light .sheet {
 }
 html.light .control:hover,
 html.light .eyeline {
-  color: #046749;
+  color: #773f22;
 }
 html.light .primary {
-  background: #047857;
+  background: #713d24;
 }
 html.light .control:disabled {
   opacity: 0.75;
