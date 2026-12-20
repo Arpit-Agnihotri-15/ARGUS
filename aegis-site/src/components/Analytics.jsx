@@ -144,6 +144,7 @@ function Trend({ scans, inspect }) {
           <path
             d={line().x(x).y(y).curve(curveMonotoneX)(points)}
             stroke="var(--jade)"
+            pathLength="1"
             strokeWidth="2.5"
             fill="none"
           />

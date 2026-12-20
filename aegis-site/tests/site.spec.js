@@ -68,7 +68,24 @@ for (const width of [375, 820, 1366])
       .getByLabel("Search sender or subject")
       .fill("billing information");
     await page.getByText(/URGENT: Verify/).click();
-    await expect(page.getByText("Evidence record")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Evidence record" }),
+    ).toBeVisible();
+    const stages = page.locator(".layers button");
+    await expect(stages).toHaveCount(6);
+    const positions = await stages.evaluateAll((els) =>
+      els.map((el) => el.offsetTop),
+    );
+    expect(new Set(positions).size).toBe(2);
+    for (let i = 0; i < 6; i++) {
+      await stages.nth(i).click();
+      const detail = page.locator(".layer-detail");
+      await expect(detail).toContainText("M" + i);
+      if (i === 2) await expect(detail).toContainText("Domain registered");
+      if (i % 2) await detail.getByText("Back", { exact: true }).click();
+      else await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
+    }
     if (process.env.REVIEW)
       await page.screenshot({ path: "test-results/details" + width + ".png" });
     expect(
@@ -124,6 +141,7 @@ test("extension contract and clear", async ({ page }) => {
 test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.goto("/");
   await page
+    .getByRole("group", { name: /Illustrative globe/ })
     .getByRole("button", { name: "Payment request", exact: true })
     .click();
   await expect(
@@ -251,3 +269,97 @@ test("phone navigation, motion controls and technology tools", async ({
   await page.getByLabel("Scenario type").selectOption("clean");
   await expect(page.locator("#casestudy details")).toHaveCount(2);
 });
+test("scroll choreography follows the system preference and cleans up on navigation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const pin = page.locator(".pin-spacer");
+  await expect(pin).toHaveCount(1);
+  const words = page.locator(".reading .word");
+  await expect
+    .poll(() =>
+      words.last().evaluate((el) => parseFloat(getComputedStyle(el).opacity)),
+    )
+    .toBeLessThan(0.2);
+  await page
+    .locator(".reading")
+    .evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+  await expect
+    .poll(() =>
+      words.first().evaluate((el) => parseFloat(getComputedStyle(el).opacity)),
+    )
+    .toBeGreaterThan(0.95);
+  await page.locator(".domain-story").evaluate((el) =>
+    window.scrollTo({
+      top: scrollY + el.getBoundingClientRect().top,
+      behavior: "instant",
+    }),
+  );
+  await expect
+    .poll(() =>
+      page
+        .locator(".domain-copy")
+        .evaluate((el) => getComputedStyle(el).position),
+    )
+    .toBe("fixed");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pin).toHaveCount(0);
+  await expect(words.last()).toHaveCSS("opacity", "1");
+  await expect(page.getByLabel("Rotate globe")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(pin).toHaveCount(1);
+  await page.getByRole("button", { name: "Technology", exact: true }).click();
+  await expect(pin).toHaveCount(0);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(pin).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(pin).toHaveCount(0);
+  expect(
+    await page
+      .locator(".headline-line")
+      .evaluateAll((lines) =>
+        lines.every((el) => el.scrollWidth <= el.clientWidth + 1),
+      ),
+  ).toBe(true);
+});
+
+for (const width of [375, 1366])
+  test(
+    "team spotlight and keyboard navigation at " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({
+        reducedMotion: width === 375 ? "reduce" : "no-preference",
+      });
+      await page.goto("/?view=scorecard#team");
+      const team = page.locator("#team");
+      await expect(team).toBeInViewport();
+      const roster = team.locator(".roster button");
+      await expect(roster).toHaveCount(6);
+      for (let i = 0; i < 6; i++) {
+        const button = roster.nth(i);
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        await expect(team.locator("h3")).toHaveText(
+          await button
+            .locator("span")
+            .evaluate((el) => el.firstChild.textContent),
+        );
+      }
+      await page.keyboard.press("ArrowRight");
+      await expect(roster.first()).toBeFocused();
+      await expect(team.locator("h3")).toHaveText("Archit Shrivastava");
+      await page.getByLabel("Previous team member").click();
+      await expect(team.locator("h3")).toHaveText("Neha Gupta");
+      await page.getByLabel("Next team member").click();
+      await expect(team.locator("h3")).toHaveText("Archit Shrivastava");
+      await page.getByLabel("Toggle theme").click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    },
+  );

@@ -263,12 +263,14 @@ export function ThreatDetonationChamber({ initial = 0 }) {
   return (
     <div className="lab">
       <p className="kicker">Phishing simulator · fictional inbox</p>
-      <h2>Would you trust this email?</h2>
+      <h2>
+        Would you trust <em>this email?</em>
+      </h2>
       <p className="lede">
-        Pick a message and make a call. Compare your answer with six example
-        checks.
+        Choose a message. Decide whether to proceed, then see what six checks
+        reveal.
       </p>
-      <div className="samples">
+      <div className="samples grid-flow-dense">
         {titles.map((label, i) => (
           <button
             key={label}
@@ -280,8 +282,14 @@ export function ThreatDetonationChamber({ initial = 0 }) {
               show(0);
             }}
           >
-            <small>0{i + 1}</small>
-            {label}
+            <span>{label}</span>
+            <small aria-hidden="true">
+              {
+                ["Account access", "Bank details", "Invoice file", "Workspace"][
+                  i
+                ]
+              }
+            </small>
           </button>
         ))}
       </div>

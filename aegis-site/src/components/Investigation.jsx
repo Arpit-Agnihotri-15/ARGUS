@@ -1,7 +1,16 @@
 import { tone } from "./Analytics";
 import { useEffect, useState, useRef } from "react";
-import { digest, serialize, labels } from "../evidence.ts";
-export function ExportButton({ scans }) {
+import {
+  digest,
+  serialize,
+  labels,
+  analysis,
+  exportName,
+  interpretation,
+  recommendation,
+  serializeBatch,
+} from "../evidence.ts";
+export function ExportButton({ scans, batch = false }) {
   const [status, set] = useState("");
   return (
     <>
@@ -12,7 +21,7 @@ export function ExportButton({ scans }) {
           try {
             set("Preparing…");
             const pdf = await import("../utils/pdfGenerator.js");
-            await pdf.downloadReport(scans);
+            await pdf.downloadReport(scans, batch);
             set("");
           } catch {
             set("Download failed. Try again.");
@@ -21,6 +30,24 @@ export function ExportButton({ scans }) {
       >
         Download PDF
       </button>
+      {batch && (
+        <button
+          className="control"
+          disabled={!scans.length}
+          onClick={() => {
+            const url = URL.createObjectURL(
+              new Blob([serializeBatch(scans)], { type: "application/json" }),
+            );
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = exportName(scans, true, "json");
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+          }}
+        >
+          Batch JSON
+        </button>
+      )}
       <span role="status">{status}</span>
     </>
   );
@@ -73,7 +100,7 @@ export function Investigation({ scan, onBack, position, total, move }) {
             Close ×
           </button>
         </header>
-        <div className="p-5 sm:p-7 space-y-6">
+        <div className="p-4 sm:p-6 space-y-4">
           {position >= 0 && total > 1 && (
             <div className="flex items-center justify-between text-sm">
               <button
@@ -96,18 +123,7 @@ export function Investigation({ scan, onBack, position, total, move }) {
             </div>
           )}
           <div className="identity">
-            <div
-              className="gauge"
-              style={{
-                "--tone": tone[e.outcome],
-                "--amount": (e.score ?? 0) * 3.6 + "deg",
-              }}
-            >
-              <div>
-                <strong>{e.score ?? "—"}</strong>
-                <small>Trust / 100</small>
-              </div>
-            </div>
+            <TrustRing evidence={e} />
             <div className="min-w-0">
               <h2 id="investigation-title" className="text-xl font-semibold">
                 <bdi>{e.subject || "Subject unavailable"}</bdi>
@@ -116,6 +132,10 @@ export function Investigation({ scan, onBack, position, total, move }) {
                 <bdi>{e.sender || "Sender unavailable"}</bdi>
               </p>
               <p className="caption">
+                {e.score === null
+                  ? "Score unavailable"
+                  : "Higher trust means lower estimated risk"}{" "}
+                ·{" "}
                 {e.timestamp
                   ? new Date(e.timestamp).toLocaleString()
                   : "Time unavailable"}
@@ -131,23 +151,13 @@ export function Investigation({ scan, onBack, position, total, move }) {
               <bdi>{e.reason || "No reason supplied."}</bdi>
             </p>
           </div>
-          <dl className="grid grid-cols-3 gap-2">
-            {Object.entries({ SPF: e.spf, DKIM: e.dkim, DMARC: e.dmarc }).map(
-              ([label, value]) => (
-                <div key={label} className="bg-panel2 p-3 rounded-lg">
-                  <dt className="caption">{label}</dt>
-                  <dd className="text-sm">
-                    <bdi>{value || "Unavailable"}</bdi>
-                  </dd>
-                </div>
-              ),
-            )}
-          </dl>
+          <p className="font-medium">{recommendation(e)}</p>
+          <Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>
             <p className="caption">
-              Bar length shows the relative size of each reported point change.
-              These may explain only part of the score.
+              Bars compare the size of reported point changes. Findings may
+              explain only part of the score.
             </p>
             {!e.findings.length && (
               <p>No findings supplied. This does not establish safety.</p>
@@ -207,6 +217,9 @@ export function Investigation({ scan, onBack, position, total, move }) {
             <div className="flex flex-wrap gap-3">
               <a
                 download="AEGIS-record.json"
+                onClick={(ev) => {
+                  ev.currentTarget.download = exportName([scan], false, "json");
+                }}
                 className="control"
                 href={
                   "data:application/json;charset=utf-8," +
@@ -237,5 +250,221 @@ export function Investigation({ scan, onBack, position, total, move }) {
         </div>
       </article>
     </dialog>
+  );
+}
+
+function TrustRing({ evidence: e }) {
+  const score = e.score;
+  return (
+    <div
+      className="trust-ring"
+      style={{
+        "--ring": score === null ? "var(--text-muted)" : tone[e.outcome],
+      }}
+      role="img"
+      aria-label={
+        score === null ? "Trust unavailable" : "Trust " + score + " out of 100"
+      }
+    >
+      <svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+        <circle
+          cx="60"
+          cy="60"
+          r="55"
+          stroke="currentColor"
+          strokeOpacity=".35"
+          strokeDasharray="1 4.76"
+          strokeWidth="3"
+        />
+        <circle
+          cx="60"
+          cy="60"
+          r="47"
+          stroke="currentColor"
+          strokeOpacity=".12"
+          strokeWidth="8"
+        />
+        {score > 0 && (
+          <circle
+            key={score}
+            cx="60"
+            cy="60"
+            r="47"
+            stroke="var(--ring)"
+            pathLength="100"
+            strokeDasharray={score + " 100"}
+            strokeLinecap="round"
+            transform="rotate(-90 60 60)"
+            strokeWidth="8"
+          />
+        )}
+      </svg>
+      <strong>{score === null ? "—" : +score.toFixed(2)}</strong>
+      <small>Trust / 100</small>
+    </div>
+  );
+}
+
+const symbols = [
+  "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2",
+  "M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6",
+  "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2",
+  "M3 4h18v13H9l-6 4Z M7 9h10M7 13h6",
+  "M5 3l15 9-7 1 4 7-3 2-4-7-5 5Z",
+  "M5 2h9l5 5v15H5Z M14 2v6h5M9 12h6M9 16h6",
+];
+const titles = [
+  "History",
+  "Identity",
+  "Domains",
+  "Language",
+  "Action",
+  "Record",
+];
+function Membranes({ evidence: e, hash }) {
+  const [active, select] = useState(null);
+  const ref = useRef(null);
+  const groups = analysis(e);
+  const g = groups[active];
+  useEffect(() => {
+    if (active === null) return;
+    const el = ref.current;
+    el.showModal();
+    return () => el.close();
+  }, [active]);
+  const address = e.sender || "Sender unavailable";
+  const context = [
+    address,
+    address,
+    e.sender.includes("@") ? e.sender.split("@").pop() : address,
+    e.subject || "Subject unavailable",
+    e.action || "Action unavailable",
+    e.messageId || "Message ID unavailable",
+  ];
+  return (
+    <section className="membranes">
+      <h2 className="text-lg font-semibold">Membrane analysis</h2>
+      <p className="caption mb-3">Select a layer to review the evidence.</p>
+      <div className="layers">
+        {groups.slice(0, 6).map((group, i) => {
+          const n = group.indexes.length;
+          return (
+            <button
+              key={group.id}
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => select(i)}
+            >
+              <span>
+                {group.id}
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  fill="none"
+                  strokeWidth="1.65"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d={symbols[i]} />
+                </svg>
+              </span>
+              <strong>{titles[i]}</strong>
+              <small>
+                {n
+                  ? n + " finding" + (n === 1 ? "" : "s")
+                  : group.detail
+                    ? "Reported"
+                    : i === 5
+                      ? "Local JSON"
+                      : "Unavailable"}
+              </small>
+            </button>
+          );
+        })}
+      </div>
+      {g && (
+        <dialog
+          ref={ref}
+          className="layer-detail"
+          aria-labelledby="layer-title"
+          onCancel={(ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            select(null);
+          }}
+          onClick={(ev) => {
+            if (ev.target === ref.current) select(null);
+          }}
+        >
+          <article className="p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 id="layer-title" className="font-semibold text-lg">
+                {g.id} · {g.name}
+              </h3>
+              <button className="control" onClick={() => select(null)}>
+                Back
+              </button>
+            </div>
+            <p className="text-mint">
+              <bdi>{context[active]}</bdi>
+            </p>
+            {active === 1 && (
+              <dl className="grid grid-cols-3 gap-2">
+                {Object.entries({
+                  SPF: e.spf,
+                  DKIM: e.dkim,
+                  DMARC: e.dmarc,
+                }).map(([k, v]) => (
+                  <div className="bg-panel2 rounded-lg p-2" key={k}>
+                    <dt className="caption">{k}</dt>
+                    <dd>
+                      <bdi>{v || "Unavailable"}</bdi>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {active === 4 && (
+              <p>
+                <strong>{e.decision || "Decision unavailable"}</strong> ·{" "}
+                <bdi>{e.reason || "No reason supplied."}</bdi>
+              </p>
+            )}
+            {active === 5 && (
+              <>
+                <p>
+                  {e.source} · {e.timestamp || "Time unavailable"} ·{" "}
+                  {e.findings.length} findings
+                </p>
+                <code className="block break-all">
+                  {hash || "Calculating…"}
+                </code>
+              </>
+            )}
+            {g.indexes.map((j) => {
+              const f = e.findings[j];
+              return (
+                <div className="border-t border-line pt-3" key={j}>
+                  <strong>
+                    <bdi>{f.category}</bdi> ·{" "}
+                    {f.delta === null ? "Points unavailable" : f.delta + " pts"}
+                  </strong>
+                  <p>
+                    <bdi>{f.label}</bdi>
+                  </p>
+                </div>
+              );
+            })}
+            <p className="bg-panel2 rounded-lg p-3">{interpretation(e, g)}</p>
+            <p className="caption">
+              Grouped from reported categories by the dashboard.
+            </p>
+          </article>
+        </dialog>
+      )}
+    </section>
   );
 }

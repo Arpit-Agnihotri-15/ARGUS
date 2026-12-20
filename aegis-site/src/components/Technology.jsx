@@ -1,3 +1,4 @@
+import { SectionMotion, Signal } from "./SectionMotion";
 import { useState } from "react";
 import { InteractiveAiCharts } from "./InteractiveAiCharts";
 import { MembraneTopologyChart } from "./MembraneTopologyChart";
@@ -14,13 +15,27 @@ export default function Technology() {
       : "pipeline",
   );
   return (
-    <div className="page guide tech">
-      <p className="kicker">Technology lab</p>
-      <h1>How the checks work</h1>
-      <p>
-        Try the examples with fictional messages. Scores here use sample rules.
-        Your extension settings and real scans stay separate.
-      </p>
+    <SectionMotion className="page guide tech">
+      <div className="tech-head">
+        <div>
+          <p className="kicker">Technology lab</p>
+          <h1 data-enter className="display max-w-5xl">
+            <span>
+              <b data-line>How the checks </b>
+            </span>
+            <span>
+              <em data-line>work.</em>
+            </span>
+          </h1>
+        </div>
+        <div className="tech-side" data-enter="right">
+          <Signal active={Object.keys(tools).indexOf(tool)} />
+          <p>
+            Trace a fictional email, test a message or change the scoring
+            threshold. The lab leaves your real scans and settings untouched.
+          </p>
+        </div>
+      </div>
       <nav aria-label="Technology sections" className="tools">
         {Object.entries(tools).map(([id, name], i) => (
           <button
@@ -30,7 +45,10 @@ export default function Technology() {
             aria-pressed={tool === id}
             onClick={() => choose(id)}
           >
-            <small aria-hidden="true">0{i + 1}</small> {name}
+            <span aria-hidden="true" className="tool-mark">
+              {["⇢", "∑", "∿", "±"][i]}
+            </span>{" "}
+            {name}
           </button>
         ))}
       </nav>
@@ -38,6 +56,6 @@ export default function Technology() {
         <MembraneTopologyChart />
       </section>
       <InteractiveAiCharts tool={tool} />
-    </div>
+    </SectionMotion>
   );
 }

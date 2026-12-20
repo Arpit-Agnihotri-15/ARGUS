@@ -39,6 +39,12 @@ The optional authentication and identity fields need confirmation against the ex
 
 The tab holds up to 250 normalized records, with 512 UTF-16 code units per text field and 100 findings per record. Switching pages retains memory. Reload or clear to discard. Resuming may fetch previous records. Old localStorage history is excluded. Use Delete old history on the dashboard to erase it. Theme is stored locally. QR shares only the dashboard URL. PDFs and JSON can contain private data.
 
+### Investigation exports
+
+Batch JSON and the dashboard PDF follow the current filters. The JSON selection (`aegis.selection.v1`) contains a UTC export time, outcome counts, the mean of available trust scores and the selected records. Each `aegis.scan.v2` record preserves the normalized scan fields. Empty strings, null numbers and UNKNOWN classifications indicate missing or invalid values. Zero is a valid score or point change.
+
+The dashboard associates explicit M0 through M5 prefixes and recognized finding categories with the corresponding membrane. Each `dashboardGrouping[].findingIndexes` list points into the record's zero-based `findings` array. Unmatched findings appear under Other. Coverage counts records with mapped findings or supplied authentication or action fields. These counts cannot establish which extension checks ran. M5 also links to the locally generated evidence record.
+
 The single-record JSON download contains exactly the UTF-8 bytes used for the displayed SHA-256 checksum. Compare with Get-FileHash on Windows or sha256sum on Linux. The digest identifies this normalized snapshot only. It cannot establish authenticity, custody or original email integrity. PDF reports use Unicode escapes and may wrap long fields.
 
 ## Athena
@@ -64,3 +70,5 @@ For a detection study, publish the extension revision, labeled held-out sample c
 The globe uses public/earth.bin, a compact sample of Natural Earth land polygons from world-atlas 2.0.2 (land-110m). Each point is a signed little-endian 16-bit longitude and latitude pair in hundredths of a degree. The sample messages are illustrations. They do not represent network traffic. See public/world-atlas-LICENSE.txt for the data package license.
 
 Manrope Latin is served locally from public/fonts under its included license. Animation pauses for background tabs and offscreen globes. The initial rotation setting follows reduced-motion preferences and can be toggled on the globe.
+
+The homepage loads GSAP ScrollTrigger with the home route. Geist headings use the locally bundled font and its license in public/fonts/geist. The scroll effects follow the system motion preference.

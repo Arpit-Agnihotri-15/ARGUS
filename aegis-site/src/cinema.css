@@ -1,0 +1,394 @@
+@font-face {
+  font-family: Geist;
+  src: url("/fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+h1,
+h2,
+h3,
+.reading,
+.ticker,
+.brand {
+  font-family: Geist, system-ui, sans-serif;
+}
+.story {
+  overflow-x: clip;
+}
+.hero {
+  background:
+    radial-gradient(ellipse at 72% 52%, #11746888, transparent 47%),
+    radial-gradient(ellipse at 64% 130%, #283f7288, transparent 60%),
+    linear-gradient(130deg, #020909, #071821 75%, #062a31);
+}
+.streaks {
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  opacity: 0.48;
+  background:
+    repeating-linear-gradient(
+      126deg,
+      transparent 0 70px,
+      #76eacd20 71px,
+      transparent 72px 140px
+    ),
+    linear-gradient(
+      126deg,
+      transparent 48%,
+      #42e9d330 53%,
+      transparent 53.1% 67%,
+      #4490ff23 67.1%,
+      transparent 80%
+    );
+  mask-image: linear-gradient(90deg, transparent 22%, black 68%, transparent);
+}
+.hero-inner {
+  min-height: min(82svh, 960px);
+  position: relative;
+}
+.headline-line {
+  display: block;
+  overflow: hidden;
+  padding: 0 0.06em 0.09em;
+  margin: 0 -0.06em -0.09em;
+  white-space: nowrap;
+}
+.headline-line b {
+  display: block;
+  font-weight: 640;
+}
+.intro h1 {
+  font-size: clamp(48px, 6.85vw, 96px);
+  letter-spacing: -0.055em;
+}
+.intro h1 em {
+  display: block;
+  line-height: 1.23;
+  letter-spacing: -0.054em;
+}
+.hero-actions .primary,
+.invite .primary {
+  border-radius: 10px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 13px),
+    calc(100% - 13px) 100%,
+    0 100%
+  );
+  transition:
+    background 0.3s,
+    transform 0.3s;
+}
+.hero-actions .primary:hover,
+.invite .primary:hover {
+  transform: translateY(-3px);
+}
+.hero-actions .outline-action {
+  border-radius: 10px;
+}
+.hero-meta {
+  position: relative;
+}
+.ticker {
+  overflow: hidden;
+  border-bottom: 1px solid var(--edge);
+  background: var(--surface);
+  padding: 20px 0;
+  user-select: none;
+}
+.ticker-track,
+.ticker-track span {
+  display: flex;
+  gap: clamp(20px, 3vw, 55px);
+  width: max-content;
+  align-items: center;
+}
+.ticker-track {
+  font-size: clamp(18px, 2.2vw, 38px);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  color: var(--quiet);
+}
+.ticker i {
+  width: 0.52em;
+  height: 0.52em;
+  background: var(--accent);
+  clip-path: polygon(
+    50% 0,
+    64% 36%,
+    100% 50%,
+    64% 64%,
+    50% 100%,
+    36% 64%,
+    0 50%,
+    36% 36%
+  );
+}
+.journey {
+  padding-block: clamp(80px, 11vw, 180px);
+  gap: clamp(80px, 10vw, 165px);
+}
+.reading {
+  max-width: 19em;
+  margin: auto;
+  text-align: center;
+  font-size: clamp(33px, 4.8vw, 72px);
+  font-weight: 520;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.reading svg {
+  display: inline-block;
+  width: 1.62em;
+  vertical-align: middle;
+  color: var(--accent);
+}
+.reading .word:nth-last-child(-n + 3) {
+  color: var(--accent);
+}
+.domain-story {
+  align-items: start;
+}
+.domain-tools {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+.glyph-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: linear-gradient(125deg, var(--halo), var(--surface));
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+}
+.glyph-compare div {
+  display: grid;
+  justify-items: center;
+  padding: 22px 0;
+  color: var(--quiet);
+  font: 13px monospace;
+}
+.glyph-compare div + div {
+  border-left: 1px solid var(--edge);
+}
+.glyph-compare strong {
+  font: 550 clamp(86px, 11vw, 145px)/1.2 Geist;
+  color: var(--accent);
+}
+.glyph-compare div + div strong {
+  color: var(--coral);
+}
+.samples button small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  margin: 6px 0 0;
+  color: var(--quiet);
+}
+.samples button {
+  overflow: hidden;
+  position: relative;
+}
+.samples button:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: var(--accent);
+  transition: transform 0.42s;
+}
+.samples button:is([aria-pressed="true"], :hover, :focus-visible):after {
+  transform: scaleX(1);
+}
+@media (min-width: 961px) {
+  .samples {
+    display: flex;
+  }
+  .samples button {
+    flex: 1 1 0;
+    transition:
+      flex-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
+      background 0.3s,
+      border-color 0.3s;
+  }
+  .samples button:is(:focus-visible, :hover, [aria-pressed="true"]) {
+    flex-grow: 1.55;
+  }
+  .samples:has(button:hover) button:not(:hover) {
+    flex-grow: 1;
+  }
+}
+@media (max-width: 980px) {
+  .hero-inner {
+    min-height: auto;
+  }
+  .intro h1 {
+    font-size: 6.8vw;
+  }
+}
+@media (max-width: 767px) {
+  .intro h1 {
+    font-size: clamp(42px, 12.8vw, 79px);
+  }
+  .hero-inner {
+    gap: 12px;
+  }
+  .ticker {
+    padding-block: 14px;
+  }
+  .intro .lede {
+    line-height: 1.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .samples button {
+    flex-grow: 1 !important;
+  }
+  .hero-actions .primary:hover,
+  .invite .primary:hover {
+    transform: none;
+  }
+}
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0.3;
+    transform: translateY(16px);
+  }
+  14%,
+  86% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0.55;
+    transform: translateY(-12px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mast nav .nav-link:before {
+    position: absolute;
+    content: "";
+    inset: auto 20% 3px;
+    height: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform 0.28s;
+    transform-origin: left;
+  }
+  .mast nav .nav-link:is(:hover, :focus-visible):before {
+    transform: scaleX(1);
+  }
+  .mast .theme-toggle:hover {
+    transform: rotate(18deg);
+  }
+  .dashboard .trend path:last-child {
+    stroke-dasharray: 1;
+    animation: chart-draw 1s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+  }
+  .dashboard .analysis-bar i,
+  .impact i {
+    transform-origin: left;
+    animation: bar-grow 0.6s ease-out both;
+    transition: width 0.32s ease;
+  }
+  .dashboard .outcomes path {
+    transform-origin: center;
+    transition:
+      transform 0.3s,
+      opacity 0.24s;
+  }
+  .dashboard .outcomes path:hover {
+    transform: scale(1.055);
+  }
+  .checks details summary b {
+    transition: color 0.34s;
+  }
+  .inspector .identity,
+  .inspector .decision,
+  .inspector dl,
+  .guide .jump a,
+  .tools button,
+  .metrics > div {
+    animation: panel-in 0.5s ease-out both;
+  }
+  .inspector .decision,
+  .guide .jump a:nth-child(2),
+  .tools button:nth-child(2),
+  .metrics > div:nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .inspector dl,
+  .guide .jump a:nth-child(3),
+  .tools button:nth-child(3),
+  .metrics > div:nth-child(3) {
+    animation-delay: 0.12s;
+  }
+  .guide .jump a:nth-child(n + 4),
+  .tools button:nth-child(4),
+  .metrics > div:nth-child(4) {
+    animation-delay: 0.18s;
+  }
+  @supports (animation-timeline: scroll()) {
+    .mast:after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, #38bea7, var(--accent));
+      transform-origin: left;
+      animation: bar-grow linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .project #help li,
+    .project #team .sheet,
+    .guide #pipeline > div > div,
+    .lab-panels > section > div,
+    .dashboard .scan-row {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { ErrorBoundary } from "./Boundary";
 import { useBridge } from "./useBridge";
 import { Navbar } from "./components/Navbar";
-import { Home } from "./components/Home";
+const Home = lazy(() =>
+  import("./components/Home").then((m) => ({ default: m.Home })),
+);
 const Dashboard = lazy(() =>
   import("./components/SocDashboard").then((m) => ({
     default: m.SocDashboard,
@@ -73,7 +75,11 @@ export default function App() {
         theme={theme}
         setTheme={change}
       />
-      <main id="main" tabIndex={-1} className="flex-1">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="flex-1 w-full max-w-full overflow-x-clip"
+      >
         <ErrorBoundary key={view}>
           <Suspense
             fallback={

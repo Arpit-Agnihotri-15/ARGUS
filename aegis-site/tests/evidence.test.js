@@ -65,3 +65,38 @@ test("JSON checksum and PDF match, Unicode survives as an escape", async () => {
   assert.match(pdf, /UNKNOWN/);
   assert.doesNotMatch(pdf, /SAFE_INBOX|ALLOWED|tamper-proof/i);
 });
+import { analysis, serializeBatch } from "../src/evidence.ts";
+test("membrane references preserve unknown checks and zero trust", () => {
+  const s = scan({
+    score: 0,
+    summary: {
+      "M0 history": [{ label: "known" }],
+      Lookalike: [{ label: "different" }],
+      Attachment: [{ label: "file" }],
+    },
+  });
+  const groups = analysis(s.evidence);
+  assert.deepEqual(
+    groups.filter((g) => g.indexes.length).map((g) => g.id),
+    ["M0", "M2", "Other"],
+  );
+  const batch = JSON.parse(serializeBatch([s, scan({})]));
+  assert.equal(batch.summary.meanTrust, 0);
+  assert.equal(batch.summary.scored, 1);
+  assert.deepEqual(batch.records[0], JSON.parse(serialize(s)));
+});
+
+import { exportName, interpretation } from "../src/evidence.ts";
+test("download names separate scope and source without leaking sender or subject", () => {
+  const rows = [scan({ outcome: "QUARANTINE" })];
+  const name = exportName(rows, false, "pdf");
+  assert.match(name, /^AEGIS-Extension-QUARANTINE-.*\.pdf$/);
+  assert.notEqual(name, exportName(rows, false, "pdf"));
+  assert.doesNotMatch(name, /Invoice|student/);
+  assert.match(exportName(rows, true, "json"), /selection-1-.*\.json$/);
+});
+test("specific advice follows supplied evidence", () => {
+  const e = scan({ summary: { Urgency: [{ label: "act now" }] } }).evidence;
+  assert.match(interpretation(e, analysis(e)[3]), /deadline/);
+  assert.match(interpretation(e, analysis(e)[2]), /No domain/);
+});
