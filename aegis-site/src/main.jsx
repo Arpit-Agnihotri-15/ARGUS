@@ -14,3 +14,5 @@ import "./analytics.css";
 import "./experience.css";
 
 import "./cinema.css";
+
+import "./chapters.css";

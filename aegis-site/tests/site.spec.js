@@ -309,3 +309,40 @@ test("scroll choreography follows the system preference and cleans up on navigat
       ),
   ).toBe(true);
 });
+
+for (const width of [375, 1366])
+  test(
+    "team spotlight and keyboard navigation at " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({
+        reducedMotion: width === 375 ? "reduce" : "no-preference",
+      });
+      await page.goto("/?view=scorecard#team");
+      const team = page.locator("#team");
+      await expect(team).toBeInViewport();
+      const roster = team.locator(".roster button");
+      await expect(roster).toHaveCount(6);
+      for (let i = 0; i < 6; i++) {
+        const button = roster.nth(i);
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        await expect(team.locator("h3")).toHaveText(
+          await button
+            .locator("span")
+            .evaluate((el) => el.firstChild.textContent),
+        );
+      }
+      await page.keyboard.press("ArrowRight");
+      await expect(roster.first()).toBeFocused();
+      await expect(team.locator("h3")).toHaveText("Archit Shrivastava");
+      await page.getByLabel("Previous team member").click();
+      await expect(team.locator("h3")).toHaveText("Neha Gupta");
+      await page.getByLabel("Next team member").click();
+      await expect(team.locator("h3")).toHaveText("Archit Shrivastava");
+      await page.getByLabel("Toggle theme").click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    },
+  );

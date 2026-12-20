@@ -107,7 +107,7 @@ export function Home({ navigate, status }) {
             <h2>
               Same shape.
               <br />
-              Different letter.
+              <em>Different letter.</em>
             </h2>
             <p className="lede">
               A Cyrillic “а” can look just like a Latin “a”. Compare the
@@ -138,7 +138,9 @@ export function Home({ navigate, status }) {
         <section className="invite">
           <div>
             <p className="kicker">Security dashboard</p>
-            <h2>See the story across your inbox.</h2>
+            <h2>
+              See the patterns <em>in your inbox.</em>
+            </h2>
           </div>
           <button className="primary" onClick={() => navigate("dashboard")}>
             Open dashboard <span>↗</span>

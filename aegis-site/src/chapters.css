@@ -1,0 +1,555 @@
+/* Contextual accents stay separate from severity colors. */
+.tech,
+.dashboard,
+.project,
+.journey {
+  --ink: var(--text-main);
+  --shade: var(--quiet);
+  --scene: var(--accent);
+}
+.tech {
+  --scene: #86dfff;
+  --accent: var(--scene);
+  --halo: #5dcfff16;
+}
+.dashboard {
+  --scene: #99dfeb;
+}
+.project {
+  --scene: #cdb6ff;
+  --accent: var(--scene);
+  --halo: #a888ff16;
+}
+.light .tech {
+  --scene: #00628a;
+}
+.light .dashboard {
+  --scene: #08607a;
+}
+.light .project {
+  --scene: #6b3aac;
+}
+.project #casestudy,
+.lab {
+  --scene: #ffc783;
+}
+.light .project #casestudy,
+.light .lab {
+  --scene: #92450c;
+}
+.domain-story {
+  --scene: #9adfff;
+}
+.light .domain-story {
+  --scene: #00628a;
+}
+.display,
+.dash-title {
+  margin: 0;
+  letter-spacing: -0.065em;
+  font-weight: 620;
+}
+.guide .display {
+  font-size: clamp(48px, 6.7vw, 96px);
+  line-height: 1.02;
+}
+.display > span {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+}
+[data-line] {
+  display: block;
+  font-weight: inherit;
+}
+.display em,
+.project .sheet h2 em,
+.lab h2 em,
+.invite h2 em,
+.domain-copy em,
+.dash-title em {
+  color: var(--scene);
+  font-weight: 430;
+  font-style: normal;
+}
+.tech-head,
+.project #problem {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 4%;
+  align-items: end;
+}
+.tech-side,
+.project #problem p:last-child {
+  text-align: right;
+  color: var(--quiet);
+  line-height: 1.72;
+  max-width: 440px;
+  justify-self: end;
+}
+.tech-side svg {
+  width: 80%;
+  margin: 0 0 12px auto;
+  display: block;
+  color: var(--scene);
+}
+.signal circle {
+  transition: cx 0.65s cubic-bezier(0.2, 0.8, 0.2, 1);
+  filter: drop-shadow(0 0 8px currentColor);
+}
+.tools {
+  margin: 44px 0 24px;
+}
+.tools .tool-mark {
+  display: inline-block;
+  font: 22px/1 monospace;
+  vertical-align: middle;
+  margin-right: 10px;
+  color: var(--scene);
+}
+.tech .tools button[aria-pressed="true"] {
+  border-color: var(--scene);
+  color: var(--scene);
+  background: var(--halo);
+}
+html.light .tech .tools button[aria-pressed="true"] {
+  color: var(--scene) !important;
+  border-color: var(--scene) !important;
+}
+.tech .tools button:hover .tool-mark {
+  transform: translateX(3px);
+}
+.tech-head h1 em {
+  font-size: 1.21em;
+  line-height: 0.97;
+}
+.tech .kicker {
+  margin-bottom: 14px;
+}
+.dashboard .dash-title {
+  font-size: clamp(36px, 4.45vw, 66px);
+  line-height: 1.14;
+  overflow: hidden;
+  padding-bottom: 0.1em;
+}
+.dashboard .dash-title em {
+  font-size: 0.81em;
+}
+.dashboard .kicker {
+  color: var(--scene);
+}
+.dashboard .charts h2,
+.dashboard .sheet > h2 {
+  font-size: clamp(20px, 1.7vw, 26px);
+}
+.dashboard .metrics > div {
+  position: relative;
+  overflow: hidden;
+}
+.dashboard .metrics > div:after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--scene);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.35s;
+}
+.dashboard .metrics > div:hover:after {
+  transform: scaleX(1);
+}
+.inspector .identity h2 {
+  font-size: clamp(21px, 2.5vw, 32px);
+  line-height: 1.2;
+}
+.project #problem .kicker {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.project #problem {
+  row-gap: 22px;
+}
+.project #problem p:last-child {
+  margin: 0;
+}
+.project .jump {
+  margin: 40px 0 52px;
+}
+.project > .sheet {
+  margin-block: 30px;
+  padding: clamp(24px, 4vw, 62px);
+}
+.project > .sheet h2 {
+  font-size: clamp(32px, 3.8vw, 54px);
+  line-height: 1.14;
+}
+.project #help li:before {
+  font-family: Geist;
+  font-weight: 450;
+  font-size: 32px;
+}
+.project #boundary {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 16px 6%;
+  background: linear-gradient(115deg, var(--halo), transparent);
+  border: 0;
+  box-shadow: none;
+}
+.project #boundary h2 {
+  grid-column: 2;
+  grid-row: 1/3;
+  text-align: right;
+  align-self: center;
+}
+.project #boundary p {
+  margin: 0;
+}
+.project #casestudy .kicker {
+  color: var(--scene);
+}
+.project #coverage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8%;
+  align-items: start;
+}
+.project #coverage #roadmap {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+.project #coverage p:last-child {
+  grid-column: 2;
+  grid-row: 2/4;
+}
+.project #coverage :is(#roadmap, p:last-child) {
+  text-align: right;
+}
+.spotlight {
+  padding-top: clamp(42px, 6vw, 90px);
+  --beam: hsl(var(--hue) 83% 77%);
+  --tint: hsl(var(--hue) 85% 62% / 0.15);
+}
+.light .spotlight {
+  --beam: hsl(var(--hue) 78% 29%);
+}
+.spot-top,
+.person-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.spot-top {
+  flex-wrap: wrap;
+  margin-bottom: 36px;
+}
+.spot-top h2 {
+  font: 600 clamp(46px, 7.2vw, 108px)/1 Geist;
+  letter-spacing: -0.07em;
+}
+.spot-top em {
+  color: var(--beam);
+  font-style: normal;
+  font-weight: 420;
+  transition: color 0.45s;
+}
+.person-controls span {
+  font: 14px monospace;
+  color: var(--quiet);
+}
+.person-controls button {
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  font-size: 22px;
+}
+.person-controls button:hover {
+  background: var(--tint);
+  color: var(--beam);
+}
+.cast {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: clamp(24px, 5vw, 78px);
+}
+.person {
+  display: grid;
+  align-content: start;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 50% 26%, var(--tint), transparent 72%),
+    var(--surface);
+}
+.signature {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  height: clamp(245px, 23vw, 335px);
+  overflow: hidden;
+  mask-image: linear-gradient(black 75%, transparent);
+}
+.signature svg {
+  position: absolute;
+  width: 110%;
+  height: 132%;
+  z-index: -1;
+  color: var(--beam);
+}
+.signature span {
+  font: 650 clamp(88px, 10vw, 150px)/1 Geist;
+  letter-spacing: -0.085em;
+  color: var(--beam);
+  text-shadow: 0 6px 28px var(--surface);
+}
+.person-copy {
+  padding: 10px clamp(22px, 3vw, 42px) 32px;
+}
+.project .person-copy p:first-child {
+  color: var(--beam);
+  font-size: 14px;
+  font-weight: 650;
+}
+.project #team .person h3 {
+  font-size: clamp(28px, 3.3vw, 48px);
+  margin: 8px 0 16px;
+  font-weight: 550;
+  line-height: 1.05;
+}
+.roster {
+  display: grid;
+  grid-template-rows: repeat(6, 1fr);
+}
+.roster button {
+  border-block-start: 1px solid var(--edge);
+  padding: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  font: 500 clamp(19px, 2vw, 30px)/1.2 Geist;
+  letter-spacing: -0.035em;
+  color: var(--quiet);
+}
+.roster button:last-child {
+  border-bottom: 1px solid var(--edge);
+}
+.roster small {
+  display: block;
+  margin-top: 6px;
+  font: 500 13px/1.4 Manrope;
+  letter-spacing: 0;
+}
+.roster button b {
+  font: 22px system-ui;
+  opacity: 0.45;
+}
+.roster button[aria-pressed="true"],
+.roster button:hover {
+  color: var(--beam);
+  background: linear-gradient(90deg, var(--tint), transparent);
+}
+.roster button[aria-pressed="true"] b {
+  opacity: 1;
+  transform: rotate(-135deg);
+}
+.lab h2 em,
+.invite h2 em {
+  display: block;
+}
+.lab h2 {
+  font-size: clamp(46px, 6vw, 84px);
+}
+.lab .lede {
+  margin-left: auto;
+  text-align: right;
+  max-width: 460px;
+}
+.invite h2 {
+  font-size: clamp(34px, 4.25vw, 62px);
+}
+@media (min-width: 961px) {
+  .lab {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    align-items: end;
+  }
+  .lab > * {
+    grid-column: 1/-1;
+  }
+  .lab h2 {
+    grid-column: 1;
+    margin-bottom: 32px;
+  }
+  .lab .lede {
+    grid-column: 2;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .roster button b,
+  .roster button span,
+  .tool-mark {
+    transition: transform 0.32s ease;
+  }
+  .roster button:hover span,
+  .roster button[aria-pressed="true"] span {
+    transform: translateX(6px);
+  }
+  .signal path {
+    stroke-dasharray: 550;
+    animation: trace-wave 1.35s cubic-bezier(0.2, 0.75, 0.3, 1) both;
+  }
+  @keyframes trace-wave {
+    from {
+      stroke-dashoffset: 550;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .domain-copy h2 em,
+    .lab h2 em,
+    .invite h2 em {
+      display: block;
+      animation: slide-copy linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 36%;
+    }
+    @keyframes slide-copy {
+      from {
+        transform: translateX(8%);
+        opacity: 0.42;
+      }
+      to {
+        transform: none;
+        opacity: 1;
+      }
+    }
+  }
+}
+@media (max-width: 940px) {
+  .cast {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .roster button {
+    padding: 10px;
+  }
+  .roster small {
+    font-size: 12px;
+  }
+  .tools button.control {
+    padding: 12px 7px;
+  }
+  .tools .tool-mark {
+    margin-right: 3px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 740px) {
+  .cast,
+  .tech-head,
+  .project #problem,
+  .project #boundary,
+  .project #coverage {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+  }
+  .tech-side,
+  .project #problem p:last-child {
+    font-size: 15px;
+    align-self: end;
+  }
+  .tech-side svg {
+    width: 48%;
+    margin-bottom: 4px;
+  }
+  .project #coverage #roadmap {
+    margin-top: 24px;
+  }
+  .project #coverage p,
+  .project #problem h1 {
+    margin: 0;
+  }
+  .project #boundary h2 {
+    align-self: stretch;
+  }
+  .spot-top {
+    margin-bottom: 20px;
+  }
+  .signature {
+    height: 160px;
+  }
+  .signature span {
+    font-size: 80px;
+  }
+  .project .person-copy p {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .roster {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .roster button {
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    font-size: 15px;
+    min-height: 56px;
+  }
+  .roster small,
+  .roster b {
+    display: none;
+  }
+  .person-controls button {
+    width: 40px;
+    height: 40px;
+  }
+  .person-controls {
+    gap: 10px;
+  }
+  .lab .lede {
+    font-size: 15px;
+    margin-top: 18px;
+  }
+  .guide .display {
+    font-size: clamp(40px, 10.5vw, 62px);
+  }
+}
+
+.mobile-domain {
+  display: none;
+}
+#demo {
+  scroll-margin-top: 124px;
+}
+.signal circle {
+  transition:
+    cx 0.6s ease,
+    cy 0.6s ease;
+}
+@media (max-width: 740px) {
+  .mobile-domain {
+    display: inline;
+  }
+  .person-copy {
+    min-height: 228px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roster button:hover span,
+  .tools button:hover .tool-mark {
+    transform: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { SectionMotion } from "./SectionMotion";
 import { useState, useEffect } from "react";
 import { examples } from "../demo.js";
 import { labels, readScans, merge } from "../evidence.ts";
@@ -50,7 +51,7 @@ function History({ scans }) {
             <path d="m8 16 20 15 20-15" />
           </svg>
         </div>
-        <h2>Waiting for the first scan</h2>
+        <h2 data-enter="right">Waiting for the first scan</h2>
         <p className="text-muted mt-2">
           Open an email in Gmail or Outlook Web with the extension enabled in
           this browser profile. You can also explore six sample messages.
@@ -213,7 +214,7 @@ function Share() {
 }
 export function SocDashboard({ bridge, demo, setDemo }) {
   return (
-    <div className="page dashboard space-y-4">
+    <SectionMotion className="page dashboard space-y-4">
       <div className="flex flex-wrap justify-between gap-4 items-center">
         <div>
           <p className="kicker mb-1">
@@ -221,8 +222,10 @@ export function SocDashboard({ bridge, demo, setDemo }) {
               ? "Simulation · Six fictional messages"
               : "Extension · Tab history"}
           </p>
-          <h1 className="text-3xl font-semibold dash-title">
-            Security dashboard
+          <h1 className="dash-title max-w-5xl" data-enter>
+            <span data-line>
+              Security <em>dashboard</em>
+            </span>
           </h1>
         </div>
         <button className="primary" onClick={() => setDemo(!demo)}>
@@ -264,6 +267,6 @@ export function SocDashboard({ bridge, demo, setDemo }) {
         scans={demo ? samples : bridge.scans}
       />
       <Share />
-    </div>
+    </SectionMotion>
   );
 }
