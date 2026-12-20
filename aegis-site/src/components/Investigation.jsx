@@ -338,7 +338,11 @@ function Membranes({ evidence: e, hash }) {
     address,
     e.sender.includes("@") ? e.sender.split("@").pop() : address,
     e.subject || "Subject unavailable",
-    e.action || "Action unavailable",
+    e.actions.length
+      ? e.actions.length +
+        " requested action" +
+        (e.actions.length === 1 ? "" : "s")
+      : e.action || "Action unavailable",
     e.messageId || "Message ID unavailable",
   ];
   return (
@@ -373,13 +377,15 @@ function Membranes({ evidence: e, hash }) {
               </span>
               <strong>{titles[i]}</strong>
               <small>
-                {n
-                  ? n + " finding" + (n === 1 ? "" : "s")
-                  : group.detail
-                    ? "Reported"
-                    : i === 5
-                      ? "Local JSON"
-                      : "Unavailable"}
+                {i === 1 && group.detail === "DNS only"
+                  ? "DNS only"
+                  : n
+                    ? n + " finding" + (n === 1 ? "" : "s")
+                    : group.detail
+                      ? "Reported"
+                      : i === 5
+                        ? "Local JSON"
+                        : "Unavailable"}
               </small>
             </button>
           );
@@ -412,22 +418,67 @@ function Membranes({ evidence: e, hash }) {
               <bdi>{context[active]}</bdi>
             </p>
             {active === 1 && (
-              <dl className="grid grid-cols-3 gap-2">
-                {Object.entries({
-                  SPF: e.spf,
-                  DKIM: e.dkim,
-                  DMARC: e.dmarc,
-                }).map(([k, v]) => (
-                  <div className="bg-panel2 rounded-lg p-2" key={k}>
-                    <dt className="caption">{k}</dt>
-                    <dd>
-                      <bdi>{v || "Unavailable"}</bdi>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              <>
+                <div>
+                  <h4 className="font-semibold">
+                    Message authentication
+                    {e.provider && (
+                      <>
+                        {" "}
+                        · <bdi>{e.provider}</bdi>
+                      </>
+                    )}
+                  </h4>
+                  {e.authSource && (
+                    <p className="caption">
+                      <bdi>{e.authSource}</bdi>
+                    </p>
+                  )}
+                </div>
+                <AuthRow values={e} />
+                {e.authReason && (
+                  <p>
+                    <bdi>{e.authReason}</bdi>
+                  </p>
+                )}
+                {Object.values(e.domainPolicy).some(Boolean) && (
+                  <>
+                    <h4 className="font-semibold">Domain policy · DNS</h4>
+                    <AuthRow values={e.domainPolicy} />
+                    <p className="caption">
+                      Published DNS records describe the domain. Only the
+                      message results above describe this email.
+                    </p>
+                  </>
+                )}
+              </>
             )}
-            {active === 4 && (
+            {[0, 2, 3].includes(active) && g.detail && <p>{g.detail}</p>}
+            {active === 4 &&
+              e.actions.map((a, i) => (
+                <section className="bg-panel2 p-3 rounded-lg space-y-2" key={i}>
+                  <h4 className="font-semibold">
+                    <bdi>{a.label || "Request"}</bdi> ·{" "}
+                    <bdi>{a.decision || "Decision unavailable"}</bdi>
+                  </h4>
+                  <p>
+                    <bdi>{a.reason}</bdi>
+                  </p>
+                  {a.coverage !== null && (
+                    <p className="caption">Evidence coverage {a.coverage}%</p>
+                  )}
+                  {a.steps.length > 0 && (
+                    <ol className="list-decimal pl-4">
+                      {a.steps.map((step, j) => (
+                        <li key={j}>
+                          <bdi>{step}</bdi>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              ))}
+            {active === 4 && !e.actions.length && (
               <p>
                 <strong>{e.decision || "Decision unavailable"}</strong> ·{" "}
                 <bdi>{e.reason || "No reason supplied."}</bdi>
@@ -466,5 +517,28 @@ function Membranes({ evidence: e, hash }) {
         </dialog>
       )}
     </section>
+  );
+}
+
+function AuthRow({ values }) {
+  return (
+    <dl className="grid grid-cols-3 gap-2">
+      {["spf", "dkim", "dmarc"].map((key) => {
+        const value = values[key];
+        const tint = /^pass$/i.test(value)
+          ? "var(--jade)"
+          : /^(fail|softfail)$/i.test(value)
+            ? "var(--coral)"
+            : "inherit";
+        return (
+          <div className="bg-panel2 rounded-lg p-2" key={key}>
+            <dt className="caption">{key.toUpperCase()}</dt>
+            <dd style={{ color: tint }} className="font-semibold">
+              <bdi>{value || "Unavailable"}</bdi>
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

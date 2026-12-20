@@ -14,7 +14,48 @@ function field(v: unknown) {
 function normalize(value: unknown, address = "", demo = false) {
   const data = row(value),
     action = row(data.actionAssurance),
-    auth = row(data.authentication);
+    auth = row(data.authentication),
+    provider = row(data.messageAuthentication),
+    stats = row(data.stats);
+  const available =
+    typeof provider.available === "boolean"
+      ? provider.available
+      : stats.messageAuthAvailable;
+  function result(key: "spf" | "dkim" | "dmarc", stat: string) {
+    if (available === false) return "";
+    const values = [provider[key], stats[stat], auth[key]]
+      .map(field)
+      .filter(Boolean);
+    return (
+      values.find((v) => !/^(unknown|unavailable)$/i.test(v)) || values[0] || ""
+    );
+  }
+  const count = (n: unknown) =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
+
+  const actions = (Array.isArray(action.actions) ? action.actions : [])
+    .slice(0, 16)
+    .map(row)
+    .map((item) => {
+      const coverage = count(item.evidenceCoveragePercent);
+      return {
+        id: field(item.id),
+        label: field(item.label) || field(item.id),
+        decision: field(item.decision),
+        reason: field(item.reason),
+        impact: field(item.impact),
+        coverage: coverage !== null && coverage <= 100 ? coverage : null,
+        steps: Array.isArray(item.verificationSteps)
+          ? item.verificationSteps.slice(0, 8).map(field).filter(Boolean)
+          : [],
+      };
+    })
+    .filter((item) => item.label || item.decision);
+  const decision =
+    field(action.summaryDecision) ||
+    field(action.decision) ||
+    (actions.length === 1 ? actions[0].decision : "");
+  const primary = actions.find((item) => item.decision === decision);
   const sender =
     field(data.email) || field(data.sender) || address.slice(0, 512);
   const subject = field(data.subject) || field(data.subjectKey);
@@ -63,12 +104,37 @@ function normalize(value: unknown, address = "", demo = false) {
     subject,
     outcome,
     score,
-    action: field(action.requestedAction),
-    decision: field(action.decision),
-    reason: field(action.reason),
-    spf: field(auth.spf),
-    dkim: field(auth.dkim),
-    dmarc: field(auth.dmarc),
+    actions,
+    action:
+      primary?.label ||
+      field(action.requestedAction) ||
+      (actions.length ? actions.length + " requests" : ""),
+    decision,
+    reason: primary?.reason || field(action.reason),
+    spf: result("spf", "messageSpfStatus"),
+    dkim: result("dkim", "messageDkimStatus"),
+    dmarc: result("dmarc", "messageDmarcStatus"),
+    provider: field(provider.provider) || field(stats.messageAuthProvider),
+    authSource: field(provider.source) || field(stats.messageAuthSource),
+    authReason: available === false ? field(provider.reason) : "",
+    domainPolicy: {
+      spf: field(stats.spfStatus),
+      dkim: field(stats.dkimStatus),
+      dmarc: field(stats.dmarcStatus),
+    },
+    knownContact:
+      typeof data.isKnownContact === "boolean" ? data.isKnownContact : null,
+    firstSeenDays: count(stats.senderFirstSeenDays),
+    domainAgeDays: count(stats.senderDomainAgeDays ?? stats.domainAgeDays),
+    linksScanned: count(stats.linksScanned),
+    riskyLinks: count(stats.riskyLinks),
+    languageRisk:
+      stats.aiAvailable !== false &&
+      typeof stats.aiProbabilityPercent === "number" &&
+      stats.aiProbabilityPercent >= 0 &&
+      stats.aiProbabilityPercent <= 100
+        ? stats.aiProbabilityPercent
+        : null,
     findings,
   };
   const key = JSON.stringify([
@@ -92,8 +158,17 @@ export function readScans(payload: unknown, demo = false) {
     }
   }
   const last = normalize(data.lastScan, "", demo);
-  if (last.evidence.sender || last.evidence.messageId)
-    records.set(last.key, last);
+  // The extension also saves a timestamp-free copy of its newest indexed scan.
+  if (last.evidence.sender || last.evidence.messageId) {
+    const comparable = (e: Scan["evidence"]) =>
+      JSON.stringify({ ...e, sender: e.sender.toLowerCase(), timestamp: "" });
+    const duplicate =
+      !last.evidence.timestamp &&
+      [...records.values()].some(
+        ({ evidence }) => comparable(evidence) === comparable(last.evidence),
+      );
+    if (!duplicate) records.set(last.key, last);
+  }
   return [...records.values()];
 }
 export function merge(history: Scan[], incoming: Scan[]) {
@@ -124,6 +199,7 @@ const stages = [
     "Compare the sender with the reply address.",
     "authentication",
     "sender mismatch",
+    "sender",
     "spf",
     "dkim",
     "dmarc",
@@ -134,11 +210,13 @@ const stages = [
     "lookalike",
     "domain age",
     "domain intelligence",
+    "links",
   ],
   [
     "Language & intent",
     "Look for pressure to skip normal checks.",
     "urgency",
+    "ai",
     "content",
     "language",
   ],
@@ -165,20 +243,59 @@ export function analysis(e: Scan["evidence"]) {
     .map((pair) => pair.join(" "))
     .join(" / ");
   const action = [e.action, e.decision, e.reason].filter(Boolean).join(" | ");
+  const history = [
+    e.knownContact === null
+      ? ""
+      : e.knownContact
+        ? "Known contact"
+        : "Not marked as a known contact",
+    e.firstSeenDays === null
+      ? ""
+      : "First seen " + e.firstSeenDays + " days ago",
+  ]
+    .filter(Boolean)
+    .join(" / ");
+  const domains = [
+    e.domainAgeDays === null ? "" : "Domain age in days: " + e.domainAgeDays,
+    e.linksScanned === null ? "" : "Links scanned: " + e.linksScanned,
+    e.riskyLinks === null ? "" : "Risky links: " + e.riskyLinks,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+  const details = [
+    history,
+    auth || (Object.values(e.domainPolicy).some(Boolean) ? "DNS only" : ""),
+    domains,
+    e.languageRisk === null
+      ? ""
+      : "Language model risk estimate: " + e.languageRisk + "%",
+    action,
+  ];
   const groups = stages.map(([name, hint], i) => ({
     id: i === 6 ? "Other" : "M" + i,
     name,
     hint,
-    detail: i === 1 ? auth : i === 4 ? action : "",
+    detail: details[i] || "",
     indexes: [] as number[],
   }));
-  e.findings.forEach(({ category }, index) => {
+  e.findings.forEach(({ category, label }, index) => {
     const explicit = /^M([0-5])\b/i.exec(category);
-    const i = explicit
-      ? Number(explicit[1])
-      : stages.findIndex((row) =>
-          row.slice(2).includes(category.toLowerCase()),
-        );
+    const i =
+      category === "sender" &&
+      /^Sender domain (registered|is (a likely typosquat|relatively new)|embeds)/i.test(
+        label,
+      )
+        ? 2
+        : category === "platform" &&
+            /^(Sender is trusted|This specific Outlook message was trusted)/.test(
+              label,
+            )
+          ? 0
+          : explicit
+            ? Number(explicit[1])
+            : stages.findIndex((row) =>
+                row.slice(2).includes(category.toLowerCase()),
+              );
     groups[i < 0 ? 6 : i].indexes.push(index);
   });
   return groups.filter((g) => g.id !== "Other" || g.indexes.length);
@@ -188,6 +305,8 @@ export function recommendation(e: Scan["evidence"]) {
     return "Leave links and attachments unopened. Ask your security team to review the message.";
   if (e.outcome === "WARNING_BANNER" || /verify/i.test(e.decision))
     return "Pause before acting. Confirm the request through a contact method you already trust.";
+  if (e.decision === "UNKNOWN")
+    return "The extension could not assess this request. Confirm it independently before acting.";
   if (e.outcome === "UNKNOWN")
     return "No classification supplied. Verify the sender independently before acting.";
   return "Confirm sensitive requests separately, even with a low-risk classification.";
@@ -276,10 +395,17 @@ export function interpretation(
   const categories = g.indexes.map((i) => e.findings[i].category.toLowerCase());
   switch (g.id) {
     case "M0":
-      return g.indexes.length
-        ? "Compare the sender history below with a previous conversation before relying on familiarity."
+      return g.detail || g.indexes.length
+        ? "Compare the sender history with a previous conversation before relying on familiarity."
         : "No sender history was supplied. Compare this exact address with a previous message you trust.";
     case "M1":
+      if ([e.spf, e.dkim, e.dmarc].some((v) => /^(fail|softfail)$/i.test(v)))
+        return "A provider check failed. Verify the sender through a known channel before acting on this message.";
+      if ([e.spf, e.dkim, e.dmarc].every((v) => /^pass$/i.test(v)))
+        return "All three checks passed for this message. Verify sensitive requests separately, even from an authenticated account.";
+      if (!e.spf && !e.dkim && !e.dmarc)
+        return "No message-level results were supplied. Domain policies cannot confirm whether this email passed.";
+
       return categories.includes("sender mismatch")
         ? "The reported sender mismatch could redirect your reply. Start a new message using a saved address."
         : g.detail || g.indexes.length
@@ -290,7 +416,7 @@ export function interpretation(
         ? "The domain contains a reported lookalike. Open the service from a bookmark and compare the spelling character by character."
         : categories.includes("domain age")
           ? "The scan flagged domain age. Check the domain against an independent source before following a link. Age alone cannot establish fraud."
-          : g.indexes.length
+          : g.detail || g.indexes.length
             ? "Compare the reported domains with the organization's published address."
             : "No domain findings were supplied. The address alone cannot establish registration age or reputation.";
     case "M3":
@@ -298,7 +424,7 @@ export function interpretation(
         ? "The wording creates deadline pressure. Check the actual deadline in the official account before responding."
         : categories.includes("content")
           ? "The wording was flagged. Confirm the stated consequences independently before taking action."
-          : g.indexes.length
+          : g.detail || g.indexes.length
             ? "Review the language finding in context before acting."
             : "No language findings were supplied. The subject alone cannot establish the intent of the message.";
     case "M4":

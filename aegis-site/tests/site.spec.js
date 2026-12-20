@@ -363,3 +363,49 @@ for (const width of [375, 1366])
       ).toBeLessThanOrEqual(width);
     },
   );
+
+test("extension provider results and DNS policy are labeled separately", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.chrome = window.chrome || {};
+    window.chrome.runtime = {
+      sendMessage(id, msg, reply) {
+        reply(
+          msg.type === "PING"
+            ? { ok: true }
+            : {
+                ok: true,
+                telemetry: {
+                  lastScan: {
+                    email: "staff@example.org",
+                    subject: "Provider test",
+                    messageAuthentication: {
+                      available: true,
+                      provider: "Gmail",
+                    },
+                    stats: {
+                      messageSpfStatus: "pass",
+                      messageDkimStatus: "pass",
+                      messageDmarcStatus: "pass",
+                      spfStatus: "published",
+                      dkimStatus: "unavailable",
+                      dmarcStatus: "none",
+                    },
+                  },
+                },
+              },
+        );
+      },
+    };
+  });
+  await page.goto("/?view=dashboard");
+  await page.getByText("Provider test").click();
+  await page.locator(".layers button").nth(1).click();
+  const detail = page.locator(".layer-detail");
+  await expect(detail).toContainText("Gmail");
+  await expect(
+    detail.locator("dl").first().getByText("pass", { exact: true }),
+  ).toHaveCount(3);
+  await expect(detail.locator("dl").last()).toContainText("published");
+});
