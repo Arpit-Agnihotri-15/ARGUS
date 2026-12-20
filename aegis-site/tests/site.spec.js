@@ -124,6 +124,7 @@ test("extension contract and clear", async ({ page }) => {
 test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.goto("/");
   await page
+    .getByRole("group", { name: /Illustrative globe/ })
     .getByRole("button", { name: "Payment request", exact: true })
     .click();
   await expect(
@@ -250,4 +251,61 @@ test("phone navigation, motion controls and technology tools", async ({
   await expect(page.locator("#help")).toBeInViewport();
   await page.getByLabel("Scenario type").selectOption("clean");
   await expect(page.locator("#casestudy details")).toHaveCount(2);
+});
+test("scroll choreography follows the system preference and cleans up on navigation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const pin = page.locator(".pin-spacer");
+  await expect(pin).toHaveCount(1);
+  const words = page.locator(".reading .word");
+  await expect
+    .poll(() =>
+      words.last().evaluate((el) => parseFloat(getComputedStyle(el).opacity)),
+    )
+    .toBeLessThan(0.2);
+  await page
+    .locator(".reading")
+    .evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+  await expect
+    .poll(() =>
+      words.first().evaluate((el) => parseFloat(getComputedStyle(el).opacity)),
+    )
+    .toBeGreaterThan(0.95);
+  await page.locator(".domain-story").evaluate((el) =>
+    window.scrollTo({
+      top: scrollY + el.getBoundingClientRect().top,
+      behavior: "instant",
+    }),
+  );
+  await expect
+    .poll(() =>
+      page
+        .locator(".domain-copy")
+        .evaluate((el) => getComputedStyle(el).position),
+    )
+    .toBe("fixed");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pin).toHaveCount(0);
+  await expect(words.last()).toHaveCSS("opacity", "1");
+  await expect(page.getByLabel("Rotate globe")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(pin).toHaveCount(1);
+  await page.getByRole("button", { name: "Technology", exact: true }).click();
+  await expect(pin).toHaveCount(0);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(pin).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(pin).toHaveCount(0);
+  expect(
+    await page
+      .locator(".headline-line")
+      .evaluateAll((lines) =>
+        lines.every((el) => el.scrollWidth <= el.clientWidth + 1),
+      ),
+  ).toBe(true);
 });

@@ -260,3 +260,119 @@ h3,
     transform: none;
   }
 }
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0.3;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mast nav .nav-link:before {
+    position: absolute;
+    content: "";
+    inset: auto 20% 3px;
+    height: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform 0.28s;
+    transform-origin: left;
+  }
+  .mast nav .nav-link:is(:hover, :focus-visible):before {
+    transform: scaleX(1);
+  }
+  .mast .theme-toggle:hover {
+    transform: rotate(18deg);
+  }
+  .dashboard .trend path:last-child {
+    stroke-dasharray: 1;
+    animation: chart-draw 1s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+  }
+  .dashboard .analysis-bar i,
+  .impact i {
+    transform-origin: left;
+    animation: bar-grow 0.6s ease-out both;
+    transition: width 0.32s ease;
+  }
+  .dashboard .outcomes path {
+    transform-origin: center;
+    transition:
+      transform 0.3s,
+      opacity 0.24s;
+  }
+  .dashboard .outcomes path:hover {
+    transform: scale(1.055);
+  }
+  .checks details summary b {
+    transition: color 0.34s;
+  }
+  .inspector .identity,
+  .inspector .decision,
+  .inspector dl,
+  .guide .jump a,
+  .tools button,
+  .metrics > div {
+    animation: rise-in 0.5s ease-out both;
+  }
+  .inspector .decision,
+  .guide .jump a:nth-child(2),
+  .tools button:nth-child(2),
+  .metrics > div:nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .inspector dl,
+  .guide .jump a:nth-child(3),
+  .tools button:nth-child(3),
+  .metrics > div:nth-child(3) {
+    animation-delay: 0.12s;
+  }
+  .guide .jump a:nth-child(n + 4),
+  .tools button:nth-child(4),
+  .metrics > div:nth-child(4) {
+    animation-delay: 0.18s;
+  }
+  @supports (animation-timeline: scroll()) {
+    .mast:after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, #38bea7, var(--accent));
+      transform-origin: left;
+      animation: bar-grow linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .project #help li,
+    .project #team .sheet,
+    .guide #pipeline > div > div,
+    .lab-panels > section > div,
+    .dashboard .scan-row {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 32%;
+    }
+  }
+}
