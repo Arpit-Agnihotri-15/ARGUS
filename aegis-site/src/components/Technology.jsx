@@ -1,17 +1,43 @@
+import { useState } from "react";
 import { InteractiveAiCharts } from "./InteractiveAiCharts";
 import { MembraneTopologyChart } from "./MembraneTopologyChart";
+const tools = {
+  pipeline: "Pipeline",
+  scoring: "Score a message",
+  signals: "Signals",
+  profiles: "Sensitivity",
+};
 export default function Technology() {
+  const [tool, choose] = useState(() =>
+    Object.hasOwn(tools, location.hash.slice(1))
+      ? location.hash.slice(1)
+      : "pipeline",
+  );
   return (
-    <div className="page space-y-8">
-      <p className="eyeline">Technology · Interactive examples</p>
-      <h1 className="text-4xl font-semibold">How the checks work</h1>
-      <p className="text-muted max-w-3xl">
-        Explore six inspection stages and try a simplified scoring model. The
-        website uses scripted scenarios and example weights. Only the dashboard
-        reads extension scans.
+    <div className="page guide tech">
+      <p className="kicker">Technology lab</p>
+      <h1>How the checks work</h1>
+      <p>
+        Try the examples with fictional messages. Scores here use sample rules.
+        Your extension settings and real scans stay separate.
       </p>
-      <MembraneTopologyChart />
-      <InteractiveAiCharts />
+      <nav aria-label="Technology sections" className="tools">
+        {Object.entries(tools).map(([id, name], i) => (
+          <button
+            className="control"
+            key={id}
+            aria-controls={id}
+            aria-pressed={tool === id}
+            onClick={() => choose(id)}
+          >
+            <small aria-hidden="true">0{i + 1}</small> {name}
+          </button>
+        ))}
+      </nav>
+      <section hidden={tool !== "pipeline"} id="pipeline">
+        <MembraneTopologyChart />
+      </section>
+      <InteractiveAiCharts tool={tool} />
     </div>
   );
 }

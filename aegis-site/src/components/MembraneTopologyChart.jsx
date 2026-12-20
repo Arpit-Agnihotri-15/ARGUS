@@ -7,7 +7,6 @@ const MEMBRANES = [
     subtitle: "Local Contact Whitelist",
 
     icon: "🫆",
-    file: "background.js · storage.local",
     desc: "Maintains zero reputation penalty for known, recurring correspondents without skipping security layers.",
     rule: "If sender in contactWhitelist, applies no history penalty.",
     maxDeduction: "0 pts (Baseline Safeguard)",
@@ -19,7 +18,6 @@ const MEMBRANES = [
     subtitle: "DMARC / SPF / Display-Name",
 
     icon: "✅",
-    file: "senderIdentity.js · doh.js",
     desc: "Review explicit authentication results when available. A domain lookup alone cannot validate an email.",
     rule: "Flags display-name mismatches, Reply-To diversions, and unaligned From headers.",
     maxDeduction: "-30 pts",
@@ -31,7 +29,6 @@ const MEMBRANES = [
     subtitle: "RDAP Age & Punycode",
 
     icon: "🌐",
-    file: "rdap.js · confusables.js",
     desc: "Inspects public domain registration timestamps without leaking message content; decodes Unicode UTS #39 confusables.",
     rule: "Deducts 20-30 points for domains registered under 30 days ago or homoglyph spoofing.",
     maxDeduction: "-35 pts",
@@ -43,7 +40,6 @@ const MEMBRANES = [
     subtitle: "Example TF-IDF + LR",
 
     icon: "🧠",
-    file: "aiPhishingClassifier.js",
     desc: "Client-side logistic regression evaluating urgency, pressure, and phishing rhetoric directly in browser memory.",
     rule: "Capped at -12 pts deduction; suppressed by OTP fast-lane to prevent false alarms.",
     maxDeduction: "-12 pts (Capped Guardrail)",
@@ -55,7 +51,6 @@ const MEMBRANES = [
     subtitle: "Authorization Membrane",
 
     icon: "🛡️",
-    file: "actionAssurance.js",
     desc: "Never treats authentication as authorization. Evaluates what the email asks the user to DO (wire, credential, PII).",
     rule: "Enforces VERIFY_FIRST or BLOCKED on sensitive operations from unverified or newly seen senders.",
     maxDeduction: "Quarantine Override",
@@ -67,7 +62,6 @@ const MEMBRANES = [
     subtitle: "JSON checksum",
 
     icon: "📄",
-    file: "evidence.ts · crypto.subtle",
     desc: "The dashboard calculates a SHA-256 checksum for each normalized JSON snapshot when available.",
     rule: "Compare checksums to check the downloaded file. The checksum alone cannot establish provenance.",
     maxDeduction: "No deduction",
@@ -278,31 +272,26 @@ export function MembraneTopologyChart() {
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-line pb-4">
           <div>
             <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
-              DETERMINISTIC DEFENSE-IN-DEPTH · 6 IN-FLIGHT MEMBRANES
+              Inspection stages
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
-              Membrane Inspection Pipeline (M0 → M5)
+              Trace a message through six checks
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl leading-relaxed">
               Choose a stage to inspect illustrative rules and score
               adjustments.
             </p>
           </div>
-
-          <div className="bg-panel2 border border-line p-3 rounded-md text-right shadow-sm">
-            <div className="mono text-xs text-muted">SIMULATION</div>
-            <div className="text-xl font-bold text-mint mono">6 stages</div>
-            <div className="text-xs text-mint mt-0.5">Example rules</div>
-          </div>
         </div>
 
         {/* 6 Membrane Nodes Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {MEMBRANES.map((m, i) => {
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          {MEMBRANES.map((m) => {
             const isSelected = activeNode.id === m.id;
             return (
               <button
                 key={m.id}
+                aria-pressed={isSelected}
                 onClick={() => setActiveNode(m)}
                 className={`text-left p-4 rounded-lg border transition-all relative flex flex-col justify-between ${
                   isSelected
@@ -315,22 +304,16 @@ export function MembraneTopologyChart() {
                     <span className="mono text-xs font-bold text-mint">
                       {m.id}
                     </span>
-                    <span className="mono text-xs text-muted bg-panel px-1.5 py-0.5 rounded border border-line">
-                      Demo
-                    </span>
                   </div>
                   <div className="text-xl mb-1">{m.icon}</div>
                   <div className="font-semibold text-xs text-white leading-snug">
                     {m.name}
                   </div>
-                  <div className="text-xs text-muted truncate mt-0.5">
-                    {m.subtitle}
-                  </div>
+                  <div className="text-xs text-muted mt-0.5">{m.subtitle}</div>
                 </div>
 
                 <div className="mt-3 pt-2 border-t border-line/60 flex items-center justify-between text-xs mono text-mintdim">
-                  <span>Step {i + 1} of 6</span>
-                  <span>{isSelected ? "ACTIVE" : "SELECT →"}</span>
+                  <span>{isSelected ? "Selected" : "Inspect →"}</span>
                 </div>
               </button>
             );
@@ -346,26 +329,17 @@ export function MembraneTopologyChart() {
               </span>
               <div>
                 <div className="mono text-xs text-mint uppercase">
-                  SELECTED MEMBRANE NODE / {activeNode.id}
+                  Stage {activeNode.id}
                 </div>
                 <h4 className="text-lg font-bold text-white">
                   {activeNode.name}: {activeNode.subtitle}
                 </h4>
-                <div className="mono text-xs text-mintdim mt-0.5">
-                  {activeNode.file}
-                </div>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
               <div className="bg-panel border border-line px-3 py-1.5 rounded text-right shadow-sm">
-                <div className="mono text-xs text-muted">STAGE</div>
-                <div className="mono text-sm font-bold text-mint">
-                  {activeNode.id}
-                </div>
-              </div>
-              <div className="bg-panel border border-line px-3 py-1.5 rounded text-right shadow-sm">
-                <div className="mono text-xs text-muted">PENALTY IMPACT</div>
+                <div className="mono text-xs text-muted">Score impact</div>
                 <div className="mono text-sm font-bold text-amber">
                   {activeNode.maxDeduction}
                 </div>
@@ -376,7 +350,7 @@ export function MembraneTopologyChart() {
           <div className="grid md:grid-cols-2 gap-4 text-xs">
             <div className="bg-panel p-4 rounded border border-line space-y-1 shadow-sm">
               <div className="mono text-xs text-muted uppercase">
-                Operational Heuristic
+                What it checks
               </div>
               <p className="text-white leading-relaxed">{activeNode.desc}</p>
             </div>
@@ -401,9 +375,8 @@ export function MembraneTopologyChart() {
               Pipeline simulator
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl leading-relaxed">
-              Select an incoming email attack scenario and trigger the in-flight
-              cascade. Watch each membrane execute in sequence with live score
-              deduction.
+              Choose a sample to see how each check affects its score. Follow
+              each deduction.
             </p>
           </div>
 
@@ -510,11 +483,11 @@ export function MembraneTopologyChart() {
           {/* Live Step Audit Log */}
           <div className="bg-panel border border-line rounded p-3 mono text-xs space-y-1">
             <div className="text-xs text-muted uppercase">
-              SIMULATED AUDIT FEED:
+              Example check log
             </div>
             {activeStepIndex === -1 ? (
               <div className="text-muted italic text-xs">
-                Click "Run simulation" to start the example process.
+                Run the simulation to reveal the checks.
               </div>
             ) : (
               <div className="text-white text-xs">

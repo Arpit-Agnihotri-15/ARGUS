@@ -7,20 +7,21 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
   }
   return (
     <header
-      className="sticky top-0 z-50 border-b border-line bg-ink/95 backdrop-blur"
+      className="mast sticky top-0 z-50 border-b border-line bg-ink/95 backdrop-blur"
       onKeyDown={(e) => {
         if (e.key === "Escape") toggle(false);
       }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex items-center gap-3 flex-wrap">
         <button
-          className="flex items-center gap-2 font-bold tracking-wider mr-auto"
+          className="brand flex items-center gap-2 font-bold tracking-wider mr-auto"
           onClick={() => go("home")}
         >
           <img src="/logo.png" width="36" height="36" alt="" />
           A.E.G.I.S.
         </button>
         <nav
+          id="site-nav"
           className={
             (open ? "flex" : "hidden") +
             " md:flex order-last md:order-none flex-col md:flex-row w-full md:w-auto gap-1"
@@ -33,7 +34,7 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
             dashboard: "Dashboard",
           }).map(([id, label]) => (
             <button
-              className="control nav-link"
+              className={"control nav-link nav-" + id}
               key={id}
               aria-current={id === activeView ? "page" : undefined}
               onClick={() => go(id)}
@@ -43,14 +44,16 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
           ))}
         </nav>
         <button
-          className="control"
+          className="control theme-toggle"
           aria-label="Toggle theme"
+          title="Toggle theme"
           onClick={() => setTheme(theme === "light" ? "dark" : "light")}
         >
-          {theme === "light" ? "Dark" : "Light"}
+          {theme === "light" ? "☾" : "☼"}
         </button>
         <button
           className="control md:hidden"
+          aria-controls="site-nav"
           aria-expanded={open}
           onClick={() => toggle(!open)}
         >

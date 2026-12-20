@@ -55,6 +55,12 @@ npm run e2e
 npm run benchmark
 ```
 
-Check runs TypeScript on the evidence module, ESLint, Node tests and production build. Browser tests use installed Chrome locally. CI installs Chromium. API tests mock Gemini and browser tests inject synthetic extension replies. They cannot establish live extension compatibility. The benchmark measures normalization and merging of 250 synthetic records after ten warmups over 100 iterations. It does not evaluate detection accuracy or extension latency.
+Check runs TypeScript on the evidence module, ESLint, Node tests and production build. Browser tests cover 375, 820 and 1366 pixel widths and use installed Chrome locally. CI installs Chromium. API tests mock Gemini and browser tests inject synthetic extension replies. They cannot establish live extension compatibility. The benchmark measures normalization and merging of 250 synthetic records after ten warmups over 100 iterations. It does not evaluate detection accuracy or extension latency.
 
 For a detection study, publish the extension revision, labeled held-out sample counts, collection dates, hardware, provider versions, false positives, false negatives and timing boundaries alongside the results. Keep raw mailbox data out of the repository.
+
+## Visual assets and motion
+
+The globe uses public/earth.bin, a compact sample of Natural Earth land polygons from world-atlas 2.0.2 (land-110m). Each point is a signed little-endian 16-bit longitude and latitude pair in hundredths of a degree. The sample messages are illustrations. They do not represent network traffic. See public/world-atlas-LICENSE.txt for the data package license.
+
+Manrope Latin is served locally from public/fonts under its included license. Animation pauses for background tabs and offscreen globes. The initial rotation setting follows reduced-motion preferences and can be toggled on the globe.
