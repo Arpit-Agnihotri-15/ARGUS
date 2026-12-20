@@ -1,3 +1,4 @@
+import { exportName, interpretation } from "../evidence.ts";
 function sanitizeAscii(str) {
   return String(str == null ? "" : str)
     .normalize("NFKD")
@@ -54,6 +55,7 @@ function buildPdfFromLines(docLines) {
   let page = [],
     y = TOP;
   for (const item of docLines) {
+    if (item.tint) y -= 8;
     if (
       page.length &&
       (item.breakBefore || y - (item.keep || item.height) < BOTTOM)
@@ -216,7 +218,7 @@ export async function report(scans, batch = scans.length > 1) {
     add(value, { size: 17, height: 26, bold: true, breakBefore: true });
   const section = (value) =>
     add(value, { tint: true, color: teal, height: 21, keep: 40, bold: true });
-  const note = (value) => add(value, { size: 9, color: muted, height: 15 });
+  const note = (value) => add(value, { size: 9, color: muted, height: 13 });
   if (batch) {
     const totals = overview(scans);
     title("Mailbox review");
@@ -327,8 +329,9 @@ export async function report(scans, batch = scans.length > 1) {
             literal(e.decision),
         );
         add("Reason " + literal(e.reason));
-      } else if (g.id === "M5") note(g.hint);
-      else if (!g.indexes.length) note("No findings supplied. " + g.hint);
+      } else if (g.id === "M5") note(interpretation(e, g));
+      else if (!g.indexes.length) note(interpretation(e, g));
+      if (g.indexes.length && g.id !== "M5") note(interpretation(e, g));
       for (const j of g.indexes) {
         const f = e.findings[j];
         add(
@@ -343,10 +346,10 @@ export async function report(scans, batch = scans.length > 1) {
     section("SHA-256    /    Individual JSON file");
     add(await digest(scan).catch(() => "Unavailable"), { size: 9, bold: true });
     note(
-      "Checks file integrity only. It cannot verify sender identity. Non-ASCII text uses Unicode escapes.",
+      "Non-ASCII text uses Unicode escapes. See the JSON for original characters.",
     );
     note(
-      "Normalized snapshot limited to 512 characters per field and 100 findings. Handle as private data.",
+      "Private snapshot   /   512 characters per field   /   Up to 100 findings",
     );
   }
   return buildPdfFromLines(lines);
@@ -354,9 +357,6 @@ export async function report(scans, batch = scans.length > 1) {
 export async function downloadReport(scans, batch) {
   triggerBrowserDownload(
     await report(scans, batch),
-    "AEGIS-" +
-      scans[0].evidence.source +
-      (batch ? "-selection" : "-record") +
-      ".pdf",
+    exportName(scans, batch, "pdf"),
   );
 }

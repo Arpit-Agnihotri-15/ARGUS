@@ -252,3 +252,66 @@ export async function digest(scan: Scan) {
     n.toString(16).padStart(2, "0"),
   ).join("");
 }
+
+export function exportName(
+  scans: Scan[],
+  batch: boolean,
+  format: "pdf" | "json",
+) {
+  const e = scans[0].evidence;
+  const stamp = new Date().toISOString().replace(/[-:.]/g, "");
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+  const kind = batch
+    ? "selection-" + scans.length
+    : e.outcome + "-" + (e.timestamp.slice(0, 10) || "undated");
+  return ["AEGIS", e.source, kind, stamp, token].join("-") + "." + format;
+}
+
+export function interpretation(
+  e: Scan["evidence"],
+  g: ReturnType<typeof analysis>[number],
+) {
+  const categories = g.indexes.map((i) => e.findings[i].category.toLowerCase());
+  switch (g.id) {
+    case "M0":
+      return g.indexes.length
+        ? "Compare the sender history below with a previous conversation before relying on familiarity."
+        : "No sender history was supplied. Compare this exact address with a previous message you trust.";
+    case "M1":
+      return categories.includes("sender mismatch")
+        ? "The reported sender mismatch could redirect your reply. Start a new message using a saved address."
+        : g.detail || g.indexes.length
+          ? "SPF checks the sending server. DKIM checks the signature. DMARC checks alignment with the visible sender. A pass alone cannot authorize a request."
+          : "No authentication results were supplied. The trust score cannot establish who sent this message.";
+    case "M2":
+      return categories.includes("lookalike")
+        ? "The domain contains a reported lookalike. Open the service from a bookmark and compare the spelling character by character."
+        : categories.includes("domain age")
+          ? "The scan flagged domain age. Check the domain against an independent source before following a link. Age alone cannot establish fraud."
+          : g.indexes.length
+            ? "Compare the reported domains with the organization's published address."
+            : "No domain findings were supplied. The address alone cannot establish registration age or reputation.";
+    case "M3":
+      return categories.includes("urgency")
+        ? "The wording creates deadline pressure. Check the actual deadline in the official account before responding."
+        : categories.includes("content")
+          ? "The wording was flagged. Confirm the stated consequences independently before taking action."
+          : g.indexes.length
+            ? "Review the language finding in context before acting."
+            : "No language findings were supplied. The subject alone cannot establish the intent of the message.";
+    case "M4":
+      return categories.includes("bec / finance")
+        ? "Confirm payment instructions by calling a previously verified number before changing bank details."
+        : categories.includes("sensitive data")
+          ? "Confirm the recipient and use the organization's secure portal for identity documents."
+          : g.detail || g.indexes.length
+            ? recommendation(e)
+            : "No requested action or decision was supplied. Verify sensitive requests independently.";
+    case "M5":
+      return "Compare the SHA-256 below with the individual JSON download. A match confirms the same snapshot, not the sender's identity.";
+    default:
+      return g.hint;
+  }
+}

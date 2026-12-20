@@ -161,7 +161,7 @@ html.light .tech .tools button[aria-pressed="true"] {
   transform: scaleX(1);
 }
 .inspector .identity h2 {
-  font-size: clamp(21px, 2.5vw, 32px);
+  font-size: clamp(17px, 2.5vw, 32px);
   line-height: 1.2;
 }
 .project #problem .kicker {

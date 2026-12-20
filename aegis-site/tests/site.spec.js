@@ -71,10 +71,21 @@ for (const width of [375, 820, 1366])
     await expect(
       page.getByRole("heading", { name: "Evidence record" }),
     ).toBeVisible();
-    const stages = page.locator(".membranes details");
+    const stages = page.locator(".layers button");
     await expect(stages).toHaveCount(6);
-    await stages.nth(2).locator("summary").click();
-    await expect(stages.nth(2)).toContainText("Domain registered");
+    const positions = await stages.evaluateAll((els) =>
+      els.map((el) => el.offsetTop),
+    );
+    expect(new Set(positions).size).toBe(2);
+    for (let i = 0; i < 6; i++) {
+      await stages.nth(i).click();
+      const detail = page.locator(".layer-detail");
+      await expect(detail).toContainText("M" + i);
+      if (i === 2) await expect(detail).toContainText("Domain registered");
+      if (i % 2) await detail.getByText("Back", { exact: true }).click();
+      else await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
+    }
     if (process.env.REVIEW)
       await page.screenshot({ path: "test-results/details" + width + ".png" });
     expect(

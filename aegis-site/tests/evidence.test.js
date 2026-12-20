@@ -85,3 +85,18 @@ test("membrane references preserve unknown checks and zero trust", () => {
   assert.equal(batch.summary.scored, 1);
   assert.deepEqual(batch.records[0], JSON.parse(serialize(s)));
 });
+
+import { exportName, interpretation } from "../src/evidence.ts";
+test("download names separate scope and source without leaking sender or subject", () => {
+  const rows = [scan({ outcome: "QUARANTINE" })];
+  const name = exportName(rows, false, "pdf");
+  assert.match(name, /^AEGIS-Extension-QUARANTINE-.*\.pdf$/);
+  assert.notEqual(name, exportName(rows, false, "pdf"));
+  assert.doesNotMatch(name, /Invoice|student/);
+  assert.match(exportName(rows, true, "json"), /selection-1-.*\.json$/);
+});
+test("specific advice follows supplied evidence", () => {
+  const e = scan({ summary: { Urgency: [{ label: "act now" }] } }).evidence;
+  assert.match(interpretation(e, analysis(e)[3]), /deadline/);
+  assert.match(interpretation(e, analysis(e)[2]), /No domain/);
+});
