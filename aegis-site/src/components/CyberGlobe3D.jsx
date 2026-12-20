@@ -26,6 +26,14 @@ export function CyberGlobe3D({ choose }) {
   const [paused, pause] = useState(
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  useEffect(() => {
+    const preference = matchMedia("(prefers-reduced-motion: reduce)");
+    function update() {
+      pause(preference.matches);
+    }
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, []);
   const angle = useRef(-0.78);
   useEffect(() => {
     const canvas = ref.current,

@@ -64,3 +64,5 @@ For a detection study, publish the extension revision, labeled held-out sample c
 The globe uses public/earth.bin, a compact sample of Natural Earth land polygons from world-atlas 2.0.2 (land-110m). Each point is a signed little-endian 16-bit longitude and latitude pair in hundredths of a degree. The sample messages are illustrations. They do not represent network traffic. See public/world-atlas-LICENSE.txt for the data package license.
 
 Manrope Latin is served locally from public/fonts under its included license. Animation pauses for background tabs and offscreen globes. The initial rotation setting follows reduced-motion preferences and can be toggled on the globe.
+
+The homepage loads GSAP ScrollTrigger with the home route. Geist headings use the locally bundled font and its license in public/fonts/geist. The scroll effects follow the system motion preference.

@@ -268,7 +268,7 @@ export function ThreatDetonationChamber({ initial = 0 }) {
         Pick a message and make a call. Compare your answer with six example
         checks.
       </p>
-      <div className="samples">
+      <div className="samples grid-flow-dense">
         {titles.map((label, i) => (
           <button
             key={label}
@@ -280,8 +280,14 @@ export function ThreatDetonationChamber({ initial = 0 }) {
               show(0);
             }}
           >
-            <small>0{i + 1}</small>
-            {label}
+            <span>{label}</span>
+            <small aria-hidden="true">
+              {
+                ["Account access", "Bank details", "Invoice file", "Workspace"][
+                  i
+                ]
+              }
+            </small>
           </button>
         ))}
       </div>

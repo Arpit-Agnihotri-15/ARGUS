@@ -12,3 +12,5 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 import "./analytics.css";
 
 import "./experience.css";
+
+import "./cinema.css";
