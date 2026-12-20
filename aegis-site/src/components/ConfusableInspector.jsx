@@ -110,8 +110,8 @@ export function ConfusableInspector() {
       {/* Custom Input */}
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label className="mono text-xs text-muted uppercase">
-            OR TEST YOUR OWN DOMAIN / SENDER ADDRESS:
+          <label htmlFor="domain" className="mono text-xs text-muted">
+            Domain or sender address
           </label>
           {customInput && (
             <button
@@ -123,12 +123,13 @@ export function ConfusableInspector() {
           )}
         </div>
         <input
+          id="domain"
           maxLength={253}
           aria-label="Domain to inspect"
           type="text"
           value={customInput}
           onChange={(e) => setCustomInput(e.target.value)}
-          placeholder="Type or paste any domain (e.g. pаypal.com or amazοn.com)..."
+          placeholder="Enter a domain, such as example.org"
           className="w-full bg-panel2 border border-line rounded-md px-4 py-2.5 text-xs text-white focus:border-mint outline-none mono shadow-inner transition-colors"
         />
       </div>
@@ -156,51 +157,56 @@ export function ConfusableInspector() {
         </div>
       </div>
 
-      {/* Character Breakdown Visualizer Cards */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between mono text-xs text-muted">
-          <span>Character details</span>
-          <span>{characters.length} characters</span>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5">
-          {characters.map((c, i) => (
-            <div
-              key={i}
-              className={`p-3 rounded-lg border flex flex-col items-center min-w-[76px] transition-all ${
-                c.spoof
-                  ? "bg-rose/15 border-rose text-rose shadow-md animate-pulse-soft"
-                  : "bg-panel2 border-line text-white shadow-sm"
-              }`}
-            >
-              <span className="text-2xl font-bold font-mono my-1">
-                {c.char}
-              </span>
-              <span className="mono text-xs text-muted font-semibold">
-                {c.code}
-              </span>
-              <span
-                className={`mono text-xs mt-1 font-bold ${c.spoof ? "text-rose" : "text-mint"}`}
-              >
-                {c.script}
-              </span>
-              {c.spoof ? (
-                <span className="mono text-xs bg-rose text-white px-1.5 py-0.2 rounded font-bold mt-1.5">
-                  LOOKALIKE
-                </span>
-              ) : (
-                <span className="mono text-xs bg-mint/15 text-mint px-1.5 py-0.2 rounded font-medium mt-1.5">
-                  NO MATCH
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
+      <CharacterStrip key={activeInput} characters={characters} />
       <p className="caption">
         Checked in this browser without external lookups.
       </p>
+    </div>
+  );
+}
+
+function CharacterStrip({ characters }) {
+  const [index, set] = useState(() =>
+    Math.max(
+      0,
+      characters.findIndex((c) => c.spoof),
+    ),
+  );
+  const c = characters[index];
+  if (!c) return null;
+  return (
+    <div>
+      <p className="caption">
+        Select a character to inspect its Unicode value.
+      </p>
+      <div className="letters">
+        {characters.map((v, i) => (
+          <button
+            key={i}
+            aria-pressed={i === index}
+            aria-label={
+              "Character " + (i + 1) + ", " + v.script + ", " + v.code
+            }
+            className={v.spoof ? "flagged" : ""}
+            onClick={() => set(i)}
+          >
+            {v.char}
+          </button>
+        ))}
+      </div>
+      <div className="glyph" aria-live="polite">
+        <bdi>{c.char}</bdi>
+        <div>
+          <strong>
+            {c.script} · {c.code}
+          </strong>
+          <p className="caption">
+            {c.spoof
+              ? "Looks like Latin “" + c.skeleton + "” in the sample map."
+              : "No match in the sample map."}
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

@@ -243,9 +243,9 @@ const TOKEN_PRESETS = [
   },
 ];
 
-export function InteractiveAiCharts() {
+export function InteractiveAiCharts({ tool }) {
   const [signalFilter, setSignalFilter] = useState("all");
-  const [selectedSignal, setSelectedSignal] = useState(THREAT_SIGNALS[0]);
+  const [picked, setSelectedSignal] = useState(THREAT_SIGNALS[0]);
   const [activeProfile, setActiveProfile] = useState("balanced");
   const [sandboxText, setSandboxText] = useState(TOKEN_PRESETS[0].text);
 
@@ -389,11 +389,15 @@ export function InteractiveAiCharts() {
     return true;
   });
 
+  const selectedSignal = filteredSignals.includes(picked)
+    ? picked
+    : filteredSignals[0];
   return (
-    <div className="space-y-12">
+    <div className="lab-panels">
       {/* 1. Live On-Device ML Token Scorer Sandbox (HIGH INTERACTIVITY) */}
       <section
         id="scoring"
+        hidden={tool !== "scoring"}
         className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
       >
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -636,6 +640,7 @@ export function InteractiveAiCharts() {
       {/* 2. User-Friendly AI Threat Signals & Feature Impact Explorer */}
       <section
         id="signals"
+        hidden={tool !== "signals"}
         className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
       >
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-line pb-4">
@@ -790,6 +795,7 @@ export function InteractiveAiCharts() {
       {/* 3. User-Friendly Security Posture & Sensitivity Profiles */}
       <section
         id="profiles"
+        hidden={tool !== "profiles"}
         className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
       >
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -801,8 +807,8 @@ export function InteractiveAiCharts() {
               Compare sensitivity profiles
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl">
-              Profiles change the example threshold here. Your extension
-              settings stay unchanged.
+              Choose a threshold, then return to Score a message to compare the
+              result. Your extension settings stay unchanged.
             </p>
           </div>
 

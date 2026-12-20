@@ -123,7 +123,9 @@ test("extension contract and clear", async ({ page }) => {
 });
 test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Payment request", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Payment request", exact: true })
+    .click();
   await expect(
     page.getByText("Robert Chen (CFO)", { exact: true }),
   ).toBeVisible();
@@ -132,12 +134,29 @@ test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.getByText("Why this result?").click();
   await page.getByLabel("Domain to inspect").fill("pаypal.com");
   await expect(page.getByText(/LOOKALIKE FOUND/)).toBeVisible();
+  await expect(page.locator(".glyph")).toContainText("U+0430");
+  await page.getByRole("button", { name: /Character 1,/ }).click();
+  await expect(page.locator(".glyph")).toContainText("U+0070");
   await page.getByLabel("Domain to inspect").fill("example.org");
   await expect(page.getByText("NO MATCH IN SAMPLE MAP")).toBeVisible();
   await page.getByText("Technology", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Score a message", exact: true })
+    .click();
   await page.getByLabel("Example email text").fill("urgent wire transfer");
   await page.getByText("Analyze message", { exact: true }).click();
   await expect(page.getByText("Demo risk score:")).toBeVisible();
+  await page.getByRole("button", { name: "Signals", exact: true }).click();
+  await expect(page.getByText("Which signals matter?")).toBeVisible();
+  await page.getByRole("button", { name: "Sensitivity", exact: true }).click();
+  await expect(page.getByText("Compare sensitivity profiles")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Score a message", exact: true })
+    .click();
+  await expect(page.getByLabel("Example email text")).toHaveValue(
+    "urgent wire transfer",
+  );
+  await page.getByRole("button", { name: "Pipeline", exact: true }).click();
   await page.getByRole("button", { name: /Run simulation/ }).click();
   await expect(page.getByText(/FINAL VERDICT/)).toBeVisible({ timeout: 8000 });
 });
@@ -198,4 +217,37 @@ test("legacy browser records are never promoted to live scans", async ({
   expect(
     await page.evaluate(() => localStorage.getItem("aegis_session_scans")),
   ).toBeNull();
+});
+test("phone navigation, motion controls and technology tools", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  await page.getByLabel("Rotate globe").click();
+  await page.getByLabel("Pause globe").click();
+  await page.getByText("Menu", { exact: true }).click();
+  await page.getByRole("button", { name: "Technology", exact: true }).click();
+  for (const name of [
+    "Score a message",
+    "Signals",
+    "Sensitivity",
+    "Pipeline",
+  ]) {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      name,
+    ).toBeLessThanOrEqual(360);
+  }
+  await page
+    .getByRole("button", { name: /Domain Intelligence/ })
+    .first()
+    .click();
+  await expect(page.getByText("Stage M2", { exact: true })).toBeVisible();
+  await page.getByText("Setup guide", { exact: true }).click();
+  await expect(page.locator("#help")).toBeInViewport();
+  await page.getByLabel("Scenario type").selectOption("clean");
+  await expect(page.locator("#casestudy details")).toHaveCount(2);
 });
