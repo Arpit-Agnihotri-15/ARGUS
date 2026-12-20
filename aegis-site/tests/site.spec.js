@@ -123,10 +123,13 @@ test("extension contract and clear", async ({ page }) => {
 });
 test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Payment request/ }).click();
+  await page.getByRole("button", { name: "Payment request", exact: true }).click();
   await expect(
     page.getByText("Robert Chen (CFO)", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Verify first", exact: true }).click();
+  await expect(page.getByText(/BLOCKED · Trust 22/)).toBeVisible();
+  await page.getByText("Why this result?").click();
   await page.getByLabel("Domain to inspect").fill("pаypal.com");
   await expect(page.getByText(/LOOKALIKE FOUND/)).toBeVisible();
   await page.getByLabel("Domain to inspect").fill("example.org");

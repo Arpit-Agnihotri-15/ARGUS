@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import { TEAM_MEMBERS } from "../team";
 import { UCSC_TEST_CASES } from "../scenarios";
 import { extensionId } from "../useBridge";
-export default function Project() {
+export default function Project({ navigate }) {
   const [type, filter] = useState("all");
   useEffect(() => {
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, []);
   return (
-    <div className="page space-y-8">
+    <div className="page space-y-8 guide project">
       <section id="problem" className="space-y-4">
-        <p className="eyeline">Smart India Hackathon 2026 · AICTE 26106</p>
+        <p className="kicker">Smart India Hackathon 2026 · AICTE 26106</p>
         <h1 className="text-4xl font-semibold">About A.E.G.I.S.</h1>
         <p>
           Anti-Phishing Email Gateway &amp; Intelligence System pairs a browser
@@ -18,6 +18,13 @@ export default function Project() {
           dashboard helps you understand the reported decisions.
         </p>
       </section>
+      <nav className="jump" aria-label="Project sections">
+        <a href="#help">Setup</a>
+        <a href="#boundary">Privacy</a>
+        <a href="#casestudy">Case study</a>
+        <a href="#coverage">Status</a>
+        <a href="#team">Team</a>
+      </nav>
       <section className="sheet space-y-4" id="help">
         <h2>Set up the extension</h2>
         <ol className="list-decimal pl-5 space-y-3">
@@ -42,9 +49,9 @@ export default function Project() {
             the ID and allowed origin with the team.
           </li>
         </ol>
-        <a className="primary" href="?view=dashboard">
+        <button className="primary" onClick={() => navigate("dashboard")}>
           Open dashboard →
-        </a>
+        </button>
       </section>
       <section id="boundary" className="sheet space-y-3">
         <h2>Privacy and data flow</h2>
@@ -64,7 +71,7 @@ export default function Project() {
         </p>
       </section>
       <section className="sheet space-y-4" id="casestudy">
-        <p className="eyeline">Illustrative case study</p>
+        <p className="kicker">Illustrative case study</p>
         <h2>A compromised university inbox</h2>
         <p>
           A student receives a campus notice with a sign-in link. Even if the

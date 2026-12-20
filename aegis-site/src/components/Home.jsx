@@ -3,9 +3,9 @@ import { CyberGlobe3D } from "./CyberGlobe3D";
 import { ThreatDetonationChamber } from "./ThreatDetonationChamber";
 import { ConfusableInspector } from "./ConfusableInspector";
 export function Home({ navigate, status }) {
-  const [sample, select] = useState(0);
+  const [sample, select] = useState({ index: 0, id: 0 });
   function choose(index) {
-    select(index);
+    select((old) => ({ index, id: old.id + 1 }));
     document.querySelector("#demo").focus({ preventScroll: true });
     document.querySelector("#demo").scrollIntoView();
   }
@@ -51,7 +51,7 @@ export function Home({ navigate, status }) {
       </section>
       <div className="page journey">
         <section id="demo" tabIndex={-1}>
-          <ThreatDetonationChamber key={sample} initial={sample} />
+          <ThreatDetonationChamber key={sample.id} initial={sample.index} />
         </section>
         <section className="domain-story">
           <div>

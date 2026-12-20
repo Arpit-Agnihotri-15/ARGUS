@@ -76,39 +76,20 @@ export function ConfusableInspector() {
 
   return (
     <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
-      {/* Header */}
-      <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mono text-xs tracking-widest text-mint mb-2">
-            <span className="w-5 h-px bg-current inline-block" />
-            SAMPLE CHARACTER MAP
-          </div>
-          <h3 className="text-2xl sm:text-3xl font-bold text-white">
-            Lookalike domain inspector
-          </h3>
-          <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-            Attackers mix Cyrillic and Greek characters with Latin letters to
-            forge visually identical phishing domains. This local demo checks a
-            limited list of similar characters.
-          </p>
-        </div>
-
-        <div className="mono text-xs px-3 py-1.5 rounded border border-mint/40 bg-mint/10 text-mint font-semibold shrink-0 self-start sm:self-auto">
-          M2 DOMAIN INTELLIGENCE
-        </div>
-      </div>
-
+      <h3 className="text-xl font-semibold">Lookalike domain inspector</h3>
+      <p className="text-sm text-muted">
+        Try a preset or enter a domain. Only characters in this sample map are
+        checked.
+      </p>
       {/* Preset Buttons */}
       <div className="space-y-2">
-        <label className="block mono text-xs text-muted tracking-wider uppercase">
-          Choose an Attack Scenario or Genuine Brand:
-        </label>
         <div className="flex flex-wrap gap-2">
           {CONFUSABLE_PRESETS.map((p) => {
             const isSelected = selectedPreset.label === p.label && !customInput;
             return (
               <button
                 key={p.label}
+                aria-pressed={isSelected}
                 onClick={() => {
                   setSelectedPreset(p);
                   setCustomInput("");
@@ -178,8 +159,8 @@ export function ConfusableInspector() {
       {/* Character Breakdown Visualizer Cards */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between mono text-xs text-muted">
-          <span>CHARACTER-BY-CHARACTER CODEPOINT BREAKDOWN:</span>
-          <span>{characters.length} CHARACTERS EVALUATED</span>
+          <span>Character details</span>
+          <span>{characters.length} characters</span>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
@@ -217,14 +198,9 @@ export function ConfusableInspector() {
         </div>
       </div>
 
-      {/* Zero Cloud Footnote */}
-      <div className="border-t border-line pt-4 flex items-center justify-between flex-wrap gap-2 mono text-xs text-muted">
-        <span className="flex items-center gap-1.5">
-          <span className="text-mint">◆</span> ZERO EXTERNAL API LOOKUPS
-          REQUIRED
-        </span>
-        <span className="text-mint font-semibold">LOCAL EXAMPLE</span>
-      </div>
+      <p className="caption">
+        Checked in this browser without external lookups.
+      </p>
     </div>
   );
 }

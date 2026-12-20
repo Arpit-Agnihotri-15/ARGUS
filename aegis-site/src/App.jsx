@@ -89,7 +89,7 @@ export default function App() {
             {view === "dashboard" && (
               <Dashboard bridge={bridge} demo={demo} setDemo={setDemo} />
             )}
-            {view === "scorecard" && <Project />}
+            {view === "scorecard" && <Project navigate={navigate} />}
           </Suspense>
         </ErrorBoundary>
       </main>

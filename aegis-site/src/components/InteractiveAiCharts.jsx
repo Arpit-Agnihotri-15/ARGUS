@@ -392,14 +392,17 @@ export function InteractiveAiCharts() {
   return (
     <div className="space-y-12">
       {/* 1. Live On-Device ML Token Scorer Sandbox (HIGH INTERACTIVITY) */}
-      <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
+      <section
+        id="scoring"
+        className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
+      >
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
               SIMULATION · EXAMPLE WEIGHTS
             </div>
             <h3 className="text-2xl sm:text-3xl font-bold text-white">
-              Message scoring sandbox
+              Score a sample message
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
               Use fictional text to explore a simplified word list. Scores
@@ -416,7 +419,7 @@ export function InteractiveAiCharts() {
         {/* Quick Example Buttons */}
         <div className="space-y-2">
           <label className="block mono text-xs text-muted tracking-wider uppercase">
-            Click an Example Attack or Genuine Notice to Test:
+            Sample messages
           </label>
           <div className="flex flex-wrap gap-2">
             {TOKEN_PRESETS.map((p) => (
@@ -628,17 +631,20 @@ export function InteractiveAiCharts() {
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {/* 2. User-Friendly AI Threat Signals & Feature Impact Explorer */}
-      <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
+      <section
+        id="signals"
+        className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
+      >
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-line pb-4">
           <div>
             <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
               ILLUSTRATIVE WEIGHTS
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
-              AI Threat Signals &amp; Impact Factors
+              Which signals matter?
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-2xl">
               Compare sample indicators. The weights below are teaching
@@ -692,6 +698,7 @@ export function InteractiveAiCharts() {
               return (
                 <button
                   key={sig.id}
+                  aria-pressed={selectedSignal.id === sig.id}
                   onClick={() => setSelectedSignal(sig)}
                   className={`w-full text-left p-3.5 rounded-lg border transition-all flex flex-col gap-1.5 group ${
                     isSelected
@@ -778,17 +785,20 @@ export function InteractiveAiCharts() {
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* 3. User-Friendly Security Posture & Sensitivity Profiles */}
-      <div className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl">
+      <section
+        id="profiles"
+        className="bg-panel border border-line rounded-xl p-6 sm:p-8 space-y-6 shadow-xl"
+      >
         <div className="border-b border-line pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
               SIMULATED PROFILES
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
-              Detection Sensitivity &amp; Protection Profiles
+              Compare sensitivity profiles
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl">
               Profiles change the example threshold here. Your extension
@@ -810,6 +820,7 @@ export function InteractiveAiCharts() {
             return (
               <button
                 key={prof.id}
+                aria-pressed={isSelected}
                 onClick={() => setActiveProfile(prof.id)}
                 className={`text-left p-5 rounded-lg border transition-all relative flex flex-col justify-between space-y-4 ${
                   isSelected
@@ -864,8 +875,8 @@ export function InteractiveAiCharts() {
         {/* Active Policy Breakdown Preview */}
         <div className="bg-panel2 border border-line rounded-lg p-5 space-y-3">
           <div className="mono text-xs text-white font-semibold flex items-center justify-between">
-            <span>EXAMPLE RULES FOR {currentProfile.name.toUpperCase()}:</span>
-            <span className="text-xs text-muted mono">SIMULATION ONLY</span>
+            <span>Sample rules for {currentProfile.name.toUpperCase()}:</span>
+            <span className="text-xs text-muted mono">Demo</span>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -884,7 +895,7 @@ export function InteractiveAiCharts() {
             ))}
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

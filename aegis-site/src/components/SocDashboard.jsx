@@ -37,6 +37,19 @@ function History({ scans }) {
   if (!scans.length)
     return (
       <section className="sheet">
+        <div className="empty-art" aria-hidden="true">
+          <svg
+            width="56"
+            height="56"
+            viewBox="0 0 56 56"
+            stroke="currentColor"
+            strokeWidth="2"
+            fill="none"
+          >
+            <rect x="6" y="12" width="44" height="32" rx="8" />
+            <path d="m8 16 20 15 20-15" />
+          </svg>
+        </div>
         <h2>Waiting for the first scan</h2>
         <p className="text-muted mt-2">
           Open an email in Gmail or Outlook Web with the extension enabled in
@@ -203,12 +216,14 @@ export function SocDashboard({ bridge, demo, setDemo }) {
     <div className="page dashboard space-y-4">
       <div className="flex flex-wrap justify-between gap-4 items-center">
         <div>
-          <p className="eyeline mb-1">
+          <p className="kicker mb-1">
             {demo
               ? "Simulation · Six fictional messages"
               : "Extension · Tab history"}
           </p>
-          <h1 className="text-3xl font-semibold">Security dashboard</h1>
+          <h1 className="text-3xl font-semibold dash-title">
+            Security dashboard
+          </h1>
         </div>
         <button className="primary" onClick={() => setDemo(!demo)}>
           {demo ? "Return to extension" : "Explore demo"}

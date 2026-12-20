@@ -278,10 +278,10 @@ export function MembraneTopologyChart() {
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-line pb-4">
           <div>
             <div className="mono text-xs text-mint uppercase tracking-widest mb-1">
-              DETERMINISTIC DEFENSE-IN-DEPTH · 6 IN-FLIGHT MEMBRANES
+              01 · Inspection stages
             </div>
             <h3 className="text-xl sm:text-2xl font-bold text-white">
-              Membrane Inspection Pipeline (M0 → M5)
+              Trace a message through six checks
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl leading-relaxed">
               Choose a stage to inspect illustrative rules and score
@@ -303,6 +303,7 @@ export function MembraneTopologyChart() {
             return (
               <button
                 key={m.id}
+                aria-pressed={isSelected}
                 onClick={() => setActiveNode(m)}
                 className={`text-left p-4 rounded-lg border transition-all relative flex flex-col justify-between ${
                   isSelected
@@ -346,7 +347,7 @@ export function MembraneTopologyChart() {
               </span>
               <div>
                 <div className="mono text-xs text-mint uppercase">
-                  SELECTED MEMBRANE NODE / {activeNode.id}
+                  Stage {activeNode.id}
                 </div>
                 <h4 className="text-lg font-bold text-white">
                   {activeNode.name}: {activeNode.subtitle}
@@ -401,9 +402,8 @@ export function MembraneTopologyChart() {
               Pipeline simulator
             </h3>
             <p className="text-muted text-xs sm:text-sm mt-1 max-w-xl leading-relaxed">
-              Select an incoming email attack scenario and trigger the in-flight
-              cascade. Watch each membrane execute in sequence with live score
-              deduction.
+              Choose a sample to see how each check affects its score. Follow
+              each deduction.
             </p>
           </div>
 
@@ -510,11 +510,11 @@ export function MembraneTopologyChart() {
           {/* Live Step Audit Log */}
           <div className="bg-panel border border-line rounded p-3 mono text-xs space-y-1">
             <div className="text-xs text-muted uppercase">
-              SIMULATED AUDIT FEED:
+              Example check log
             </div>
             {activeStepIndex === -1 ? (
               <div className="text-muted italic text-xs">
-                Click "Run simulation" to start the example process.
+                Run the simulation to reveal the checks.
               </div>
             ) : (
               <div className="text-white text-xs">
