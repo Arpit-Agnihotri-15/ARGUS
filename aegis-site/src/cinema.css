@@ -281,9 +281,14 @@ h3,
     opacity: 0.3;
     transform: translateY(16px);
   }
-  to {
+  14%,
+  86% {
     opacity: 1;
     transform: translateY(0);
+  }
+  100% {
+    opacity: 0.55;
+    transform: translateY(-12px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -331,7 +336,7 @@ h3,
   .guide .jump a,
   .tools button,
   .metrics > div {
-    animation: rise-in 0.5s ease-out both;
+    animation: panel-in 0.5s ease-out both;
   }
   .inspector .decision,
   .guide .jump a:nth-child(2),
@@ -372,7 +377,18 @@ h3,
     .dashboard .scan-row {
       animation: rise-in linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 32%;
+      animation-range: cover 0% cover 100%;
     }
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

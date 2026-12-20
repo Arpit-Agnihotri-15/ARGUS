@@ -119,7 +119,12 @@ export function useScrollStory(root) {
               opacity: 0.3,
               duration: 0.65,
               ease: "power2.out",
-              scrollTrigger: { trigger: el, start: "top 94%", once: true },
+              scrollTrigger: {
+                trigger: el,
+                start: "top 94%",
+                end: "bottom 3%",
+                toggleActions: "restart none restart none",
+              },
             });
           }
           let frame = 0;

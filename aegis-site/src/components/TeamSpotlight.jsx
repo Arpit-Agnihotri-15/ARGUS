@@ -78,7 +78,12 @@ export function TeamSpotlight() {
             duration: 0.5,
             ease: "power3.out",
             clearProps: "transform,opacity",
-            scrollTrigger: { trigger: ".roster", start: "top 96%", once: true },
+            scrollTrigger: {
+              trigger: ".roster",
+              start: "top 96%",
+              end: "bottom 3%",
+              toggleActions: "restart none restart none",
+            },
           });
         },
         root,

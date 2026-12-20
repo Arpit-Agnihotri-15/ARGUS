@@ -1,15 +1,15 @@
 import { useEffect, useRef } from "react";
 
-// One-shot entrances keep form controls and live scan updates stationary.
+// Animate headings on re-entry while leaving controls and live data stationary.
 export function SectionMotion({ children, className }) {
   const ref = useRef(null);
   useEffect(() => {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
-    const animations = new Set();
+    const animations = new Map();
     let observer;
     function setup() {
       observer?.disconnect();
-      for (const anim of animations) anim.cancel();
+      for (const anim of animations.values()) anim.cancel();
       animations.clear();
       if (
         mq.matches ||
@@ -19,19 +19,28 @@ export function SectionMotion({ children, className }) {
         return;
       observer = new IntersectionObserver(
         (entries) => {
-          for (const { target, isIntersecting } of entries) {
+          for (const {
+            target,
+            isIntersecting,
+            boundingClientRect,
+          } of entries) {
             if (!isIntersecting) continue;
-            observer.unobserve(target);
+            const direction = boundingClientRect.top < 0 ? -1 : 1;
             const nodes = target.querySelectorAll("[data-line]");
             const from = target.dataset.enter === "right" ? 24 : -24;
             (nodes.length ? [...nodes] : [target]).forEach((el, i) => {
+              animations.get(el)?.cancel();
               const anim = el.animate(
                 [
                   {
                     opacity: 0.22,
                     transform: nodes.length
-                      ? "translateY(78%)"
-                      : "translate(" + from + "px, 12px)",
+                      ? "translateY(" + direction * 68 + "%)"
+                      : "translate(" +
+                        from * direction +
+                        "px, " +
+                        direction * 14 +
+                        "px)",
                   },
                   { opacity: 1, transform: "none" },
                 ],
@@ -42,12 +51,12 @@ export function SectionMotion({ children, className }) {
                   easing: "cubic-bezier(.18,.72,.18,1)",
                 },
               );
-              animations.add(anim);
-              anim.onfinish = () => animations.delete(anim);
+              animations.set(el, anim);
+              anim.onfinish = () => animations.delete(el);
             });
           }
         },
-        { rootMargin: "0px 0px -4% 0px" },
+        { rootMargin: "-4% 0px -4% 0px" },
       );
       ref.current
         .querySelectorAll("[data-enter]")
@@ -57,7 +66,7 @@ export function SectionMotion({ children, className }) {
     mq.addEventListener("change", setup);
     return () => {
       observer?.disconnect();
-      for (const a of animations) a.cancel();
+      for (const a of animations.values()) a.cancel();
       mq.removeEventListener("change", setup);
     };
   }, []);
