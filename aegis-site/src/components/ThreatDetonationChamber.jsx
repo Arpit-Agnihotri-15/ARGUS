@@ -242,12 +242,14 @@ const ATTACK_SCENARIOS = [
   },
 ];
 
-export function ThreatDetonationChamber() {
-  const [activeScenario, setActiveScenario] = useState(ATTACK_SCENARIOS[0]);
+export function ThreatDetonationChamber({ initial = 0 }) {
+  const [activeScenario, setActiveScenario] = useState(
+    ATTACK_SCENARIOS[initial],
+  );
   const [isFiring, setIsFiring] = useState(false);
   const [activeShieldIdx, setActiveShieldIdx] = useState(6);
   const [displayScore, setDisplayScore] = useState(
-    ATTACK_SCENARIOS[0].targetScore,
+    ATTACK_SCENARIOS[initial].targetScore,
   );
 
   const pending = useRef(null);

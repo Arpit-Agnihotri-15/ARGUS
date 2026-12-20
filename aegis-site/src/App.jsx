@@ -57,8 +57,10 @@ export default function App() {
         (anchor ? "#" + anchor : ""),
     );
     set(next);
-    if (!anchor) window.scrollTo(0, 0);
-    else document.getElementById(anchor)?.scrollIntoView();
+    if (!anchor) {
+      document.getElementById("main").focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else document.getElementById(anchor)?.scrollIntoView();
   }
   return (
     <div className="min-h-screen flex flex-col text-white">
@@ -71,7 +73,7 @@ export default function App() {
         theme={theme}
         setTheme={change}
       />
-      <main id="main" className="flex-1">
+      <main id="main" tabIndex={-1} className="flex-1">
         <ErrorBoundary key={view}>
           <Suspense
             fallback={
@@ -81,7 +83,7 @@ export default function App() {
             }
           >
             {view === "home" && (
-              <Home theme={theme} navigate={navigate} status={bridge.status} />
+              <Home navigate={navigate} status={bridge.status} />
             )}
             {view === "architecture" && <Technology />}
             {view === "dashboard" && (

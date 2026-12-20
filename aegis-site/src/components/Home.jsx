@@ -1,82 +1,88 @@
+import { useState } from "react";
 import { CyberGlobe3D } from "./CyberGlobe3D";
 import { ThreatDetonationChamber } from "./ThreatDetonationChamber";
 import { ConfusableInspector } from "./ConfusableInspector";
-export function Home({ navigate, status, theme }) {
+export function Home({ navigate, status }) {
+  const [sample, select] = useState(0);
+  function choose(index) {
+    select(index);
+    document.querySelector("#demo").focus({ preventScroll: true });
+    document.querySelector("#demo").scrollIntoView();
+  }
   return (
     <>
-      <section className="bg-fade border-b border-line">
-        <div className="page grid lg:grid-cols-2 items-center gap-12 md:py-20">
-          <div className="space-y-6">
-            <p className="eyeline">
-              Email protection · Gmail &amp; Outlook Web
+      <section className="hero">
+        <div className="page hero-inner">
+          <div className="intro">
+            <p className="kicker">
+              <i />
+              Email protection for Gmail &amp; Outlook
             </p>
-            <h1 className="text-4xl sm:text-6xl font-semibold tracking-tight">
-              Know what to verify{" "}
-              <span className="text-mint">before you act.</span>
+            <h1>
+              Know what
+              <br />
+              to trust<span>.</span>
+              <br />
+              <em>Before you click.</em>
             </h1>
-            <p className="text-muted text-lg max-w-lg">
-              A familiar sender can still ask for a risky payment. A.E.G.I.S.
-              helps you review the request, see the warning signs and choose a
-              safer next step.
+            <p className="lede">
+              See what makes a message suspicious. A.E.G.I.S. explains the
+              warning signs before you share a password, open a file or send
+              money.
             </p>
-            <div className="flex gap-3 flex-wrap">
+            <div className="flex flex-wrap gap-3">
+              <button className="primary" onClick={() => choose(0)}>
+                Try a sample scan <span>↗</span>
+              </button>
               <button
-                className="primary"
+                className="outline-action"
                 onClick={() => navigate("scorecard", "help")}
               >
-                Set up extension →
+                Set up extension
               </button>
-              <a className="control" href="#demo">
-                Try the simulator
-              </a>
             </div>
-            <p className="text-sm text-muted">Extension · {status}</p>
           </div>
-          <div className="orb">
-            <CyberGlobe3D theme={theme} />
-          </div>
+          <CyberGlobe3D choose={choose} />
+        </div>
+        <div className="page hero-meta">
+          <span>Extension · {status}</span>
+          <span>Select a sample message on the globe ↗</span>
         </div>
       </section>
-      <div className="page space-y-12">
-        <section id="demo">
-          <ThreatDetonationChamber />
+      <div className="page journey">
+        <section id="demo" tabIndex={-1}>
+          <ThreatDetonationChamber key={sample} initial={sample} />
         </section>
-        <div className="grid lg:grid-cols-[2fr_3fr] gap-6 items-start">
-          {" "}
-          <div className="sheet shadow-xl space-y-5">
-            <div className="eyeline flex justify-between border-b border-line pb-4">
-              <span>Inbox preview</span>
-              <span className="text-muted">Example</span>
-            </div>
-            <div>
-              <h2 className="font-semibold text-xl">
-                New bank details for today’s invoice
-              </h2>
-              <p className="text-muted">Accounts · billing@example.org</p>
-            </div>
-            <p>
-              “Please use the new account below for today’s transfer. Can you
-              confirm payment by 4 pm?”
+        <section className="domain-story">
+          <div>
+            <p className="kicker">Domain check</p>
+            <h2>
+              Same shape.
+              <br />
+              Different letter.
+            </h2>
+            <p className="lede">
+              A Cyrillic “а” can look just like a Latin “a”. Compare the
+              characters in a sample address, or try a domain of your own.
             </p>
-            <div className="p-5 rounded-xl bg-amber/10 border border-amber/30 space-y-3">
-              <p className="text-amber font-semibold">
-                Verify the payment change
-              </p>
-              <p>
-                The account changed and the sender set a short deadline. Call
-                the supplier using the number already on file.
-              </p>
-            </div>
-            <p className="text-sm text-muted">
-              Proof of Action · Check the request independently of the sender’s
-              identity.
-            </p>
+            <button
+              className="text-action"
+              onClick={() => navigate("architecture")}
+            >
+              Explore the detection pipeline ↗
+            </button>
           </div>
           <ConfusableInspector />
-        </div>
-        <button className="primary" onClick={() => navigate("architecture")}>
-          Explore the detection pipeline →
-        </button>
+        </section>
+        <section className="invite">
+          <div>
+            <p className="kicker">Security dashboard</p>
+            <h2>See the story across your inbox.</h2>
+          </div>
+          <button className="primary" onClick={() => navigate("dashboard")}>
+            Open dashboard <span>↗</span>
+          </button>
+        </section>
       </div>
     </>
   );

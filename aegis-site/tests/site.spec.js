@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
-for (const width of [375, 1366])
+for (const width of [375, 820, 1366])
   test("views and reports at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     const errors = [];
@@ -123,6 +123,10 @@ test("extension contract and clear", async ({ page }) => {
 });
 test("local demonstrations stay independent of extension", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: /Payment request/ }).click();
+  await expect(
+    page.getByText("Robert Chen (CFO)", { exact: true }),
+  ).toBeVisible();
   await page.getByLabel("Domain to inspect").fill("pаypal.com");
   await expect(page.getByText(/LOOKALIKE FOUND/)).toBeVisible();
   await page.getByLabel("Domain to inspect").fill("example.org");
