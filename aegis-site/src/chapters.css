@@ -553,3 +553,37 @@ html.light .tech .tools button[aria-pressed="true"] {
     transform: none;
   }
 }
+
+.orbit-toggle {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .orbit {
+    transform-origin: 250px 150px;
+    animation: revolve 42s linear infinite paused;
+  }
+  .satellite {
+    animation-duration: 16s;
+    animation-direction: reverse;
+  }
+  .satellite:last-child {
+    animation-duration: 26s;
+    animation-direction: normal;
+  }
+  [data-orbit="moving"] .orbit {
+    animation-play-state: running;
+  }
+  .signature + .orbit-toggle {
+    display: block;
+    position: absolute;
+    bottom: 10px;
+    right: 12px;
+    background: var(--surface);
+    font-size: 12px;
+  }
+}
+@keyframes revolve {
+  to {
+    transform: rotate(360deg);
+  }
+}

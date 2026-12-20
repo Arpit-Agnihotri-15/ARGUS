@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -18,17 +18,32 @@ function Signature({ index, name }) {
         preserveAspectRatio="xMidYMid slice"
         fill="none"
       >
-        {Array.from({ length: 34 }, (_, i) => (
-          <ellipse
-            key={i}
-            cx="250"
-            cy="150"
-            rx={177 + i * 1.4}
-            ry={69 + index * 6 + i * 0.85}
-            stroke="currentColor"
-            opacity={0.14 + i * 0.012}
-            transform={"rotate(" + (i * (2 + index * 0.7) - 60) + " 250 150)"}
-          />
+        <g className="orbit">
+          {Array.from({ length: 34 }, (_, i) => (
+            <ellipse
+              key={i}
+              cx="250"
+              cy="150"
+              rx={177 + i * 1.4}
+              ry={69 + index * 6 + i * 0.85}
+              stroke="currentColor"
+              opacity={0.14 + i * 0.012}
+              transform={"rotate(" + (i * (2 + index * 0.7) - 60) + " 250 150)"}
+            />
+          ))}
+        </g>
+        {[107, 133].map((radius, i) => (
+          <g key={radius} className="orbit satellite">
+            <circle
+              cx="250"
+              cy="150"
+              r={radius}
+              stroke="currentColor"
+              opacity=".6"
+              strokeDasharray="98 10 3 10"
+            />
+            <circle cx={250 + radius} cy="150" r="4" fill="currentColor" />
+          </g>
         ))}
       </svg>
       <span>{initials}</span>
@@ -38,6 +53,15 @@ function Signature({ index, name }) {
 export function TeamSpotlight() {
   const [index, set] = useState(0);
   const root = useRef(null);
+  const [paused, pause] = useState(false);
+  const [visible, show] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) =>
+      show(entry.isIntersecting),
+    );
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, []);
   const person = people[index];
   const move = (delta) =>
     set((i) => (i + delta + people.length) % people.length);
@@ -56,20 +80,6 @@ export function TeamSpotlight() {
             clearProps: "transform,opacity",
             scrollTrigger: { trigger: ".roster", start: "top 96%", once: true },
           });
-          gsap.fromTo(
-            ".signature svg",
-            { rotation: -18 },
-            {
-              rotation: 18,
-              ease: "none",
-              scrollTrigger: {
-                trigger: root.current,
-                start: "top bottom",
-                end: "bottom top",
-                scrub: 0.35,
-              },
-            },
-          );
         },
         root,
       );
@@ -106,6 +116,7 @@ export function TeamSpotlight() {
       id="team"
       ref={root}
       className="spotlight"
+      data-orbit={visible && !paused ? "moving" : "still"}
       aria-labelledby="people-title"
       style={{ "--hue": hues[index] }}
     >
@@ -128,7 +139,15 @@ export function TeamSpotlight() {
       </div>
       <div className="cast">
         <div className="person" id="member-profile">
-          <Signature index={index} name={person.name} />
+          <div className="relative">
+            <Signature index={index} name={person.name} />
+            <button
+              className="orbit-toggle control"
+              onClick={() => pause(!paused)}
+            >
+              {paused ? "Resume rings" : "Pause rings"}
+            </button>
+          </div>
           <div className="person-copy" aria-live="polite" aria-atomic="true">
             <p>
               {person.role}
