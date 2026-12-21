@@ -57,7 +57,7 @@ Use a full clone with Git, Node.js 24+, Windows tar and authenticated access to 
 Get-Content .git\argus-sync.log -Tail 10
 ```
 
-**ARGUS main sync** runs every 15 minutes while signed in. Install it for one clone per user. It runs a local copy of the scripts. Review changes and rerun setup to refresh that copy. Remove the schedule with `.\scripts\setup-auto-sync.ps1 -Remove`. Removal leaves archives intact.
+**ARGUS main sync** runs silently every 15 minutes while signed in. Windows Script Host (wscript.exe) must be enabled. For existing installations, rerun setup once after pulling this change. Install it for one clone per user. It runs a local copy of the scripts. Review changes and rerun setup to refresh that copy. Remove the schedule with `.\scripts\setup-auto-sync.ps1 -Remove`. Removal leaves archives intact.
 
 - Clean main follows origin/main by fast-forward only. Local changes, other branches and ongoing Git operations pause sync. Local commits ahead of or divergent from origin require manual review.
 - A fresh archive starts at the current snapshot. Existing archives resume from the last indexed commit. Each subsequent first-parent extension change, excluding tests alone, creates a numbered folder with full committed Source and a runtime ZIP. Same-version changes use distinct commit IDs.
