@@ -3,32 +3,43 @@ on:
   pull_request:
     paths: ['aegis-extension/**', 'scripts/**', '.github/workflows/extension-release.yml']
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['aegis-extension/**', 'scripts/release-version.mjs', 'scripts/package.mjs', '.github/workflows/extension-release.yml']
 permissions:
   contents: read
 jobs:
   package:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Detect a version increase across the entire push
+        id: version
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/release-version.mjs "$BEFORE" >> "$GITHUB_OUTPUT"
       - run: node aegis-extension/tests/run-tests.js
       - run: node aegis-extension/tests/run-gmail-auth-tests.js
       - run: node scripts/package.mjs "$TAG"
         env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          TAG: ${{ steps.version.outputs.tag }}
       - run: cd dist && unzip -t AEGIS.zip && sha256sum -c AEGIS.zip.sha256
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.tag != ''
         with:
           name: extension
           path: dist/AEGIS.zip*
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && needs.package.outputs.tag != ''
+    concurrency: extension-stable-release
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -41,8 +52,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.package.outputs.tag }}
         run: |
-          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
-          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]]; then exit 1; fi
-          gh release create "$TAG" AEGIS.zip AEGIS.zip.sha256 --verify-tag --latest --title "A.E.G.I.S. $TAG" --notes "Download AEGIS.zip, extract it, then use Load unpacked in Chrome or Edge Developer mode. Select the directory containing manifest.json. See the [installation guide](https://github.com/$GH_REPO/blob/$TAG/README.md#installation) for permissions and setup."
+          set -euo pipefail
+          sha256sum -c AEGIS.zip.sha256
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "$TAG" || "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]]; then
+            echo "Already published or superseded by $latest"
+            exit 0
+          fi
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG already exists on another object"
+            exit 1
+          fi
+          gh release create "$TAG" AEGIS.zip AEGIS.zip.sha256 --target "$GITHUB_SHA" --latest --title "A.E.G.I.S. $TAG" --notes "Download AEGIS.zip, extract it, then use Load unpacked in Chrome or Edge Developer mode. Select the directory containing manifest.json. See the [installation guide](https://github.com/$GH_REPO/blob/$TAG/README.md#installation) for permissions and setup."

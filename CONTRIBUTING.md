@@ -67,13 +67,8 @@ Get-Content .git\argus-sync.log -Tail 10
 
 ## Publish a stable release
 
-Update the manifest version, changelog and corresponding version assertions in a reviewed pull request. After merging, check out clean, current main. Confirm the package and tests pass. Only a maintainer should tag a new stable version.
+1. Increase the numeric version in `aegis-extension/manifest.json` (for example, 1.43.3 to 1.43.4). Update version_name, CHANGELOG.md and the version checks in `tests/run-phase1-release-gate.js` and `tests/run-source-regressions.js` under aegis-extension.
+2. Run the checks above, smoke-test the committed package and merge the reviewed pull request into main.
+3. Check the [release workflow](.github/workflows/extension-release.yml) and [latest download](https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest). No manual tag or ZIP upload is needed.
 
-```powershell
-$version = (Get-Content aegis-extension/manifest.json -Raw | ConvertFrom-Json).version
-node scripts/package.mjs "v$version"
-git tag -a "v$version" -m "A.E.G.I.S. v$version"
-git push origin "v$version"
-```
-
-The [release workflow](.github/workflows/extension-release.yml) checks the tag against the manifest and publishes AEGIS.zip and its SHA-256 checksum. Verify the latest download against the checksum with `Get-FileHash .\AEGIS.zip`. Never move an existing release tag.
+Every push to main that increases the manifest version triggers publication after checks pass, including direct pushes. GitHub creates the tag at the tested commit and publishes AEGIS.zip and its SHA-256 checksum. Pull requests and same-version changes do not publish. If publication fails transiently, rerun the failed job in Actions. Never move a release tag.

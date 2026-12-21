@@ -53,7 +53,7 @@ flowchart LR
 
 ![JavaScript, TypeScript, React, Vite, Tailwind CSS, Node.js, Vercel and GitHub Actions](https://skillicons.dev/icons?i=js,ts,react,vite,tailwindcss,nodejs,vercel,githubactions)
 
-The Manifest V3 extension uses JavaScript, HTML and CSS. The React 18 dashboard uses Vite, TypeScript, Tailwind CSS, D3 and GSAP. Vercel hosts the optional Athena endpoint. GitHub Actions runs checks and packages tagged releases.
+The Manifest V3 extension uses JavaScript, HTML and CSS. The React 18 dashboard uses Vite, TypeScript, Tailwind CSS, D3 and GSAP. Vercel hosts the optional Athena endpoint. GitHub Actions tests the extension and publishes a tagged release when the manifest version increases on main.
 
 ## Local development
 
