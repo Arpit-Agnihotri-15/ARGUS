@@ -9,7 +9,7 @@ const { computeTrustScore } = require("../lib/trustScore.js");
 
 const model = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../ai/aegis_phishing_model.json"), "utf8"));
 assert.equal(model.modelType, "tfidf-logistic-regression");
-assert.equal(model.features.length, 12000);
+assert.equal(model.features.length, 20000);
 const classifier = createAegisAiClassifier(model);
 
 const credentialPhish = classifier.classify("Urgent: verify your account immediately. Click here to confirm your password or access will be suspended.");

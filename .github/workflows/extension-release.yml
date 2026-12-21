@@ -1,0 +1,48 @@
+name: Extension package
+on:
+  pull_request:
+    paths: ['aegis-extension/**', 'scripts/**', '.github/workflows/extension-release.yml']
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node aegis-extension/tests/run-tests.js
+      - run: node aegis-extension/tests/run-gmail-auth-tests.js
+      - run: node scripts/package.mjs "$TAG"
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - run: cd dist && unzip -t AEGIS.zip && sha256sum -c AEGIS.zip.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: extension
+          path: dist/AEGIS.zip*
+  publish:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension
+      - name: Publish stable build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]]; then exit 1; fi
+          gh release create "$TAG" AEGIS.zip AEGIS.zip.sha256 --verify-tag --latest --title "A.E.G.I.S. $TAG" --notes "Download AEGIS.zip, extract it, then use Load unpacked in Chrome or Edge Developer mode. Select the directory containing manifest.json. See the [installation guide](https://github.com/$GH_REPO/blob/$TAG/README.md#installation) for permissions and setup."

@@ -42,7 +42,7 @@ assert(/if \(stopStaleContentScript\(err\)\) return;/.test(source), "invalidated
 assert(/function diagnosticMatchesCurrentMessage/.test(popup), "scan failures must be matched by sender and subject");
 assert(/function requestManualScan/.test(popup), "manual scan failures must be handled visibly");
 const manifestSource = fs.readFileSync(path.resolve(__dirname, "../manifest.json"), "utf8");
-assert(/"version": "1\.43\.2"/.test(manifestSource), "manifest version must be 1.43.2");
+assert(/"version": "1\.43\.3"/.test(manifestSource), "manifest version must be 1.43.3");
 assert(manifestSource.indexOf("lib/uts39-data.js") < manifestSource.indexOf("lib/confusables.js"), "UTS #39 data must load before confusable analysis");
 assert(manifestSource.includes("lib/senderIdentity.js"), "sender identity analysis must be packaged");
 assert(/senderDisplayName/.test(source) && /replyToEmail/.test(source), "open-message extraction must pass visible sender identity evidence");
@@ -142,11 +142,11 @@ assert(/pageSize\s*=\s*50/.test(background) && /maxPages\s*=\s*2/.test(backgroun
 assert(/\$orderby/.test(background) && /receivedDateTime desc/.test(background), "Outlook RequestBroker fallback must inspect newest metadata first");
 assert(/inspectedLimit/.test(background) && /inspectedLimit/.test(outlookHeaderAuth), "bounded Outlook fallback must preserve ambiguity-safe window reporting");
 console.log("PASS  v0.28.5 personal Outlook bounded metadata fallback regression");
-assert(/Export PDF report/.test(popup) && /createAegisPdfBytes/.test(popup), "local PDF forensic report export must remain available");
+assert(/exportPdfReportBtn/.test(popup) && /createAegisPdfBytes/.test(popup), "local PDF forensic report export must remain available");
 assert(/organization requires administrator approval/i.test(background), "organization-controlled Outlook denial must explain the admin-policy boundary");
 console.log("PASS  v0.28.6 local PDF report and organization-consent guidance regression");
 const trustScoreSource = fs.readFileSync(path.resolve(__dirname, "../lib/trustScore.js"), "utf8");
-assert(manifestSource.includes('"version": "1.43.2"'), "AI classifier release version must be packaged");
+assert(manifestSource.includes('"version": "1.43.3"'), "AI classifier release version must be packaged");
 assert(fs.existsSync(path.resolve(__dirname, "../ai/aegis_phishing_model.json")), "trained local AI weights must be packaged");
 assert(/chrome\.runtime\.getURL\("ai\/aegis_phishing_model\.json"\)/.test(background), "AI model must load from the extension package");
 assert(/AI_LANGUAGE_HIGH:\s*-12/.test(trustScoreSource), "AI penalty must remain capped and supporting-only");

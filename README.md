@@ -1,22 +1,78 @@
-# ARGUS · A.E.G.I.S. website
+<div align="center">
 
-React, Tailwind and Vite companion for a separately maintained browser extension. This repository contains the website, educational scenarios and a Vercel function for Athena. It has no mailbox access or phishing classifier of its own.
+<img src="aegis-extension/icons/icon128.png" width="84" alt="A.E.G.I.S.">
 
-## Run locally
+# ARGUS
 
-Use Node 24 or newer and npm. From the repository root run
+**A.E.G.I.S. · Anti-Phishing Email Gateway & Intelligence System**
+
+Inspect suspicious messages in Gmail and Outlook Web, review the evidence behind a warning, and export a report.
+
+[![Download extension](https://img.shields.io/badge/Download-AEGIS.zip-087F5B?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest/download/AEGIS.zip)
+[![Release](https://img.shields.io/github/v/release/Arpit-Agnihotri-15/ARGUS?style=for-the-badge)](https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest)
+
+[Installation](#installation) · [Implementation](#implementation) · [Local development](#local-development) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+## Installation
+
+1. Download [AEGIS.zip](https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest/download/AEGIS.zip) from the latest release. Extract it to a folder you plan to keep. No Git or Node.js installation is required.
+2. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
+3. Select **Load unpacked** and choose the extracted folder containing `manifest.json`.
+4. Refresh Gmail or Outlook Web. Open a non-sensitive test message and inspect the extension popup.
+
+To upgrade, extract the new ZIP into a clean directory, replace the contents of the installed folder, click **Reload** on the extension card and refresh your mail tabs. Unpacked installations require a manual reload.
+
+The extension can read supported webmail pages. Review its [permissions and allowed hosts](aegis-extension/manifest.json) before installation. Optional provider checks may require [Google](aegis-extension/OAUTH_SETUP.md) or [Microsoft](aegis-extension/MICROSOFT_OAUTH_SETUP.md) authorization. Use a test account for evaluation.
+
+## Implementation
+
+```mermaid
+flowchart LR
+  A[Gmail or Outlook Web] --> B[Content script]
+  B --> C[Extension service worker]
+  C --> D[Local classifier and evidence checks]
+  D --> E[Trust score and explanation]
+  E --> F[Banner and popup]
+  E --> G[Dashboard and reports]
+  G -. Optional question .-> H[Athena API]
+```
+
+| Component | Responsibility |
+| --- | --- |
+| [Content script](aegis-extension/content.js) | Reads visible message details, links and attachment indicators on supported mail pages. |
+| [Analysis modules](aegis-extension/lib/) | Evaluate sender identity, lookalike domains, authentication evidence and message language. The bundled TF-IDF logistic regression model runs locally. |
+| [Service worker](aegis-extension/background.js) | Coordinates scans, storage, optional network lookups and messages from allowed dashboard origins. |
+| [Popup](aegis-extension/popup/) | Explains findings and provides JSON and PDF exports. |
+| [Website](aegis-site/) | Provides learning scenarios, an interactive demo and a dashboard for extension evidence. |
+
+**Privacy and limitations.** DNS, domain registration, provider checks and optional AI features can contact external services. Review evidence before sharing it with Athena. Reports may contain personal data. A score is a warning signal, never proof that a message is safe. [Synthetic tests](aegis-extension/TESTING.md) do not establish real-world accuracy.
+
+## Technology stack
+
+![JavaScript, TypeScript, React, Vite, Tailwind CSS, Node.js, Vercel and GitHub Actions](https://skillicons.dev/icons?i=js,ts,react,vite,tailwindcss,nodejs,vercel,githubactions)
+
+The Manifest V3 extension uses JavaScript, HTML and CSS. The React 18 dashboard uses Vite, TypeScript, Tailwind CSS, D3 and GSAP. Vercel hosts the optional Athena endpoint. GitHub Actions runs checks and packages tagged releases.
+
+## Local development
+
+Install Git and Node.js 24 or newer. Load `aegis-extension/` directly through **Load unpacked** for development. The extension needs no build step.
 
 ```sh
+git clone https://github.com/Arpit-Agnihotri-15/ARGUS.git
+cd ARGUS
+node aegis-extension/tests/run-tests.js
 cd aegis-site
 npm ci
 npm run dev
 ```
 
-Open the address printed by Vite. The dashboard's **Explore demo** works without a mailbox or extension. The Technology sandbox uses sample weights. The case study shows expected responses, without measured performance claims.
+Open the address printed by Vite. **Explore demo** uses sample data and works without a mailbox. See [CONTRIBUTING.md](CONTRIBUTING.md) for branch conventions, Windows sync, archive layout and release instructions.
 
 ## Connect the prototype
 
-1. Obtain the trusted extension from the project team. In Chrome or Edge, load the unpacked folder containing manifest.json in Developer mode.
+1. Download the latest release above or use the local aegis-extension directory. In Chrome or Edge, load the unpacked folder containing manifest.json in Developer mode.
 2. Compare its ID with the setup page. Override VITE_EXTENSION_ID in aegis-site/.env.local if needed and restart Vite. The extension must permit the website origin for external messaging.
 3. Open the same browser profile's mail tab and dashboard. Check a known non-sensitive message. Compare sender, subject, outcome, findings and action with the extension. Disable it to confirm the dashboard labels the old snapshot disconnected.
 4. For deployment set the Vercel project root to aegis-site. Vite alone does not host api/athena.js.
@@ -53,7 +109,9 @@ Configure server variables from .env.example. POST /api/athena accepts a questio
 
 Origin filtering does not identify callers. ATHENA_CLIENT_TOKEN optionally requires a bearer credential for trusted server clients. Enabling this without updating callers rejects the current unauthenticated contract. Never embed credentials in a public browser bundle. Apply provider spending limits and a trusted identity layer before exposing a paid endpoint. The default quota of 20 requests per ten minutes is per warm instance. Configure both KV_REST_API_URL and KV_REST_API_TOKEN for a shared Redis REST pipeline with fixed windows. A configured quota outage returns 503. Use a proxy that controls forwarded addresses.
 
-## Verify changes
+## Verify website changes
+
+Run these commands inside aegis-site.
 
 ```sh
 npm run check
