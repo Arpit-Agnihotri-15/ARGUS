@@ -6,3 +6,9 @@ Areeba_Git_Workflow_Guide.pdf
 playwright-report/
 test-results/
 !.env.example
+
+# Private documents and local extension packages
+/aegis-docs/
+/aegis-extension/*.zip
+/aegis-extension/*.crx
+/aegis-extension/*.pem
