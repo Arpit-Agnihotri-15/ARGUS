@@ -52,8 +52,8 @@ const MEMBRANES = [
 
     icon: "🛡️",
     desc: "Never treats authentication as authorization. Evaluates what the email asks the user to DO (wire, credential, PII).",
-    rule: "Enforces VERIFY_FIRST or BLOCKED on sensitive operations from unverified or newly seen senders.",
-    maxDeduction: "Quarantine Override",
+    rule: "Recommends independent review of sensitive requests.",
+    maxDeduction: "Action advice",
     color: "#F59E0B",
   },
   {
@@ -160,7 +160,7 @@ const CASCADE_SCENARIOS = [
         label: "M4 Proof-of-Action",
         status: "ENFORCE",
         deduction: 0,
-        log: "ENFORCE: Refuses auth as authority · Proof-of-Action PIN challenge.",
+        log: "Verify payment changes independently through a known contact.",
       },
       {
         id: "M5",
@@ -191,7 +191,7 @@ const CASCADE_SCENARIOS = [
         label: "M1 Identity & Auth",
         status: "PASS",
         deduction: 0,
-        log: "PASS: Cryptographic DKIM RSA-2048 verified · SPF aligned.",
+        log: "Sample provider reports DKIM and SPF pass.",
       },
       {
         id: "M2",
@@ -223,7 +223,7 @@ const CASCADE_SCENARIOS = [
       },
     ],
     finalScore: 98,
-    verdict: "SAFE TO ENGAGE / VERIFIED",
+    verdict: "LOW RISK / SAMPLE",
     color: "mint",
   },
 ];

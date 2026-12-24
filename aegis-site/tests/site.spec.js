@@ -45,7 +45,7 @@ for (const width of [375, 820, 1366])
     await page.getByText(/Clear filters/).click();
     await page.getByRole("button", { name: "Findings", exact: true }).click();
     await page.getByRole("button", { name: "Mean trust" }).click();
-    await expect(page.locator(".analysis-bar").first()).toContainText("25.0");
+    await expect(page.locator(".analysis-bar").first()).toContainText("34.3");
     await page.locator(".analysis-bar").first().click();
     await expect(page.getByText("Scans (3)")).toBeVisible();
     await page.getByText(/Clear filters/).click();

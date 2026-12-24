@@ -1,3 +1,4 @@
+import { hasWord } from "../demo.js";
 import { useState, useMemo } from "react";
 
 // User-friendly AI Threat Signals
@@ -13,7 +14,7 @@ const THREAT_SIGNALS = [
     summary:
       "Psychological pressure forcing the recipient to act before thinking (e.g., 'Account locked within 24 hours').",
     howItWorks:
-      "The on-device model tokenizes time-pressure n-grams and pairs them with threat verbiage to flag coercive social engineering.",
+      "This demo highlights selected time-pressure phrases. The extension uses a separate language model.",
   },
   {
     id: "credentials",
@@ -26,7 +27,7 @@ const THREAT_SIGNALS = [
     summary:
       "Prompts asking the user to re-authenticate, reset passwords, or enter OTPs on an unverified domain.",
     howItWorks:
-      "Detects password reset lures and cross-references link destinations against known authentic login endpoints.",
+      "Login requests deserve independent verification. Open the service from a saved bookmark.",
   },
   {
     id: "homoglyph",
@@ -65,7 +66,7 @@ const THREAT_SIGNALS = [
     summary:
       "Executable payloads disguised as harmless documents (e.g. invoice.pdf.exe or statement.xlsx.scr).",
     howItWorks:
-      "Inspects true MIME headers and file extensions before download, blocking executable payloads instantly.",
+      "The extension checks filenames and extensions only. It cannot inspect file contents or guarantee a download is blocked.",
   },
   {
     id: "dmarc",
@@ -89,9 +90,8 @@ const THREAT_SIGNALS = [
     impactPercent: 75,
     icon: "✓",
     summary:
-      "Legitimate RSA-2048 cryptographic signature verified against the sending organization's public DNS.",
-    howItWorks:
-      "Reinforces message authenticity and prevents accidental false positives on verified corporate mail.",
+      "The provider reports a DKIM pass. This does not establish intent.",
+    howItWorks: "Read provider results separately from published DNS policy.",
   },
   {
     id: "whitelist",
@@ -115,7 +115,7 @@ const THREAT_SIGNALS = [
     impactPercent: 65,
     icon: "🌐",
     summary:
-      "The sending domain has an active, legitimate web presence with continuous positive reputation.",
+      "Registration age provides context. Older domains can still be compromised.",
     howItWorks:
       "RDAP cache checks domain registration dates. Domains registered recently (<30 days) receive a penalty instead.",
   },
@@ -135,12 +135,12 @@ const SENSITIVITY_PROFILES = [
     policyDetails: [
       {
         label: "Suspicious Links",
-        val: "Quarantine & Force Confirm",
+        val: "Review before acting",
         color: "text-rose",
       },
       {
         label: "Wire / Payment Lures",
-        val: "Mandatory Step-Up Authorization",
+        val: "Confirm through a known channel",
         color: "text-rose",
       },
       {
@@ -150,7 +150,7 @@ const SENSITIVITY_PROFILES = [
       },
       {
         label: "Disguised Attachments",
-        val: "Immediate Hard Block",
+        val: "Do not open the attachment",
         color: "text-rose",
       },
     ],
@@ -183,7 +183,7 @@ const SENSITIVITY_PROFILES = [
       },
       {
         label: "Disguised Attachments",
-        val: "Quarantine & Strip",
+        val: "Review filename",
         color: "text-rose",
       },
     ],
@@ -343,13 +343,13 @@ export function InteractiveAiCharts({ tool }) {
     const matchedBenign = [];
 
     threatVocabulary.forEach((item) => {
-      if (text.includes(item.word)) {
+      if (hasWord(text, item.word)) {
         matchedThreats.push(item);
       }
     });
 
     benignVocabulary.forEach((item) => {
-      if (text.includes(item.word)) {
+      if (hasWord(text, item.word)) {
         matchedBenign.push(item);
       }
     });
@@ -776,7 +776,7 @@ export function InteractiveAiCharts({ tool }) {
 
               <div className="bg-panel p-3 rounded border border-line space-y-1">
                 <div className="mono text-xs text-muted uppercase">
-                  HOW ON-DEVICE ML PROCESSES THIS:
+                  HOW TO INTERPRET THIS SIGNAL:
                 </div>
                 <div className="text-xs text-muted leading-relaxed">
                   {selectedSignal.howItWorks}
