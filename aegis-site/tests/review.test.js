@@ -31,3 +31,8 @@ const e=JSON.parse(serialize(readScans({lastScan:sample})[0]))
 for(const k of ['scanId','mailProvider','engineVersion','scanDurationMs','scanCoverage'])assert.deepEqual(e[k],sample[k])
 assert.equal(e.messageId,'')
 })
+import {report} from '../src/utils/pdfGenerator.js'
+test('PDF preserves scan references, coverage and Unicode identifiers',async()=>{
+ const pdf=new TextDecoder().decode(await report(readScans({lastScan:{...sample,subject:'pаypal'}})))
+ for(const t of ['sample-497','1.43.5','outlook','0 ms','Sender identity','U+0430'])assert.ok(pdf.includes(t),t)
+})
