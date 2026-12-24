@@ -35,6 +35,8 @@ async function classifyEmailLanguage(contentText, bodyCharacters = null) {
     if (typeof bodyCharacters === "number" && bodyCharacters < 10) {
       return {
         ...classification,
+        probability: null, probabilityPercent: null, band: "unavailable",
+        strongestPhishingTerms: [], strongestSafeTerms: [],
         available: false,
         reason: "The rendered message body was not fully available, so A.E.G.I.S. withheld the language-risk percentage.",
         extractionIncomplete: true
@@ -989,6 +991,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const startedAt = performance.now();
     scoreSender(message.payload)
       .then(result => {
+        result.scanId = crypto.randomUUID();
+        result.mailProvider = message.payload.platform === "Gmail" ? "gmail" :
+          message.payload.platform === "Outlook Web" ? "outlook" : null;
         result.scanDurationMs = Math.max(0, Math.round(performance.now() - startedAt));
         result.scanCoverage = result.senderAddressUnavailable
           ? {

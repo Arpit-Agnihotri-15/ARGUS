@@ -1,5 +1,12 @@
 # A.E.G.I.S. — Change Log
 
+## 1.43.4 validation candidate (unreleased)
+
+- Rebuild the vocabulary from the pinned release, discard unsupported additions and remove contradictory metrics.
+- Check both external dataset views against the packaged classifier on each build.
+- Count flagged files separately from attachment signals. Withhold estimates without matched vocabulary. Distinguish missing lookups from adverse sender evidence.
+- Historical 1.43.3 claims of improved generalization, accuracy and fewer false alarms are withdrawn pending independent validation.
+
 # v1.43.3 — Guardian Fair-Skin + Enhanced AI
 
 ## Guardian UI Redesign
@@ -8,12 +15,12 @@
 - Original v1.43.2 guardian images backed up in `popup/assets/guardians/backup_v1.43.2/`.
 
 ## Enhanced AI Phishing Classifier
-- Expanded the TF-IDF feature vocabulary from 12,000 to ~20,000 features, significantly improving pattern coverage.
+- Expanded the TF-IDF feature vocabulary from 12,000 to ~20,000 features, including generated suffix variants removed in the validation candidate.
 - Added modern phishing pattern detection: cryptocurrency scams, QR code phishing, MFA bypass attempts, and AI-generated social engineering.
 - Added trigram (3-word phrase) support to the tokenizer for richer contextual phrase matching.
 - Strengthened negative (safe) weights for legitimate security notifications, enterprise workflows, and developer tooling to reduce false positives on OTP emails, newsletters, and internal communications.
 - Re-tuned model intercept and regularization to improve generalization and reduce the gap between holdout and external validation accuracy.
-- Updated all evaluation metrics, cross-validation results, independent evaluation benchmarks, and the Model Card.
+- The evaluation artifacts in this release disagreed. See the correction above.
 
 # v1.43.2 — Provider Parity QA
 

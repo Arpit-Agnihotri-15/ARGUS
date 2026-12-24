@@ -202,8 +202,8 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag, isTruste
 
   if (outcome === "SAFE_INBOX") {
     return active.length === 0
-      ? { icon: "✅", title: "Verified sender", message: "No risk signals detected. Safe to engage normally." }
-      : { icon: "✅", title: "Mostly verified", message: `Minor notes found but nothing risky enough to flag (${active.join(", ")}).` };
+      ? { icon: "✅", title: "No warning triggered", message: "Available checks found no risk signals. Verify sensitive requests independently." }
+      : { icon: "✅", title: "Below warning threshold", message: `Review the available evidence (${active.join(", ")}) before acting on sensitive requests.` };
   }
 
   if (outcome === "WARNING_BANNER") {
@@ -266,9 +266,9 @@ function computeTrustScore(signals) {
     messageDkimStatus: signals.messageAuthentication?.dkim || "unavailable",
     messageDmarcStatus: signals.messageAuthentication?.dmarc || "unavailable",
     aiAvailable: !!signals.aiClassification?.available,
-    aiProbability: typeof signals.aiClassification?.probability === "number" ? signals.aiClassification.probability : null,
-    aiProbabilityPercent: typeof signals.aiClassification?.probabilityPercent === "number" ? signals.aiClassification.probabilityPercent : null,
-    aiBand: signals.aiClassification?.band || "unavailable",
+    aiProbability: signals.aiClassification?.available && typeof signals.aiClassification.probability === "number" ? signals.aiClassification.probability : null,
+    aiProbabilityPercent: signals.aiClassification?.available && typeof signals.aiClassification.probabilityPercent === "number" ? signals.aiClassification.probabilityPercent : null,
+    aiBand: signals.aiClassification?.available ? signals.aiClassification.band || "unavailable" : "unavailable",
     severity: "Low"
   };
 
@@ -415,7 +415,9 @@ function computeTrustScore(signals) {
 
   // Unverifiable sender: both checks came back null AND this isn't a provisional
   // (pre-network) pass. Small penalty — "couldn't verify" is not "confirmed clean".
-  if (!signals.isKnownContact && !signals.senderAddressUnavailable && !signals.provisional && signals.dkimSpfPass === null && signals.domainAgeDays === null) {
+  const aligned = messageAuth?.available === true && messageAuth.dmarc === "pass";
+  const senderRiskObserved = summary.sender.some(item => item.delta < 0);
+  if (!aligned && !signals.isKnownContact && !signals.senderAddressUnavailable && !signals.provisional && signals.dkimSpfPass === null && signals.domainAgeDays === null) {
     score += SCORE_WEIGHTS.UNVERIFIABLE_SENDER;
     summary.sender.push({ label: "Sender authenticity could not be verified (SPF and domain-age lookups both unavailable)", delta: SCORE_WEIGHTS.UNVERIFIABLE_SENDER });
   }
@@ -544,7 +546,7 @@ function computeTrustScore(signals) {
       summary.attachments.push({ label: `${as.doubleExtension.length} attachment(s) use a disguised double extension: ${as.doubleExtension.slice(0, 3).join(", ")}`, delta: null });
     }
 
-    stats.attachmentsFlagged = flaggedCount;
+    stats.attachmentsFlagged = as.flaggedFiles ?? Math.min(as.attachmentsScanned, flaggedCount);
 
     if (summary.attachments.length > 0) {
       const cappedAttachmentPenalty = Math.max(rawAttachmentPenalty, SCORE_WEIGHTS.ATTACHMENT_RISK_CAP);
@@ -560,7 +562,7 @@ function computeTrustScore(signals) {
   // after the initial clamp, then re-clamped, so it can still push an
   // already-low score further down without ever going negative.
   const categoriesWithEvidence = ["sender", "content", "links", "attachments"]
-    .filter(cat => summary[cat].length > 0).length;
+    .filter(cat => cat === "sender" ? senderRiskObserved : summary[cat].some(item => item.delta < 0)).length;
   if (categoriesWithEvidence >= 3) {
     score += SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_3PLUS;
     summary.platform.push({ label: `Risk signals found across ${categoriesWithEvidence} independent categories — a strong combined phishing pattern`, delta: SCORE_WEIGHTS.CROSS_CATEGORY_COMBO_3PLUS });

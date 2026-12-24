@@ -4,7 +4,7 @@ const OUTCOME_COLORS = {
   QUARANTINE: "#c0392b"
 };
 const OUTCOME_LABELS = {
-  SAFE_INBOX: "Safe Inbox",
+  SAFE_INBOX: "Low risk",
   WARNING_BANNER: "Inbox + Warning",
   QUARANTINE: "Quarantine"
 };
@@ -622,6 +622,8 @@ function buildScanReport(result) {
   const evidenceChallenge = result.evidenceChallenge || null;
   return {
     product: "A.E.G.I.S.",
+    scanId: result.scanId || null,
+    mailProvider: result.mailProvider || null,
     version: ENGINE_VERSION,
     exportedAt: new Date().toISOString(),
     reportId: `AEGIS-${Date.now()}-${Math.random().toString(16).slice(2, 8).toUpperCase()}`,

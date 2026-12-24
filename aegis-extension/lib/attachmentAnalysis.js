@@ -71,6 +71,7 @@ function hasDisguisedDoubleExtension(filename) {
 function analyzeAttachments(attachments) {
   const result = {
     attachmentsScanned: attachments ? attachments.length : 0,
+    flaggedFiles: 0,
     highRisk: [],
     mediumRisk: [],
     doubleExtension: []
@@ -82,7 +83,9 @@ function analyzeAttachments(attachments) {
     if (!name) continue;
     const ext = getExtension(name);
 
-    if (hasDisguisedDoubleExtension(name)) {
+    const disguised = hasDisguisedDoubleExtension(name);
+    if (disguised || HIGH_RISK_EXTENSIONS.has(ext) || MEDIUM_RISK_EXTENSIONS.has(ext)) result.flaggedFiles++;
+    if (disguised) {
       result.doubleExtension.push(name);
     }
     if (HIGH_RISK_EXTENSIONS.has(ext)) {

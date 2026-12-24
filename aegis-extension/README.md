@@ -4,7 +4,7 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
-Version 1.43.1 continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
+The 1.43.4 validation candidate continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
 
 Web dashboard: https://argus-theta-three.vercel.app/
 
@@ -75,11 +75,11 @@ Email body text is analysed locally and is not uploaded to an A.E.G.I.S. server.
 
 Athena's common score and security explanations remain local. General questions use either a user-supplied Gemini key saved in the browser profile or, after a separately authenticated and rate-limited service is deployed, the managed A.E.G.I.S. gateway. Sanitized scan evidence is shared only when the user enables the separate consent toggle. Activating the gateway also requires adding its exact HTTPS origin to `manifest.json`; never place the provider key in extension source.
 
+See [the validation plan](VALIDATION.md) for progress, release criteria and the offline mailbox study.
+
 ## Local AI model
 
-Version 0.29.0 includes a reproducibly trained TF-IDF + Logistic Regression phishing-language classifier with 12,000 exported features. On the deduplicated stratified holdout set it achieved 98.23% accuracy, 97.19% phishing precision, 98.09% phishing recall, 97.64% F1 and 99.79% ROC AUC. Five-fold cross-validation mean accuracy was 98.32% (standard deviation 0.26 percentage points).
-
-These are dataset results, not a production accuracy guarantee. The unchanged packaged model was also tested on a separate 2,000-row public validation corpus; its lower external result and the corpus's heavy duplication are reported transparently in `ai/INDEPENDENT_EVALUATION.md`. Language alone cannot prove fraud, identify a sender, or replace authentication, link, attachment and infrastructure evidence. To limit false positives, only probabilities of 75% or above affect the trust score, the maximum AI-only deduction is 12 points, OTP mail receives no AI deduction, and AI alone cannot move a clean message out of Safe Inbox. See `ai/MODEL_CARD.md` for provenance, evaluation and limitations.
+The [model card](ai/MODEL_CARD.md) documents the inherited weights, preprocessing and limitations. Use the [generated external evaluation](ai/INDEPENDENT_EVALUATION.md) for language metrics. The complete extension has no established real-mail accuracy figure. Trust scores are rule-based. The complete test suite includes regression checks for model drift and decision boundaries.
 
 ## Install locally
 

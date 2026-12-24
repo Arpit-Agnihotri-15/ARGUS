@@ -9,7 +9,16 @@ const { computeTrustScore } = require("../lib/trustScore.js");
 
 const model = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../ai/aegis_phishing_model.json"), "utf8"));
 assert.equal(model.modelType, "tfidf-logistic-regression");
-assert.equal(model.features.length, 20000);
+const integrity=require("../ai/model_integrity.json");
+assert.equal(model.features.length,integrity.baseFeatures+integrity.supplementaryFeatures);
+assert.deepEqual(model.tokenizer.ngramRange,[1,3])
+assert.deepEqual(model.thresholds,{low:.5,suspicious:.75,high:.95})
+assert.equal(new Set(model.features.map(f=>f.term)).size,model.features.length)
+for(const {term,weight,idf} of model.features){
+ assert.match(term,/^[a-z0-9_]{2,}( [a-z0-9_]{2,}){0,2}$/)
+ assert(Number.isFinite(weight)&&Number.isFinite(idf)&&idf>0)
+}
+assert(!model.evaluation,"Do not bundle unverified historical results")
 const classifier = createAegisAiClassifier(model);
 
 const credentialPhish = classifier.classify("Urgent: verify your account immediately. Click here to confirm your password or access will be suspended.");
