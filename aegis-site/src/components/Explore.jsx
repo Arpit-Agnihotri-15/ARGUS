@@ -114,7 +114,7 @@ function Matrix({ view, scans, data }) {
       tabIndex={0}
     >
       <table
-        className={heat || auth ? "audit-matrix" : "audit-matrix outcomes"}
+        className={heat || auth ? "audit-matrix" : "audit-matrix outcome-table"}
       >
         <caption>
           {heat
@@ -228,8 +228,11 @@ export function Explore({ scans, inspect }) {
               ).length;
               return (
                 <details key={name}>
-                  <summary>
-                    <bdi>{name}</bdi> · {flagged}/{items.length} flagged{" "}
+                  <summary className="group-summary">
+                    <bdi>{name}</bdi>
+                    <span>
+                      {flagged}/{items.length} flagged
+                    </span>
                     <meter
                       aria-label="Flagged fraction"
                       max={items.length}
