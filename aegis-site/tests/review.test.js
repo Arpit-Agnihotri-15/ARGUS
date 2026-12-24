@@ -88,3 +88,7 @@ test("reconcile only recorded adjustments and retain skipped checks", () => {
 });
 test("elapsed spacing reflects time gaps", () =>
   assert.equal(evidence.timePosition(10, 0, 100), 0.1));
+test("verification advice reflects requested payment changes", () => {
+  const { evidence: e } = readScans({ lastScan: examples[1] })[0];
+  assert.match(evidence.recommendation(e), /payment/i);
+});

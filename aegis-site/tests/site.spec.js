@@ -455,6 +455,9 @@ test("evidence views, resources and mobile review", async ({ page }) => {
   for (let index = 0; index < 9; index++) {
     await menu.selectOption({ index });
     await expect(page.locator(".evidence-groups")).toBeVisible();
+    if (index < 8) await expect(page.locator(".audit-matrix")).toBeVisible();
+    if (index === 7)
+      await expect(page.locator(".audit-matrix tbody tr")).toHaveCount(7);
   }
   await page.locator(".evidence-groups button").first().click();
   await page.getByText("Score calculation and evidence sources").click();

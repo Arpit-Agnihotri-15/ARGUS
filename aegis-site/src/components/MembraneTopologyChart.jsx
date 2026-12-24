@@ -104,7 +104,7 @@ const CASCADE_SCENARIOS = [
         label: "M4 Proof-of-Action",
         status: "BLOCKED",
         deduction: 0,
-        log: "INTERCEPT: Credential harvesting link blocked · Prompt prohibited.",
+        log: "Simulation · Avoid opening this link. Check the account directly.",
       },
       {
         id: "M5",

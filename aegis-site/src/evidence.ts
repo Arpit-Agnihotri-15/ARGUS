@@ -361,6 +361,17 @@ export function analysis(e: Scan["evidence"]) {
   return groups.filter((g) => g.id !== "Other" || g.indexes.length);
 }
 export function recommendation(e: Scan["evidence"]) {
+  const request = [e.action, ...e.actions.map((a) => a.label)].join(" ");
+  if (!e.domainReviewRequired) {
+    if (/payment|bank|wire|transfer/i.test(request))
+      return "Pause the payment. Confirm the destination by calling a previously verified number. Leave email links and attachments unopened.";
+    if (/credential|login|password/i.test(request))
+      return "Leave the email link unopened. Open the service from a saved bookmark and check for an account notice.";
+    if (/identity document|sensitive data/i.test(request))
+      return "Confirm the document request with the organization using a known contact before sharing personal information.";
+    if (/executable|attachment/i.test(request))
+      return "Keep the file closed. A filename check cannot determine the file contents. Request an independent review.";
+  }
   if (e.outcome === "QUARANTINE" || /block|deny|denied/i.test(e.decision))
     return "Leave links and attachments unopened. Ask your security team to review the message.";
   if (e.domainReviewRequired)

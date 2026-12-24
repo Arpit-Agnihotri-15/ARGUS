@@ -154,14 +154,13 @@ const ATTACK_SCENARIOS = [
     displayName: "Notion",
     subject: "3 comments mention you in SIH 2026 Strategy",
     body: "Your team members have left feedback in the project document. Click below to view the latest revisions.",
-    attackVector:
-      "Benign Transactional Notification · Verified Cryptographic Identity",
+    attackVector: "Benign Transactional Notification · Routine team update",
     shields: [
       {
         name: "Sender history",
         status: "PASSED",
         delta: "+0",
-        note: "Known trusted contact in local address history",
+        note: "Sample contact appears in local history",
       },
       {
         name: "Mail authentication",
