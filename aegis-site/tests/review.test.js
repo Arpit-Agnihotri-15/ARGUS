@@ -71,3 +71,24 @@ test("site icon stays within navigation budget", () => {
   )[1];
   assert.ok(statSync("public" + href).size < 40000);
 });
+import * as evidence from "../src/evidence.ts";
+test("reconcile only recorded adjustments and retain skipped checks", () => {
+  const s = readScans({
+    lastScan: {
+      ...sample,
+      score: 70,
+      summary: { a: [{ label: "risk", delta: -20 }] },
+      scanCoverage: { skipped: ["History"] },
+    },
+  })[0];
+  const e = JSON.parse(serialize(s));
+  assert.deepEqual(e.skippedChecks, ["History"]);
+  assert.equal(e.scoreExplanation.remaining, -10);
+  assert.equal(evidence.layerNames.length, 6);
+});
+test("elapsed spacing reflects time gaps", () =>
+  assert.equal(evidence.timePosition(10, 0, 100), 0.1));
+test("verification advice reflects requested payment changes", () => {
+  const { evidence: e } = readScans({ lastScan: examples[1] })[0];
+  assert.match(evidence.recommendation(e), /payment/i);
+});

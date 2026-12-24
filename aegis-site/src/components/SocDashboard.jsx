@@ -1,3 +1,4 @@
+import { Explore } from "./Explore";
 import { SectionMotion } from "./SectionMotion";
 import { useState, useEffect } from "react";
 import { examples } from "../demo.js";
@@ -12,6 +13,7 @@ function History({ scans }) {
   const [filter, change] = useState(null);
   const [sort, order] = useState("Newest");
   const [term, search] = useState("");
+  const [collapsed, collapse] = useState(false);
   const [selected, select] = useState(null);
   const visible = scans.filter(
     ({ evidence: e }) =>
@@ -104,13 +106,28 @@ function History({ scans }) {
         )}
       </div>
       {visible.length > 0 && (
-        <Analytics
-          inspect={select}
-          scans={scans.filter((s) => visible.includes(s))}
-          filter={filter}
-          change={change}
-        />
+        <div className="compact-analysis">
+          <button
+            className="control mb-3"
+            aria-expanded={!collapsed}
+            onClick={() => collapse(!collapsed)}
+          >
+            {collapsed ? "Show analytics" : "Hide analytics"}
+          </button>
+          <div hidden={collapsed}>
+            <Analytics
+              inspect={select}
+              scans={scans.filter((s) => visible.includes(s))}
+              filter={filter}
+              change={change}
+            />
+          </div>
+        </div>
       )}
+      <Explore
+        inspect={select}
+        scans={scans.filter((s) => visible.includes(s))}
+      />
       <section id="scan-list" tabIndex={-1} className="sheet scroll-mt-24">
         <div className="flex gap-3 flex-wrap items-center mb-4">
           <h2 className="mr-auto">Scans ({visible.length})</h2>

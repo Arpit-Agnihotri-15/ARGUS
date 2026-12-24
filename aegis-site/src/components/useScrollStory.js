@@ -69,16 +69,6 @@ export function useScrollStory(root) {
             ease: "none",
             scrollTrigger: exit,
           });
-          gsap.to(one(".ticker-track"), {
-            xPercent: -38,
-            ease: "none",
-            scrollTrigger: {
-              trigger: one(".ticker"),
-              start: "top bottom",
-              end: "bottom top",
-              scrub: 0.45,
-            },
-          });
           const quote = one(".reading");
           gsap.from(find(".reading .word"), {
             opacity: 0.1,

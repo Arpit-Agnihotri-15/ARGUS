@@ -1,3 +1,4 @@
+import { explain, origins } from "../evidence.ts";
 import { tone } from "./Analytics";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -10,6 +11,87 @@ import {
   recommendation,
   serializeBatch,
 } from "../evidence.ts";
+function printView(scans) {
+  const tab = window.open("about:blank", "_blank");
+  if (!tab) return false;
+  tab.opener = null;
+  const doc = tab.document;
+  doc.title = exportName(scans, scans.length > 1, "pdf");
+  function line(tag, text, parent = doc.body) {
+    const el = doc.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  line(
+    "style",
+    "body{font:16px/1.6 system-ui;color:#132d32;margin:3rem auto;padding:0 1rem;max-width:54rem;overflow-wrap:anywhere}h1,h2{line-height:1.2}article{border-top:3px solid #08755b;margin:2rem 0} h3{color:#006856}p{white-space:pre-wrap;unicode-bidi:plaintext}button{padding:1rem;cursor:pointer}@media print{button{display:none}article+article{break-before:page}h2,h3{break-after:avoid}body{margin:0}}",
+    doc.head,
+  );
+  line("button", "Print / Save as PDF").onclick = () => tab.print();
+  line("h1", "A.E.G.I.S. · Private investigation");
+  line(
+    "p",
+    scans.length +
+      " selected · " +
+      new Date().toISOString() +
+      " · Contains message metadata. Review before sharing.",
+  );
+  for (const { evidence: e } of scans) {
+    const article = line("article", "");
+    const add = (v) => line("p", v, article);
+    line("h2", e.subject || "Untitled message", article);
+    add(
+      e.source +
+        " · " +
+        (e.sender || "Sender unavailable") +
+        " · " +
+        (e.timestamp || "Time unavailable"),
+    );
+    add(
+      "Scan " +
+        (e.scanId || "unavailable") +
+        " · Provider " +
+        (e.mailProvider || e.provider || "unavailable") +
+        " · Version " +
+        (e.engineVersion || "unknown"),
+    );
+    line(
+      "h3",
+      labels[e.outcome] + " · Trust " + (e.score ?? "—") + "/100",
+      article,
+    );
+    add(recommendation(e));
+    add(explain(e).text);
+    add(origins(e).join(" · "));
+    add(
+      ["spf", "dkim", "dmarc"]
+        .map((k) => k.toUpperCase() + " " + (e[k] || "unavailable"))
+        .join(" · "),
+    );
+    for (const g of analysis(e)) {
+      line("h3", g.id + " · " + g.name, article);
+      if (g.detail) add(g.detail);
+      for (const i of g.indexes) {
+        const f = e.findings[i];
+        add(f.label + " · " + (f.delta ?? "unknown") + " pts");
+      }
+    }
+    for (const a of e.actions)
+      add([a.label, a.decision, a.reason, ...a.steps].join(" · "));
+    add("Coverage · " + (e.scanCoverage.mode || "Unspecified"));
+    for (const [label, items] of [
+      ["Completed", e.scanCoverage.completed],
+      ["Unavailable", e.scanCoverage.unavailable],
+      ["Skipped", e.skippedChecks],
+    ])
+      if (items.length) add(label + " · " + items.join(", "));
+    add(
+      "Local report. See JSON for the exact normalized fields. This report cannot establish authorship or custody.",
+    );
+  }
+  return true;
+}
 export function ExportButton({ scans, batch = false }) {
   const [status, set] = useState("");
   return (
@@ -29,6 +111,15 @@ export function ExportButton({ scans, batch = false }) {
         }}
       >
         Download PDF
+      </button>
+      <button
+        className="control"
+        disabled={!scans.length}
+        onClick={() => {
+          if (!printView(scans)) set("Allow popups to open the print preview.");
+        }}
+      >
+        Print with system fonts
       </button>
       {batch && (
         <button
@@ -190,6 +281,19 @@ export function Investigation({ scan, onBack, position, total, move }) {
               </p>
             </details>
           )}
+          <details className="audit-note">
+            <summary>Score calculation and evidence sources</summary>
+            <p>{explain(e).text}</p>
+            <p>{origins(e).join(" · ")}</p>
+            {e.skippedChecks.length > 0 && (
+              <p>Skipped · {e.skippedChecks.join(", ")}</p>
+            )}
+            {e.actions.map((a, i) => (
+              <p key={i}>
+                {a.label} · {a.decision} · {a.steps.join(" · ")}
+              </p>
+            ))}
+          </details>
           <Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>
@@ -343,14 +447,7 @@ function TrustRing({ evidence: e }) {
   );
 }
 
-const symbols = [
-  "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2",
-  "M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M8 12l3 3 5-6",
-  "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2",
-  "M3 4h18v13H9l-6 4Z M7 9h10M7 13h6",
-  "M5 3l15 9-7 1 4 7-3 2-4-7-5 5Z",
-  "M5 2h9l5 5v15H5Z M14 2v6h5M9 12h6M9 16h6",
-];
+import { symbols } from "./Symbols";
 const titles = [
   "History",
   "Identity",

@@ -104,6 +104,7 @@ function normalize(value: unknown, address = "", demo = false) {
     mailProvider: field(data.mailProvider),
     engineVersion: field(data.engineVersion),
     scanDurationMs: count(data.scanDurationMs),
+    skippedChecks: checks(coverage.skipped),
     scanCoverage: {
       mode: field(coverage.mode),
       completed: checks(coverage.completed),
@@ -248,6 +249,46 @@ const stages = [
   ],
   ["Other findings", "No membrane assignment available."],
 ];
+export const layerNames = stages.slice(0, 6).map((stage) => stage[0]);
+export function timePosition(t: number, start: number, end: number) {
+  return start === end ? 0.5 : (t - start) / (end - start);
+}
+export function explain(e: Scan["evidence"]) {
+  const net = e.findings.reduce((n, f) => n + (f.delta ?? 0), 0);
+  const remaining =
+    e.score === null ? null : Math.round((e.score - 100 - net) * 100) / 100;
+  return {
+    net,
+    remaining,
+    text:
+      e.score === null
+        ? "No score supplied"
+        : "Reference 100 / Reported changes " +
+          net +
+          " / Difference " +
+          remaining +
+          " / Final " +
+          e.score +
+          (remaining ? " (cause unspecified)" : ""),
+  };
+}
+export function origins(e: Scan["evidence"]) {
+  if (e.source === "Simulation") return ["Fictional demonstration"];
+  return [
+    e.sender || e.subject
+      ? "Message fields reported by extension"
+      : "Message identity unavailable",
+    [e.spf, e.dkim, e.dmarc].some(Boolean)
+      ? "Authentication reported by " + (e.provider || "extension")
+      : "Message authentication unavailable",
+    e.domainAgeDays !== null || Object.values(e.domainPolicy).some(Boolean)
+      ? "Domain data from public lookups"
+      : "Domain records unavailable",
+    e.languageRisk !== null
+      ? "Language risk inferred by model"
+      : "Language estimate unavailable",
+  ];
+}
 export function analysis(e: Scan["evidence"]) {
   const auth = [
     ["SPF", e.spf],
@@ -320,6 +361,17 @@ export function analysis(e: Scan["evidence"]) {
   return groups.filter((g) => g.id !== "Other" || g.indexes.length);
 }
 export function recommendation(e: Scan["evidence"]) {
+  const request = [e.action, ...e.actions.map((a) => a.label)].join(" ");
+  if (!e.domainReviewRequired) {
+    if (/payment|bank|wire|transfer/i.test(request))
+      return "Pause the payment. Confirm the destination by calling a previously verified number. Leave email links and attachments unopened.";
+    if (/credential|login|password/i.test(request))
+      return "Leave the email link unopened. Open the service from a saved bookmark and check for an account notice.";
+    if (/identity document|sensitive data/i.test(request))
+      return "Confirm the document request with the organization using a known contact before sharing personal information.";
+    if (/executable|attachment/i.test(request))
+      return "Keep the file closed. A filename check cannot determine the file contents. Request an independent review.";
+  }
   if (e.outcome === "QUARANTINE" || /block|deny|denied/i.test(e.decision))
     return "Leave links and attachments unopened. Ask your security team to review the message.";
   if (e.domainReviewRequired)
@@ -354,6 +406,8 @@ function record({ evidence: e }: Scan) {
   return {
     schema: "aegis.scan.v2",
     ...e,
+    scoreExplanation: explain(e),
+    evidenceSources: origins(e),
     trustScale: { min: 0, max: 100, higher: "more trust" },
     normalization: {
       maxFieldLength: 512,

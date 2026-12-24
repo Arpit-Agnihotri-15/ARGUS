@@ -1,3 +1,4 @@
+import { Mark } from "./Symbols";
 import { hasWord } from "../demo.js";
 import { useState, useMemo } from "react";
 
@@ -10,7 +11,6 @@ const THREAT_SIGNALS = [
     tier: "Critical Risk Factor",
     impact: "+95% Example weight",
     impactPercent: 95,
-    icon: "⏱️",
     summary:
       "Psychological pressure forcing the recipient to act before thinking (e.g., 'Account locked within 24 hours').",
     howItWorks:
@@ -23,7 +23,6 @@ const THREAT_SIGNALS = [
     tier: "Critical Risk Factor",
     impact: "+92% Example weight",
     impactPercent: 92,
-    icon: "🔑",
     summary:
       "Prompts asking the user to re-authenticate, reset passwords, or enter OTPs on an unverified domain.",
     howItWorks:
@@ -36,7 +35,6 @@ const THREAT_SIGNALS = [
     tier: "Critical Risk Factor",
     impact: "+88% Example weight",
     impactPercent: 88,
-    icon: "🎭",
     summary:
       "Internationalized Cyrillic/Greek characters or typo-squatted domains visually disguised as trusted brands.",
     howItWorks:
@@ -49,7 +47,6 @@ const THREAT_SIGNALS = [
     tier: "High Suspicion Factor",
     impact: "+82% Example weight",
     impactPercent: 82,
-    icon: "💳",
     summary:
       "Urgent requests to alter vendor payment routing, change bank account numbers, or purchase gift cards.",
     howItWorks:
@@ -62,7 +59,6 @@ const THREAT_SIGNALS = [
     tier: "High Suspicion Factor",
     impact: "+78% Example weight",
     impactPercent: 78,
-    icon: "📎",
     summary:
       "Executable payloads disguised as harmless documents (e.g. invoice.pdf.exe or statement.xlsx.scr).",
     howItWorks:
@@ -75,7 +71,6 @@ const THREAT_SIGNALS = [
     tier: "High Suspicion Factor",
     impact: "+70% Example weight",
     impactPercent: 70,
-    icon: "🛡️",
     summary:
       "Email claims to be from a reputable organization but fails SPF alignment or lacks valid cryptographic DKIM.",
     howItWorks:
@@ -88,7 +83,6 @@ const THREAT_SIGNALS = [
     tier: "Legitimacy Indicator",
     impact: "-75% Example weight",
     impactPercent: 75,
-    icon: "✓",
     summary:
       "The provider reports a DKIM pass. This does not establish intent.",
     howItWorks: "Read provider results separately from published DNS policy.",
@@ -100,7 +94,6 @@ const THREAT_SIGNALS = [
     tier: "Legitimacy Indicator",
     impact: "-85% Example weight",
     impactPercent: 85,
-    icon: "👤",
     summary:
       "User has a proven history of communicating with this address in their local browser storage.",
     howItWorks:
@@ -113,7 +106,6 @@ const THREAT_SIGNALS = [
     tier: "Legitimacy Indicator",
     impact: "-65% Example weight",
     impactPercent: 65,
-    icon: "🌐",
     summary:
       "Registration age provides context. Older domains can still be compromised.",
     howItWorks:
@@ -226,19 +218,19 @@ const SENSITIVITY_PROFILES = [
 // Interactive Token Scorer Preset Examples
 const TOKEN_PRESETS = [
   {
-    label: "🚨 Urgent Suspension Lure",
+    label: "Urgent Suspension Lure",
     text: "URGENT: Your account has been temporarily restricted due to unauthorized login attempts. You must verify your credentials and reset password within 24 hours or your profile will be terminated.",
   },
   {
-    label: "💳 Wire Transfer Diversion",
+    label: "Wire Transfer Diversion",
     text: "Attention Finance Team: Please find the revised bank account wire routing details for invoice #98124. Remit payment to the updated IBAN before close of business today.",
   },
   {
-    label: "🛡️ Standard Team Agenda",
+    label: "Standard Team Agenda",
     text: "Hi team, attached is the meeting agenda and sprint review deck for tomorrow's sync. Please review the release notes and leave comments directly in Notion.",
   },
   {
-    label: "💻 GitHub PR Notification",
+    label: "GitHub PR Notification",
     text: "GitHub notification: Pull request #145 'Update crypto hash validator' has been merged by arpit-agnihotri into main. CI workflow and unit tests completed successfully.",
   },
 ];
@@ -715,7 +707,15 @@ export function InteractiveAiCharts({ tool }) {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-base">{sig.icon}</span>
+                      <span className="text-base">
+                        <Mark
+                          i={
+                            [3, 1, 2, 4, 5, 1, 1, 0, 2][
+                              THREAT_SIGNALS.indexOf(sig)
+                            ]
+                          }
+                        />
+                      </span>
                       <span
                         className={`text-sm font-semibold ${isSelected ? "text-white" : "text-white/90 group-hover:text-white"}`}
                       >
@@ -759,7 +759,15 @@ export function InteractiveAiCharts({ tool }) {
               </div>
 
               <div className="flex items-center gap-2.5">
-                <span className="text-2xl">{selectedSignal.icon}</span>
+                <span className="text-2xl">
+                  <Mark
+                    i={
+                      [3, 1, 2, 4, 5, 1, 1, 0, 2][
+                        THREAT_SIGNALS.indexOf(selectedSignal)
+                      ]
+                    }
+                  />
+                </span>
                 <h4 className="text-base font-bold text-white">
                   {selectedSignal.name}
                 </h4>

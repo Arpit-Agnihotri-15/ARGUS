@@ -1,3 +1,4 @@
+import { explain, origins } from "../evidence.ts";
 import { exportName, interpretation } from "../evidence.ts";
 function sanitizeAscii(str) {
   return String(str == null ? "" : str)
@@ -377,6 +378,12 @@ export async function report(scans, batch = scans.length > 1) {
       note(
         "Partial scan / Domain lookups incomplete. Rescan in the extension.",
       );
+    note(explain(e).text);
+    for (const item of origins(e)) note(literal(item));
+    for (const item of e.skippedChecks) note("Skipped / " + literal(item));
+    note(
+      "Local investigation report. A checksum cannot establish authorship or custody.",
+    );
     add(recommendation(e), { bold: true, height: 19 });
     section("Membrane analysis    /    " + e.findings.length + " findings");
     note(
