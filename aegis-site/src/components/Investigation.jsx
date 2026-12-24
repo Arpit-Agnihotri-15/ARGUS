@@ -158,7 +158,15 @@ export function Investigation({ scan, onBack, position, total, move }) {
               extension.
             </p>
           )}
-          <Membranes evidence={e} hash={hash} />
+          {e.scanCoverage.mode==="partial" && !e.retryDomainChecks && <p className="text-amber">Partial scan · Review unavailable checks before acting.</p>}
+{(e.scanId||e.engineVersion||e.scanCoverage.mode||e.scanCoverage.unavailable.length>0) && <details className="sheet break-words">
+<summary className="cursor-pointer">Scan details · {e.scanCoverage.mode||"Coverage unspecified"} · {e.scanCoverage.unavailable.length} unavailable</summary>
+<p>Scan ID · {e.scanId||"Unavailable"}</p>
+<p>Provider · {e.mailProvider||e.provider||"Unavailable"} · Engine {e.engineVersion||"unknown"} · {e.scanDurationMs===null?"Duration unavailable":e.scanDurationMs+" ms"}</p>
+<p>Completed · {e.scanCoverage.completed.join(" · ")||"None reported"}</p>
+<p>Unavailable · {e.scanCoverage.unavailable.join(" · ")||"None reported"}</p>
+</details>}
+<Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>
             <p className="caption">

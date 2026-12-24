@@ -96,7 +96,12 @@ function normalize(value: unknown, address = "", demo = false) {
     )
     .slice(0, 100);
   const source = demo ? "Simulation" : "Extension";
+  const coverage=row(data.scanCoverage);
+  const checks=(v:unknown)=>Array.isArray(v)?v.slice(0,64).map(field).filter(Boolean):[];
   const evidence = {
+    scanId:field(data.scanId),mailProvider:field(data.mailProvider),engineVersion:field(data.engineVersion),
+    scanDurationMs:count(data.scanDurationMs),
+    scanCoverage:{mode:field(coverage.mode), completed:checks(coverage.completed),unavailable:checks(coverage.unavailable)},
     source,
     messageId,
     timestamp,
@@ -141,7 +146,7 @@ function normalize(value: unknown, address = "", demo = false) {
   };
   const key = JSON.stringify([
     source,
-    messageId || [
+    messageId || evidence.scanId || [
       sender,
       field(data.subjectKey) || subject,
       timestamp || evidence,

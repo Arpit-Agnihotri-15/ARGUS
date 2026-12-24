@@ -259,7 +259,7 @@ export function SocDashboard({ bridge, demo, setDemo }) {
               Clear tab history
             </button>
           </div>
-          <Legacy />
+          <p className="caption">This tab retains up to 250 records. The extension supplies a recent cache of up to 50 sender entries. Earlier messages may be missing.</p><Legacy />
         </div>
       )}
       <History
