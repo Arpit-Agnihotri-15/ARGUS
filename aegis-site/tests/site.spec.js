@@ -67,7 +67,7 @@ for (const width of [375, 820, 1366])
     await page
       .getByLabel("Search sender or subject")
       .fill("billing information");
-    await page.getByText(/URGENT: Verify/).click();
+    await page.locator(".scan-row").filter({hasText:/URGENT: Verify/}).click();
     await expect(
       page.getByRole("heading", { name: "Evidence record" }),
     ).toBeVisible();
@@ -409,3 +409,16 @@ test("extension provider results and DNS policy are labeled separately", async (
   ).toHaveCount(3);
   await expect(detail.locator("dl").last()).toContainText("published");
 });
+test("search scopes metrics and makes the scan list reachable",async({page})=>{
+await page.goto('/?view=dashboard')
+await page.getByText('Explore demo').click()
+await page.getByPlaceholder('Search sender or subject').fill('Aadhaar')
+await expect(page.locator('.metrics')).toContainText('48')
+await expect(page.locator('.metrics')).not.toContainText('34.3')
+await expect(page.locator('.dot')).toHaveCount(1)
+await page.getByPlaceholder('Search sender or subject').fill('no-such-record')
+await expect(page.locator('.dot')).toHaveCount(0)
+await page.getByText(/Clear filters/).click()
+await page.getByRole('button',{name:/Review flagged/}).click()
+await expect(page.locator('.scan-row')).toHaveCount(4)
+})

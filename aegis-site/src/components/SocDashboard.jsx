@@ -73,13 +73,17 @@ function History({ scans }) {
           onBack={() => select(null)}
         />
       )}
-      <Analytics
+      <div className="flex flex-wrap gap-3 items-center">
+<button className="control" onClick={()=>{search("");change({kind:"Flagged",label:"Flagged"});requestAnimationFrame(()=>{const el=document.getElementById("scan-list");el?.focus({preventScroll:true});el?.scrollIntoView({block:"start"})})}}>Review flagged messages ↓</button>
+<span role="status" className="caption">Charts and exports · {visible.length} of {scans.length} scans</span>
+{(filter||term)&&<button className="control" onClick={()=>{search("");change(null)}}>Show all scans</button>}</div>
+{visible.length>0 && <Analytics
         inspect={select}
-        scans={scans}
+        scans={scans.filter(s=>visible.includes(s))}
         filter={filter}
         change={change}
-      />
-      <section className="sheet">
+      />}
+      <section id="scan-list" tabIndex={-1} className="sheet scroll-mt-24">
         <div className="flex gap-3 flex-wrap items-center mb-4">
           <h2 className="mr-auto">Scans ({visible.length})</h2>
           <input

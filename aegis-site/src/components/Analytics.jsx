@@ -14,6 +14,7 @@ const decision = (e) => e.decision || "Unavailable";
 export function matches(e, f) {
   if (!f) return true;
   switch (f.kind) {
+ case "Flagged": return ["QUARANTINE","WARNING_BANNER"].includes(e.outcome);
     case "Outcome":
       return e.outcome === f.value;
     case "Ranges":
@@ -190,7 +191,7 @@ function Trend({ scans, inspect }) {
         </span>
       </button>
       <p className="caption">
-        Latest {points.length} scored messages with timestamps · oldest first
+        Latest {points.length} scored messages with timestamps · oldest first · equal spacing, regardless of time
       </p>
     </div>
   );
@@ -314,7 +315,7 @@ export function Analytics({ scans, filter, change, inspect }) {
           <div className="flex flex-wrap justify-between gap-2 items-center">
             <h2>
               {mode === "Trend"
-                ? "Trust timeline"
+                ? "Recent scans in order"
                 : mode === "Ranges"
                   ? "Score distribution"
                   : mode === "Findings"
