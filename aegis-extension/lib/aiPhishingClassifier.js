@@ -103,12 +103,13 @@ function createAegisAiClassifier(model) {
     const strongestSafeTerms = contributions.filter(item => item.contribution < 0 && explainable(item))
       .sort((a, b) => a.contribution - b.contribution).slice(0, 3);
     return {
-      available: tokens.length > 0,
+      available: vectors.length > 0,
+      reason: vectors.length ? undefined : "No model vocabulary matched the available text.",
       modelName: model.modelName,
       modelType: model.modelType,
-      probability,
-      probabilityPercent: Math.round(probability * 1000) / 10,
-      band,
+      probability: vectors.length ? probability : null,
+      probabilityPercent: vectors.length ? Math.round(probability * 1000) / 10 : null,
+      band: vectors.length ? band : "unavailable",
       inputVersion: AEGIS_AI_INPUT_VERSION,
       inputFingerprint: fingerprintAegisAiText(canonicalInput),
       inputCharacters: canonicalInput.length,

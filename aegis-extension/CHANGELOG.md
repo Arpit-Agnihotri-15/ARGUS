@@ -4,6 +4,7 @@
 
 - Rebuild the vocabulary from the pinned release, discard unsupported additions and remove contradictory metrics.
 - Check both external dataset views against the packaged classifier on each build.
+- Count flagged files separately from attachment signals. Withhold estimates without matched vocabulary. Distinguish missing lookups from adverse sender evidence.
 - Historical 1.43.3 claims of improved generalization, accuracy and fewer false alarms are withdrawn pending independent validation.
 
 # v1.43.3 — Guardian Fair-Skin + Enhanced AI

@@ -35,6 +35,8 @@ async function classifyEmailLanguage(contentText, bodyCharacters = null) {
     if (typeof bodyCharacters === "number" && bodyCharacters < 10) {
       return {
         ...classification,
+        probability: null, probabilityPercent: null, band: "unavailable",
+        strongestPhishingTerms: [], strongestSafeTerms: [],
         available: false,
         reason: "The rendered message body was not fully available, so A.E.G.I.S. withheld the language-risk percentage.",
         extractionIncomplete: true

@@ -136,10 +136,13 @@ unit("display-name brand impersonation is scored locally", () => {
   assert(result.summary.sender.some(item => /Display name claims/.test(item.label)));
 });
 
-let tp = 0, fp = 0, tn = 0, fn = 0;
+let tp = 0, fp = 0, tn = 0, fn = 0, safeWarnings = 0, phishingWarnings = 0;
 const started = process.hrtime.bigint();
 for (const testCase of cases) {
   const result = context.computeTrustScore({ ...cleanSignals(), ...testCase.signals });
+  if(result.outcome==="WARNING_BANNER"){
+    if(testCase.label==="legitimate")safeWarnings++;else phishingWarnings++;
+  }
   const predictedPhishing = result.outcome === "QUARANTINE";
   if (testCase.label === "phishing" && predictedPhishing) tp += 1;
   if (testCase.label === "legitimate" && predictedPhishing) fp += 1;
@@ -153,13 +156,16 @@ const recall = tp + fn ? tp / (tp + fn) : 0;
 const accuracy = (tp + tn) / cases.length;
 
 console.log("\nSynthetic benchmark (not a real-world accuracy claim)");
+console.log("Quarantine-only decisions. Warnings count separately below.");
 console.table({
   samples: cases.length, truePositive: tp, falsePositive: fp, trueNegative: tn, falseNegative: fn,
   precision: precision.toFixed(3), recall: recall.toFixed(3), accuracy: accuracy.toFixed(3),
   localScoringMs: elapsedMs.toFixed(3)
 });
+console.log("Warnings on legitimate cases:",safeWarnings,"Warnings on phishing cases:",phishingWarnings);
+assert(safeWarnings<=2,"Unexpected increase in warnings on legitimate scenarios");
 assert.equal(fp+fn,0,"Synthetic decision regression");
-for(const file of ["run-provider-parity-tests.js","run-evidence-challenge-tests.js","run-action-assurance-tests.js","run-independent-ai-evaluation.js"]){
+for(const file of ["run-reliability-tests.js","run-provider-parity-tests.js","run-evidence-challenge-tests.js","run-action-assurance-tests.js","run-independent-ai-evaluation.js"]){
  childProcess.execFileSync(process.execPath,[path.join(__dirname,file)],{stdio:"inherit"})
 }
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-link-tests.js")], { stdio: "inherit" });
