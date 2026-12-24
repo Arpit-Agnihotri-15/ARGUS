@@ -74,15 +74,43 @@ function History({ scans }) {
         />
       )}
       <div className="flex flex-wrap gap-3 items-center">
-<button className="control" onClick={()=>{search("");change({kind:"Flagged",label:"Flagged"});requestAnimationFrame(()=>{const el=document.getElementById("scan-list");el?.focus({preventScroll:true});el?.scrollIntoView({block:"start"})})}}>Review flagged messages ↓</button>
-<span role="status" className="caption">Charts and exports · {visible.length} of {scans.length} scans</span>
-{(filter||term)&&<button className="control" onClick={()=>{search("");change(null)}}>Show all scans</button>}</div>
-{visible.length>0 && <Analytics
-        inspect={select}
-        scans={scans.filter(s=>visible.includes(s))}
-        filter={filter}
-        change={change}
-      />}
+        <button
+          className="control"
+          onClick={() => {
+            search("");
+            change({ kind: "Flagged", label: "Flagged" });
+            requestAnimationFrame(() => {
+              const el = document.getElementById("scan-list");
+              el?.focus({ preventScroll: true });
+              el?.scrollIntoView({ block: "start" });
+            });
+          }}
+        >
+          Review flagged messages ↓
+        </button>
+        <span role="status" className="caption">
+          Charts and exports · {visible.length} of {scans.length} scans
+        </span>
+        {(filter || term) && (
+          <button
+            className="control"
+            onClick={() => {
+              search("");
+              change(null);
+            }}
+          >
+            Show all scans
+          </button>
+        )}
+      </div>
+      {visible.length > 0 && (
+        <Analytics
+          inspect={select}
+          scans={scans.filter((s) => visible.includes(s))}
+          filter={filter}
+          change={change}
+        />
+      )}
       <section id="scan-list" tabIndex={-1} className="sheet scroll-mt-24">
         <div className="flex gap-3 flex-wrap items-center mb-4">
           <h2 className="mr-auto">Scans ({visible.length})</h2>
@@ -263,7 +291,11 @@ export function SocDashboard({ bridge, demo, setDemo }) {
               Clear tab history
             </button>
           </div>
-          <p className="caption">This tab retains up to 250 records. The extension supplies a recent cache of up to 50 sender entries. Earlier messages may be missing.</p><Legacy />
+          <p className="caption">
+            This tab retains up to 250 records. The extension supplies a recent
+            cache of up to 50 sender entries. Earlier messages may be missing.
+          </p>
+          <Legacy />
         </div>
       )}
       <History

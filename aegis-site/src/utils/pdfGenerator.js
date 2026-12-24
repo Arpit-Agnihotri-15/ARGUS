@@ -99,7 +99,16 @@ function buildPdfFromLines(docLines) {
     ];
 
     for (const { text, y, size, bold, color, bar, tint, preview } of lines) {
-      if(preview){commands.push("q 510 16 45 "+(y-4)+" cm BI /W 1020 /H 32 /CS /RGB /BPC 8 /F [/AHx /DCT] ID\n"+preview+">\nEI Q");continue}
+      if (preview) {
+        commands.push(
+          "q 510 0 0 16 45 " +
+            (y - 4) +
+            " cm BI /W 1020 /H 32 /CS /RGB /BPC 8 /F [/AHx /DCT] ID\n" +
+            preview +
+            ">\nEI Q",
+        );
+        continue;
+      }
       if (tint)
         commands.push("0.91 0.96 0.96 rg 45 " + (y - 6) + " 522 20 re f");
       if (bar != null) {
@@ -286,30 +295,70 @@ export async function report(scans, batch = scans.length > 1) {
     );
     add("Subject    " + literal(e.subject), { bold: true, size: 11 });
     add("From    " + literal(e.sender));
-    for (const value of [e.subject,e.sender]) {
-      const codes=[...new Set([...value].filter(c=>c.codePointAt(0)>126).map(c=>"U+"+c.codePointAt(0).toString(16).toUpperCase().padStart(4,"0")))]
-      if(!codes.length)continue
-      note((value===e.subject?"Subject":"Sender")+" Unicode   "+codes.join(" "))
-      if(typeof document!=="undefined"){
-        const canvas=document.createElement("canvas")
-        canvas.width=1020;canvas.height=32
-        const ctx=canvas.getContext("2d")
-        if(ctx){
-          ctx.font="20px sans-serif"
-          if(ctx.measureText(value).width<=1010){
-            ctx.fillStyle="white";ctx.fillRect(0,0,1020,32);ctx.fillStyle="#123036";ctx.fillText(value,4,23)
-            const bytes=atob(canvas.toDataURL("image/jpeg",0.94).split(",")[1])
-            lines.push({preview:Array.from(bytes,c=>c.charCodeAt(0).toString(16).padStart(2,"0")).join(""),height:19})
+    for (const value of [e.subject, e.sender]) {
+      const codes = [
+        ...new Set(
+          [...value]
+            .filter((c) => c.codePointAt(0) > 126)
+            .map(
+              (c) =>
+                "U+" +
+                c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"),
+            ),
+        ),
+      ];
+      if (!codes.length) continue;
+      note(
+        (value === e.subject ? "Subject" : "Sender") +
+          " Unicode   " +
+          codes.join(" "),
+      );
+      if (typeof document !== "undefined") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1020;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.font = "20px sans-serif";
+          if (ctx.measureText(value).width <= 1010) {
+            ctx.fillStyle = "white";
+            ctx.fillRect(0, 0, 1020, 32);
+            ctx.fillStyle = "#123036";
+            ctx.fillText(value, 4, 23);
+            const bytes = atob(
+              canvas.toDataURL("image/jpeg", 0.94).split(",")[1],
+            );
+            lines.push({
+              preview: Array.from(bytes, (c) =>
+                c.charCodeAt(0).toString(16).padStart(2, "0"),
+              ).join(""),
+              height: 19,
+            });
           }
         }
       }
     }
     note("Message ID    " + literal(e.messageId));
-    note("Scan ID    "+literal(e.scanId)+"    /    Engine "+literal(e.engineVersion))
-    note("Mail provider "+literal(e.mailProvider)+"    /    Worker duration "+(e.scanDurationMs===null?"Unavailable":e.scanDurationMs+" ms"))
-    note("Coverage "+literal(e.scanCoverage.mode))
-    for(const key of ["completed","unavailable"])for(const check of e.scanCoverage[key])note(key+" / "+literal(check))
-    if(e.source==="Simulation")note("Example deductions from 100. These teaching weights do not predict live results.")
+    note(
+      "Scan ID    " +
+        literal(e.scanId) +
+        "    /    Engine " +
+        literal(e.engineVersion),
+    );
+    note(
+      "Mail provider " +
+        literal(e.mailProvider) +
+        "    /    Worker duration " +
+        (e.scanDurationMs === null ? "Unavailable" : e.scanDurationMs + " ms"),
+    );
+    note("Coverage " + literal(e.scanCoverage.mode));
+    for (const key of ["completed", "unavailable"])
+      for (const check of e.scanCoverage[key])
+        note(key + " / " + literal(check));
+    if (e.source === "Simulation")
+      note(
+        "Example deductions from 100. These teaching weights do not predict live results.",
+      );
     add(labels[e.outcome] + "   /   " + e.outcome, {
       bold: true,
       color: palette[e.outcome],

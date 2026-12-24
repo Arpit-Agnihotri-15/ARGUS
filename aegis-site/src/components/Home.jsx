@@ -60,7 +60,16 @@ export function Home({ navigate, status }) {
           <CyberGlobe3D choose={choose} />
         </div>
         <div className="page hero-meta">
-          {status==="Disconnected"?<button className="underline" onClick={()=>navigate("scorecard","help")}>Check extension connection →</button>:<span>Extension · {status}</span>}
+          {status === "Disconnected" ? (
+            <button
+              className="underline"
+              onClick={() => navigate("scorecard", "help")}
+            >
+              Check extension connection →
+            </button>
+          ) : (
+            <span>Extension · {status}</span>
+          )}
           <span>Select a sample message on the globe ↗</span>
         </div>
       </section>

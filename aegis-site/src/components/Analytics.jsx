@@ -14,7 +14,8 @@ const decision = (e) => e.decision || "Unavailable";
 export function matches(e, f) {
   if (!f) return true;
   switch (f.kind) {
- case "Flagged": return ["QUARANTINE","WARNING_BANNER"].includes(e.outcome);
+    case "Flagged":
+      return ["QUARANTINE", "WARNING_BANNER"].includes(e.outcome);
     case "Outcome":
       return e.outcome === f.value;
     case "Ranges":
@@ -191,7 +192,8 @@ function Trend({ scans, inspect }) {
         </span>
       </button>
       <p className="caption">
-        Latest {points.length} scored messages with timestamps · oldest first · equal spacing, regardless of time
+        Latest {points.length} scored messages with timestamps · oldest first ·
+        equal spacing, regardless of time
       </p>
     </div>
   );

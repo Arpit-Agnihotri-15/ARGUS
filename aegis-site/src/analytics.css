@@ -511,3 +511,17 @@ html:has(.inspector[open]) {
     margin-top: 4px;
   }
 }
+.dashboard .switches {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.dashboard .switches button {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 14px;
+}
+.dashboard button:focus-visible,
+#scan-list:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: 3px;
+}

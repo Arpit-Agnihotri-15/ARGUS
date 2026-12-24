@@ -37,14 +37,36 @@ export default function Project({ navigate }) {
         <h2 data-enter>
           Connect your <em>extension.</em>
         </h2>
-        <p>Desktop Chrome or Edge · Gmail and Outlook Web. The extension reads supported mail pages. Language checks run locally. Domain lookups contact external services and provider checks require separate consent.</p>
-<div className="flex flex-wrap gap-3 items-center">
-<a className="primary" href="https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest/download/AEGIS.zip">Download AEGIS.zip</a>
-<a className="underline" href="https://github.com/Arpit-Agnihotri-15/ARGUS/blob/main/aegis-extension/manifest.json">Review permissions</a>
-<a className="underline" href="https://github.com/Arpit-Agnihotri-15/ARGUS/releases">Release history</a></div>
-<ol className="list-decimal pl-5 space-y-3">
+        <p>
+          Desktop Chrome or Edge · Gmail and Outlook Web. The extension reads
+          supported mail pages. Language checks run locally. Domain lookups
+          contact external services and provider checks require separate
+          consent.
+        </p>
+        <div className="flex flex-wrap gap-3 items-center">
+          <a
+            className="primary"
+            href="https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest/download/AEGIS.zip"
+          >
+            Download AEGIS.zip
+          </a>
+          <a
+            className="underline"
+            href="https://github.com/Arpit-Agnihotri-15/ARGUS/blob/main/aegis-extension/manifest.json"
+          >
+            Review permissions
+          </a>
+          <a
+            className="underline"
+            href="https://github.com/Arpit-Agnihotri-15/ARGUS/releases"
+          >
+            Release history
+          </a>
+        </div>
+        <ol className="list-decimal pl-5 space-y-3">
           <li>
-            Download the official release and extract the ZIP into a folder you can keep.
+            Download the official release and extract the ZIP into a folder you
+            can keep.
           </li>
           <li>
             For a trusted development build, open{" "}
@@ -58,7 +80,10 @@ export default function Project({ navigate }) {
             <code>{location.origin}</code>.
           </li>
           <li>
-            Open Gmail or Outlook Web in the same browser profile. Refresh your mail tab and open a non-sensitive test message. Compare its warning and sender with the dashboard. If disconnected, check the browser profile, extension ID and site access, then reload both tabs.
+            Open Gmail or Outlook Web in the same browser profile. Refresh your
+            mail tab and open a non-sensitive test message. Compare its warning
+            and sender with the dashboard. If disconnected, check the browser
+            profile, extension ID and site access, then reload both tabs.
           </li>
         </ol>
         <button className="primary" onClick={() => navigate("dashboard")}>
@@ -130,7 +155,15 @@ export default function Project({ navigate }) {
           Up <em>next.</em>
         </h2>
         <p>
-          Next we plan to validate real inbox results and explain more header evidence. <a className="underline" href="https://github.com/Arpit-Agnihotri-15/ARGUS/blob/main/aegis-extension/VALIDATION.md">Read the validation plan</a>.
+          Next we plan to validate real inbox results and explain more header
+          evidence.{" "}
+          <a
+            className="underline"
+            href="https://github.com/Arpit-Agnihotri-15/ARGUS/blob/main/aegis-extension/VALIDATION.md"
+          >
+            Read the validation plan
+          </a>
+          .
         </p>
       </section>
       <TeamSpotlight />
