@@ -92,3 +92,12 @@ test("verification advice reflects requested payment changes", () => {
   const { evidence: e } = readScans({ lastScan: examples[1] })[0];
   assert.match(evidence.recommendation(e), /payment/i);
 });
+const scan=(id,ts,score,provider='gmail')=>readScans({lastScan:{...sample,scanId:id,ts,score,mailProvider:provider,messageIdentityKey:'m1',stats:{spfStatus:'unknown',dkimStatus:'unavailable'}}})
+test('rescans replace messages within provider only',()=>{
+const result=evidence.merge(scan('a',1,92),scan('b',2,20))
+assert.equal(result.length,1)
+assert.equal(result[0].evidence.score,20)
+assert.equal(evidence.merge(result,scan('c',1,92))[0].evidence.score,20)
+assert.equal(evidence.merge(result,scan('d',3,99,'outlook')).length,2)
+})
+test('placeholder policy is missing',()=>assert.ok(evidence.origins(scan('a',1,92)[0].evidence).includes('Domain records unavailable')))

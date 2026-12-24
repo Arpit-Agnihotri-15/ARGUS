@@ -143,7 +143,7 @@ export function ExportButton({ scans, batch = false }) {
     </>
   );
 }
-export function Investigation({ scan, onBack, position, total, move }) {
+export function Investigation({ latest,refresh,scan, onBack, position, total, move }) {
   const e = scan.evidence;
   const modal = useRef(null);
   useEffect(() => {
@@ -192,7 +192,8 @@ export function Investigation({ scan, onBack, position, total, move }) {
           </button>
         </header>
         <div className="p-4 sm:p-6 space-y-4">
-          {position >= 0 && total > 1 && (
+          {latest && latest.evidence.scanId!==e.scanId&&<div role="alert" className="audit-note"><strong>Newer scan available · {labels[latest.evidence.outcome]} · {latest.evidence.score??"—"}/100</strong><p>Viewing an earlier snapshot. Downloads here refer to that snapshot.</p><button className="control" onClick={refresh}>View latest scan</button></div>}
+{position >= 0 && total > 1 && (
             <div className="flex items-center justify-between text-sm">
               <button
                 className="control"

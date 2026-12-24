@@ -68,6 +68,8 @@ function normalize(value: unknown, address = "", demo = false) {
       ? new Date(ts).toISOString()
       : "";
   const messageId = field(data.messageId) || field(data.internetMessageId);
+ const identity=field(data.messageIdentityKey)||messageId;
+ const policy=(value:unknown)=>/^(unknown|unavailable|pending|skipped)$/i.test(field(value))?"":field(value);
   const outcome =
     typeof data.outcome === "string" && Object.hasOwn(labels, data.outcome)
       ? (data.outcome as keyof typeof labels)
@@ -133,9 +135,9 @@ function normalize(value: unknown, address = "", demo = false) {
     domainReviewRequired: stats.domainReviewRequired === true,
     retryDomainChecks: row(data.scanCoverage).retryDomainChecks === true,
     domainPolicy: {
-      spf: field(stats.spfStatus),
-      dkim: field(stats.dkimStatus),
-      dmarc: field(stats.dmarcStatus),
+      spf: policy(stats.spfStatus),
+      dkim: policy(stats.dkimStatus),
+      dmarc: policy(stats.dmarcStatus),
     },
     knownContact:
       typeof data.isKnownContact === "boolean" ? data.isKnownContact : null,
@@ -154,14 +156,13 @@ function normalize(value: unknown, address = "", demo = false) {
   };
   const key = JSON.stringify([
     source,
-    messageId ||
-      evidence.scanId || [
+    evidence.mailProvider,identity?"message":"scan", identity || evidence.scanId || [
         sender,
         field(data.subjectKey) || subject,
         timestamp || evidence,
       ],
   ]);
-  return { key, evidence };
+  return { key, evidence,history:[] as (typeof evidence)[] };
 }
 export type Scan = ReturnType<typeof normalize>;
 export function readScans(payload: unknown, demo = false) {
@@ -193,11 +194,13 @@ export function merge(history: Scan[], incoming: Scan[]) {
     const previous = map.get(s.key);
     if (
       previous?.evidence.timestamp &&
-      s.evidence.timestamp &&
       previous.evidence.timestamp > s.evidence.timestamp
     )
       continue;
-    map.set(s.key, s);
+    if(previous && previous.evidence.scanId && s.evidence.scanId){
+ if(previous.evidence.scanId===s.evidence.scanId)map.set(s.key,{...s,history:previous.history})
+ else map.set(s.key,{...s,history:[previous.evidence,...previous.history].slice(0,5)})
+ }else map.set(s.key,s);
   }
   return [...map.values()]
     .sort((a, b) => b.evidence.timestamp.localeCompare(a.evidence.timestamp))

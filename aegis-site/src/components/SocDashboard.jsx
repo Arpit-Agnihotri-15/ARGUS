@@ -34,6 +34,7 @@ function History({ scans }) {
             ? x - y
             : y - x;
     });
+  const latest=selected&&scans.find(s=>s.key===selected.key);
   const position = selected
     ? visible.findIndex((s) => s.key === selected.key)
     : -1;
@@ -71,7 +72,7 @@ function History({ scans }) {
           position={position}
           total={visible.length}
           move={(i) => select(visible[i])}
-          scan={selected}
+          scan={selected} latest={latest} refresh={()=>select(latest)}
           onBack={() => select(null)}
         />
       )}
