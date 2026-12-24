@@ -1,3 +1,4 @@
+import { changedScan } from "../evidence.ts";
 import { explain, origins } from "../evidence.ts";
 import { tone } from "./Analytics";
 import { useEffect, useState, useRef } from "react";
@@ -210,7 +211,7 @@ export function Investigation({
           </button>
         </header>
         <div className="p-4 sm:p-6 space-y-4">
-          {latest && latest.evidence.scanId !== e.scanId && (
+          {latest && changedScan(latest.evidence, e) && (
             <div role="alert" className="audit-note">
               <strong>
                 Newer scan available · {labels[latest.evidence.outcome]} ·{" "}
@@ -357,7 +358,7 @@ export function Investigation({
             <details className="audit-note">
               <summary>Compare scans · {scan.history.length} earlier</summary>
               {[e, ...scan.history].map((v, i) => (
-                <p key={v.scanId}>
+                <p key={i}>
                   {i ? "Earlier" : "Current snapshot"} · {v.timestamp} ·{" "}
                   {labels[v.outcome]} · {v.score ?? "—"}/100 ·{" "}
                   {v.findingCount ?? v.findings.length} findings · {v.scanId}

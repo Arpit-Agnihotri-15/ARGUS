@@ -151,3 +151,8 @@ test("bound rescan snapshots and minimize retained information", () => {
     250,
   );
 });
+test("stable message identity supports rescans without scan IDs", () => {
+  const changed = evidence.merge(scan("", 1, 92), scan("", 2, 20));
+  assert.equal(changed[0].history[0].score, 92);
+  assert.equal(evidence.merge(changed, scan("", 2, 20))[0].history.length, 1);
+});

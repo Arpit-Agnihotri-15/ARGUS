@@ -102,10 +102,22 @@ function Outcomes({ scans, choose, filter }) {
   );
 }
 function Trend({ scans, inspect }) {
-  const points = scans
+  const [windowSize, zoom] = useState(24);
+  const [offset, pan] = useState(0);
+  const eligible = scans
     .filter((s) => s.evidence.timestamp && s.evidence.score !== null)
-    .slice(0, 24)
-    .reverse();
+    .sort((a, b) => b.evidence.timestamp.localeCompare(a.evidence.timestamp));
+  const start = Math.min(
+    offset,
+    Math.max(0, Math.floor((eligible.length - 1) / windowSize) * windowSize),
+  );
+  const points = eligible.slice(start, start + windowSize).reverse();
+  const days = rollups(
+    points,
+    (items) => items,
+    (s) => new Date(s.evidence.timestamp).toLocaleDateString(),
+  );
+
   const [hover, set] = useState(null);
   const current = points.find((s) => s.key === hover) || points.at(-1);
   if (!current)
@@ -121,6 +133,42 @@ function Trend({ scans, inspect }) {
   const e = current.evidence;
   return (
     <div>
+      {eligible.length > 6 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label>
+            Timeline{" "}
+            <select
+              className="control"
+              aria-label="Timeline window"
+              value={windowSize}
+              onChange={(e) => {
+                zoom(Number(e.target.value));
+                pan(0);
+              }}
+            >
+              {[6, 12, 24, 48, 250].map((n) => (
+                <option key={n} value={n}>
+                  {n === 250 ? "All" : n + " scans"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="control disabled:opacity-50"
+            disabled={start + windowSize >= eligible.length}
+            onClick={() => pan(start + windowSize)}
+          >
+            ← Older
+          </button>
+          <button
+            className="control disabled:opacity-50"
+            disabled={!start}
+            onClick={() => pan(Math.max(0, start - windowSize))}
+          >
+            Newer →
+          </button>
+        </div>
+      )}
       <div className="trend">
         <svg
           viewBox="0 0 600 150"
@@ -194,20 +242,28 @@ function Trend({ scans, inspect }) {
         </span>
       </button>
       <p className="caption">
-        Latest {points.length} scored messages with timestamps · oldest first ·
-        elapsed time
+        Scans {start + 1}–{start + points.length} of {eligible.length} scored
+        messages by recency · oldest first · elapsed time
       </p>
       <details className="audit-note">
         <summary>Inspect individual timestamps</summary>
-        {points.map((s) => (
-          <button
-            className="block control text-left"
-            key={s.key}
-            onClick={() => inspect(s)}
-          >
-            {s.evidence.timestamp} · {s.evidence.score}/100 ·{" "}
-            {s.evidence.subject}
-          </button>
+        {days.map(([day, items]) => (
+          <section key={day}>
+            <h4>
+              {day} · {items.length} scans · Mean trust{" "}
+              {mean(items, (s) => s.evidence.score).toFixed(1)}
+            </h4>
+            {items.map((s) => (
+              <button
+                className="block control text-left"
+                key={s.key}
+                onClick={() => inspect(s)}
+              >
+                {s.evidence.timestamp} · {s.evidence.score}/100 ·{" "}
+                {s.evidence.subject}
+              </button>
+            ))}
+          </section>
         ))}
       </details>
     </div>

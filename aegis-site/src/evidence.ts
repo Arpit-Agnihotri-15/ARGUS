@@ -204,6 +204,14 @@ export function readScans(payload: unknown, demo = false) {
   }
   return [...records.values()];
 }
+export function changedScan(a: Scan["evidence"], b: Scan["evidence"]) {
+  return Boolean(
+    (a.scanId && b.scanId && a.scanId !== b.scanId) ||
+    (a.timestamp && b.timestamp && a.timestamp !== b.timestamp) ||
+    a.score !== b.score ||
+    a.outcome !== b.outcome,
+  );
+}
 export function merge(history: Scan[], incoming: Scan[]) {
   const map = new Map(history.map((s) => [s.key, s]));
   for (const s of incoming) {
@@ -213,8 +221,8 @@ export function merge(history: Scan[], incoming: Scan[]) {
       previous.evidence.timestamp > s.evidence.timestamp
     )
       continue;
-    if (previous && previous.evidence.scanId && s.evidence.scanId) {
-      if (previous.evidence.scanId === s.evidence.scanId)
+    if (previous) {
+      if (!changedScan(previous.evidence, s.evidence))
         map.set(s.key, { ...s, history: previous.history });
       else {
         const { timestamp, scanId, score, outcome, findings } =

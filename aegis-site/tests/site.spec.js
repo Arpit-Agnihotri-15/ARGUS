@@ -589,3 +589,19 @@ test("evidence columns stay aligned across all matrices", async ({ page }) => {
     }
   }
 });
+test("review the oldest demo records and group timestamps", async ({
+  page,
+}) => {
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText("Explore 84 fictional messages").click();
+  await page.getByLabel("Timeline window").selectOption("48");
+  await page.getByText("← Older").click();
+  await expect(page.getByText(/Scans 49–84 of 84/)).toBeVisible();
+  await page.getByText("Inspect individual timestamps").click();
+  await expect(
+    page.getByRole("heading", { name: /Mean trust/ }).first(),
+  ).toBeVisible();
+  await page.getByLabel("Timeline window").selectOption("250");
+  await expect(page.locator(".trend .dot")).toHaveCount(84);
+});

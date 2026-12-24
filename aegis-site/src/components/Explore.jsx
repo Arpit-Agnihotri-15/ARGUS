@@ -218,7 +218,25 @@ export function Explore({ scans, inspect }) {
       )}
       <div key={view} className="evidence-groups">
         {!expanded ? null : view === "Investigation history" ? (
-          scans.map(row)
+          scans
+            .flatMap((s) =>
+              [s.evidence, ...s.history].map((event, i) => ({ s, event, i })),
+            )
+            .sort((a, b) => b.event.timestamp.localeCompare(a.event.timestamp))
+            .map(({ s, event, i }) => (
+              <div key={s.key + "-" + i}>
+                {i === 0 ? (
+                  row(s)
+                ) : (
+                  <p>
+                    Earlier · {event.timestamp || "Undated"} ·{" "}
+                    <bdi>{s.evidence.subject || s.evidence.sender}</bdi> ·{" "}
+                    {event.outcome} · {event.score ?? "—"}/100 ·{" "}
+                    {event.findingCount} findings
+                  </p>
+                )}
+              </div>
+            ))
         ) : data.size ? (
           [...data]
             .sort((a, b) => b[1].length - a[1].length)
