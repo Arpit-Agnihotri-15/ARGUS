@@ -196,7 +196,7 @@ function Trend({ scans, inspect }) {
       <p className="caption">
         Latest {points.length} scored messages with timestamps · oldest first ·
         elapsed time
-      </p>
+      </p><details className="audit-note"><summary>Inspect individual timestamps</summary>{points.map(s=><button className="block control text-left" key={s.key} onClick={()=>inspect(s)}>{s.evidence.timestamp} · {s.evidence.score}/100 · {s.evidence.subject}</button>)}</details>
     </div>
   );
 }

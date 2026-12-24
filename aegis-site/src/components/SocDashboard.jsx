@@ -1,7 +1,7 @@
 import { Explore } from "./Explore";
 import { SectionMotion } from "./SectionMotion";
 import { useState, useEffect } from "react";
-import { examples } from "../demo.js";
+import { examples,study } from "../demo.js";
 import { labels, readScans, merge } from "../evidence.ts";
 import { Investigation, ExportButton } from "./Investigation";
 import { Analytics, matches, tone } from "./Analytics";
@@ -9,7 +9,7 @@ const samples = merge(
   [],
   examples.flatMap((lastScan) => readScans({ lastScan }, true)),
 );
-function History({ scans }) {
+const extended=merge([],study.flatMap(lastScan=>readScans({lastScan},true)));function History({ scans }) {
   const [filter, change] = useState(null);
   const [sort, order] = useState("Newest");
   const [term, search] = useState("");
@@ -89,7 +89,7 @@ function History({ scans }) {
             });
           }}
         >
-          Review flagged messages ↓
+          Review flagged messages ↓ · all senders
         </button>
         <span role="status" className="caption">
           Charts and exports · {visible.length} of {scans.length} scans
@@ -262,14 +262,14 @@ function Share() {
     </details>
   );
 }
-export function SocDashboard({ bridge, demo, setDemo }) {
+export function SocDashboard({ bridge, demo, setDemo }) {const [more,toggle]=useState(false);
   return (
     <SectionMotion className="page dashboard space-y-4">
       <div className="flex flex-wrap justify-between gap-4 items-center">
         <div>
           <p className="kicker mb-1">
             {demo
-              ? "Simulation · Six fictional messages"
+              ? more?"Simulation · 84 fictional messages":"Simulation · Six fictional messages"
               : "Extension · Tab history"}
           </p>
           <h1 className="dash-title max-w-5xl" data-enter>
@@ -282,7 +282,7 @@ export function SocDashboard({ bridge, demo, setDemo }) {
           {demo ? "Return to extension" : "Explore demo"}
         </button>
       </div>
-      {!demo && (
+      {demo&&<div><button className="control" onClick={()=>toggle(!more)}>{more?"Return to six examples":"Explore 84 fictional messages"}</button>{more&&<p>Four weeks of repeated scenarios for chart exploration only. These are not accuracy measurements.</p>}</div>}{!demo && (
         <div className="sheet flex items-center justify-between flex-wrap gap-3">
           <p role="status" className="eyeline">
             {bridge.status} ·{" "}
@@ -317,8 +317,8 @@ export function SocDashboard({ bridge, demo, setDemo }) {
         </div>
       )}
       <History
-        key={demo ? "demo" : bridge.scans.length ? "history" : "empty"}
-        scans={demo ? samples : bridge.scans}
+        key={demo ? more?"extended":"demo" : bridge.scans.length ? "history" : "empty"}
+        scans={demo ? more?extended:samples : bridge.scans}
       />
       <Share />
     </SectionMotion>

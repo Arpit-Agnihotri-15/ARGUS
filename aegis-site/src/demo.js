@@ -183,3 +183,11 @@ export const examples = BASELINE_SCANS.map((s) => {
     summary: Object.groupBy(s.deductions, (d) => d.category),
   };
 });
+
+export const study=Array.from({length:84},(_,i)=>{
+ const s=examples[i%6], partial=i%6===3, mailProvider=(i+Math.floor(i/6))%2?'gmail':'outlook'
+ const ts=Date.UTC(2026,8,1+Math.floor(i/3),7+(i*7)%15,i%60)
+ return {...s,mailProvider,ts,scanId:'fiction-'+i,messageId:'example-'+i,subject:s.subject+' · Example '+(i+1),
+ messageAuthentication:s.messageAuthentication??(partial?{available:false}:{available:true,dkim:'pass',dmarc:'pass',spf:i%6===2?'none':'pass'}),
+ scanCoverage:{mode:partial?'partial':'full',completed:['Language','Sender'],unavailable:partial?['Message authentication']:[]}}
+})
