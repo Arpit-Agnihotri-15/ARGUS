@@ -30,7 +30,8 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
           {Object.entries({
             home: "Home",
             architecture: "Technology",
-            scorecard: "Project",
+            resources: "Resources",
+            scorecard: "About",
             dashboard: "Dashboard",
           }).map(([id, label]) => (
             <button

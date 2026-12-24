@@ -1,3 +1,4 @@
+import { layerNames } from "../evidence.ts";
 import { useState, useEffect, useRef } from "react";
 
 const ATTACK_SCENARIOS = [
@@ -232,6 +233,12 @@ export function ThreatDetonationChamber({ initial = 0 }) {
     }, 185);
   }
   const done = step === 6;
+  const trust =
+    100 +
+    scenario.shields
+      .slice(0, step)
+      .reduce((n, d) => n + (Number(d.delta) || 0), 0);
+  const [compare, setCompare] = useState(false);
   return (
     <div className="lab">
       <p className="kicker">Phishing simulator · fictional inbox</p>
@@ -267,6 +274,30 @@ export function ThreatDetonationChamber({ initial = 0 }) {
       </div>
       <div className="experiment">
         <div className="mail" key={index}>
+          <div className="audit-note">
+            <b>Inbox / Fictional webmail</b>
+            <p role="status">
+              {done
+                ? trust < 45
+                  ? "High risk · Keep closed"
+                  : trust < 85
+                    ? "Warning · Verify first"
+                    : "Low risk · Check the request"
+                : step
+                  ? "Reviewing evidence…"
+                  : "Choose an action below to scan"}
+            </p>
+            <meter
+              min="0"
+              max="100"
+              low="45"
+              high="85"
+              optimum="100"
+              value={trust}
+              aria-label="Illustrative trust"
+            />{" "}
+            {step ? trust + "/100" : "Pending"}
+          </div>
           <div className="flex gap-3 items-center">
             <span className="avatar">{scenario.displayName[0]}</span>
             <div>
@@ -348,6 +379,33 @@ export function ThreatDetonationChamber({ initial = 0 }) {
                     : ""}
                   {advice[index]}
                 </p>
+                <button
+                  className="control"
+                  aria-expanded={compare}
+                  onClick={() => setCompare(!compare)}
+                >
+                  Compare messages
+                </button>
+                {compare &&
+                  ATTACK_SCENARIOS.map((item) => (
+                    <p key={item.id}>
+                      <b>{item.displayName}</b> ·{" "}
+                      {100 +
+                        item.shields.reduce(
+                          (n, d) => n + (Number(d.delta) || 0),
+                          0,
+                        )}
+                      /100 · {item.attackVector}
+                    </p>
+                  ))}
+                <details>
+                  <summary>Investigation guide</summary>
+                  {layerNames.map((name, i) => (
+                    <p key={name}>
+                      M{i} · {name}
+                    </p>
+                  ))}
+                </details>
                 <details>
                   <summary>Why this result?</summary>
                   {scenario.attackVector}

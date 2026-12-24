@@ -51,6 +51,8 @@ export function useBridge(collect) {
       const now = new Date();
       set((old) => ({
         ...old,
+        version: linked ? ping.version : "",
+        interrupted: !linked && Boolean(old.version || old.interrupted),
         status: !linked
           ? "Disconnected"
           : paused

@@ -104,6 +104,7 @@ function normalize(value: unknown, address = "", demo = false) {
     mailProvider: field(data.mailProvider),
     engineVersion: field(data.engineVersion),
     scanDurationMs: count(data.scanDurationMs),
+    skippedChecks: checks(coverage.skipped),
     scanCoverage: {
       mode: field(coverage.mode),
       completed: checks(coverage.completed),
@@ -248,6 +249,46 @@ const stages = [
   ],
   ["Other findings", "No membrane assignment available."],
 ];
+export const layerNames = stages.slice(0, 6).map((stage) => stage[0]);
+export function timePosition(t: number, start: number, end: number) {
+  return start === end ? 0.5 : (t - start) / (end - start);
+}
+export function explain(e: Scan["evidence"]) {
+  const net = e.findings.reduce((n, f) => n + (f.delta ?? 0), 0);
+  const remaining =
+    e.score === null ? null : Math.round((e.score - 100 - net) * 100) / 100;
+  return {
+    net,
+    remaining,
+    text:
+      e.score === null
+        ? "No score supplied"
+        : "Reference 100 / Reported changes " +
+          net +
+          " / Difference " +
+          remaining +
+          " / Final " +
+          e.score +
+          (remaining ? " (cause unspecified)" : ""),
+  };
+}
+export function origins(e: Scan["evidence"]) {
+  if (e.source === "Simulation") return ["Fictional demonstration"];
+  return [
+    e.sender || e.subject
+      ? "Message fields reported by extension"
+      : "Message identity unavailable",
+    [e.spf, e.dkim, e.dmarc].some(Boolean)
+      ? "Authentication reported by " + (e.provider || "extension")
+      : "Message authentication unavailable",
+    e.domainAgeDays !== null || Object.values(e.domainPolicy).some(Boolean)
+      ? "Domain data from public lookups"
+      : "Domain records unavailable",
+    e.languageRisk !== null
+      ? "Language risk inferred by model"
+      : "Language estimate unavailable",
+  ];
+}
 export function analysis(e: Scan["evidence"]) {
   const auth = [
     ["SPF", e.spf],
@@ -354,6 +395,8 @@ function record({ evidence: e }: Scan) {
   return {
     schema: "aegis.scan.v2",
     ...e,
+    scoreExplanation: explain(e),
+    evidenceSources: origins(e),
     trustScale: { min: 0, max: 100, higher: "more trust" },
     normalization: {
       maxFieldLength: 512,

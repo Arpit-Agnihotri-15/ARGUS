@@ -1,3 +1,4 @@
+import { timePosition } from "../evidence.ts";
 import { useState } from "react";
 import { arc, pie, line, area, curveMonotoneX } from "d3-shape";
 import { mean, median, rollups } from "d3-array";
@@ -113,8 +114,9 @@ function Trend({ scans, inspect }) {
         A timestamp and trust score are needed to plot a message.
       </p>
     );
-  const x = (_, i) =>
-    points.length === 1 ? 300 : (560 * i) / (points.length - 1) + 20;
+  const time = (s) => Date.parse(s.evidence.timestamp);
+  const x = (s) =>
+    20 + 560 * timePosition(time(s), time(points[0]), time(points.at(-1)));
   const y = (s) => 135 - 1.2 * s.evidence.score;
   const e = current.evidence;
   return (
@@ -193,7 +195,7 @@ function Trend({ scans, inspect }) {
       </button>
       <p className="caption">
         Latest {points.length} scored messages with timestamps · oldest first ·
-        equal spacing, regardless of time
+        elapsed time
       </p>
     </div>
   );
@@ -317,7 +319,7 @@ export function Analytics({ scans, filter, change, inspect }) {
           <div className="flex flex-wrap justify-between gap-2 items-center">
             <h2>
               {mode === "Trend"
-                ? "Recent scans in order"
+                ? "Trust over time"
                 : mode === "Ranges"
                   ? "Score distribution"
                   : mode === "Findings"

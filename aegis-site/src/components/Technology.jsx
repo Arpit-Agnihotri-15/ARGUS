@@ -36,6 +36,28 @@ export default function Technology() {
           </p>
         </div>
       </div>
+      <details className="audit-note">
+        <summary>What runs in the extension?</summary>
+        <p>
+          <b>Implemented</b> · Local language analysis, filename checks, sender
+          and link checks, optional provider authentication and domain lookups.
+        </p>
+        <p>
+          <b>Experimental</b> · Evidence Challenge prompts. Independent
+          verification is still required.
+        </p>
+        <p>
+          <b>Simulation</b> · All four lab tools, sample scores, weights and
+          sensitivity profiles.
+        </p>
+        <p>
+          <b>Planned</b> · Expanded relay evidence and verification history.
+        </p>
+        <p>
+          <b>Unavailable</b> · Attachment content scanning, guaranteed blocking
+          and independent verification of the person behind a message.
+        </p>
+      </details>
       <nav aria-label="Technology sections" className="tools">
         {Object.entries(tools).map(([id, name], i) => (
           <button

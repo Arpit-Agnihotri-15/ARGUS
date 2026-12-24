@@ -1,3 +1,5 @@
+import { Mark } from "./Symbols";
+import { layerNames } from "../evidence.ts";
 import { useState, useEffect, useRef } from "react";
 
 const MEMBRANES = [
@@ -6,7 +8,6 @@ const MEMBRANES = [
     name: "Sender History",
     subtitle: "Local Contact Whitelist",
 
-    icon: "🫆",
     desc: "Maintains zero reputation penalty for known, recurring correspondents without skipping security layers.",
     rule: "If sender in contactWhitelist, applies no history penalty.",
     maxDeduction: "0 pts (Baseline Safeguard)",
@@ -17,7 +18,6 @@ const MEMBRANES = [
     name: "Identity & Auth",
     subtitle: "DMARC / SPF / Display-Name",
 
-    icon: "✅",
     desc: "Review explicit authentication results when available. A domain lookup alone cannot validate an email.",
     rule: "Flags display-name mismatches, Reply-To diversions, and unaligned From headers.",
     maxDeduction: "-30 pts",
@@ -28,7 +28,6 @@ const MEMBRANES = [
     name: "Domain Intelligence",
     subtitle: "RDAP Age & Punycode",
 
-    icon: "🌐",
     desc: "Inspects public domain registration timestamps without leaking message content; decodes Unicode UTS #39 confusables.",
     rule: "Deducts 20-30 points for domains registered under 30 days ago or homoglyph spoofing.",
     maxDeduction: "-35 pts",
@@ -39,7 +38,6 @@ const MEMBRANES = [
     name: "On-Device ML",
     subtitle: "Example TF-IDF + LR",
 
-    icon: "🧠",
     desc: "Client-side logistic regression evaluating urgency, pressure, and phishing rhetoric directly in browser memory.",
     rule: "Capped at -12 pts deduction; suppressed by OTP fast-lane to prevent false alarms.",
     maxDeduction: "-12 pts (Capped Guardrail)",
@@ -50,7 +48,6 @@ const MEMBRANES = [
     name: "Proof-of-Action",
     subtitle: "Authorization Membrane",
 
-    icon: "🛡️",
     desc: "Never treats authentication as authorization. Evaluates what the email asks the user to DO (wire, credential, PII).",
     rule: "Recommends independent review of sensitive requests.",
     maxDeduction: "Action advice",
@@ -61,7 +58,6 @@ const MEMBRANES = [
     name: "Evidence record",
     subtitle: "JSON checksum",
 
-    icon: "📄",
     desc: "The dashboard calculates a SHA-256 checksum for each normalized JSON snapshot when available.",
     rule: "Compare checksums to check the downloaded file. The checksum alone cannot establish provenance.",
     maxDeduction: "No deduction",
@@ -305,9 +301,11 @@ export function MembraneTopologyChart() {
                       {m.id}
                     </span>
                   </div>
-                  <div className="text-xl mb-1">{m.icon}</div>
+                  <div className="text-xl mb-1">
+                    <Mark i={+m.id[1]} />
+                  </div>
                   <div className="font-semibold text-xs text-white leading-snug">
-                    {m.name}
+                    {layerNames[+m.id[1]]}
                   </div>
                   <div className="text-xs text-muted mt-0.5">{m.subtitle}</div>
                 </div>
@@ -325,14 +323,14 @@ export function MembraneTopologyChart() {
           <div className="flex items-start justify-between flex-wrap gap-4 border-b border-line pb-4">
             <div className="flex items-center gap-3">
               <span className="w-12 h-12 rounded-lg bg-panel border border-line flex items-center justify-center text-2xl shrink-0 shadow-sm">
-                {activeNode.icon}
+                <Mark i={+activeNode.id[1]} />
               </span>
               <div>
                 <div className="mono text-xs text-mint uppercase">
                   Stage {activeNode.id}
                 </div>
                 <h4 className="text-lg font-bold text-white">
-                  {activeNode.name}: {activeNode.subtitle}
+                  {layerNames[+activeNode.id[1]]}: {activeNode.subtitle}
                 </h4>
               </div>
             </div>
@@ -466,7 +464,7 @@ export function MembraneTopologyChart() {
                     </span>
                   </div>
                   <div className="text-xs font-semibold text-white truncate">
-                    {st.label}
+                    {st.id} {layerNames[i]}
                   </div>
                   <div className="text-xs mono text-muted mt-1">
                     {isPast || isActive

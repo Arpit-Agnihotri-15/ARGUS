@@ -267,7 +267,7 @@ test("phone navigation, motion controls and technology tools", async ({
     ).toBeLessThanOrEqual(360);
   }
   await page
-    .getByRole("button", { name: /Domain Intelligence/ })
+    .getByRole("button", { name: /Domain Intelligence/i })
     .first()
     .click();
   await expect(page.getByText("Stage M2", { exact: true })).toBeVisible();
@@ -443,4 +443,23 @@ test("setup links to the official build and permissions", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Review permissions" }),
   ).toBeVisible();
+});
+
+test("evidence views, resources and mobile review", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText("Hide analytics").click();
+  await page.getByText(/Explore evidence/).click();
+  const menu = page.getByLabel("Evidence view");
+  for (let index = 0; index < 9; index++) {
+    await menu.selectOption({ index });
+    await expect(page.locator(".evidence-groups")).toBeVisible();
+  }
+  await page.locator(".evidence-groups button").first().click();
+  await page.getByText("Score calculation and evidence sources").click();
+  await expect(page.getByText("Fictional demonstration")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByText("Privacy", { exact: true }).click();
+  await expect(page.locator("#research")).toContainText("16 of 23");
 });

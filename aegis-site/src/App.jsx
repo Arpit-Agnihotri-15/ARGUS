@@ -16,11 +16,17 @@ const pages = {
   home: "Home",
   architecture: "Technology",
   dashboard: "Security dashboard",
-  scorecard: "Project",
+  scorecard: "About",
+  resources: "Resources",
 };
 function route() {
   const v =
     new URLSearchParams(location.search).get("view") || location.hash.slice(1);
+  if (
+    v === "scorecard" &&
+    ["#help", "#boundary", "#casestudy"].includes(location.hash)
+  )
+    return "resources";
   return Object.hasOwn(pages, v) ? v : "home";
 }
 export default function App() {
@@ -51,6 +57,11 @@ export default function App() {
     document.title = pages[view] + " · A.E.G.I.S.";
   }, [view]);
   function navigate(next, anchor = "") {
+    if (
+      next === "scorecard" &&
+      ["help", "boundary", "casestudy"].includes(anchor)
+    )
+      next = "resources";
     history.pushState(
       null,
       "",
@@ -89,13 +100,32 @@ export default function App() {
             }
           >
             {view === "home" && (
-              <Home navigate={navigate} status={bridge.status} />
+              <Home
+                navigate={navigate}
+                status={
+                  bridge.interrupted
+                    ? "Connection interrupted"
+                    : bridge.version &&
+                        /^\d+\.\d+\.\d+$/.test(bridge.version) &&
+                        bridge.version.localeCompare("1.43.5", undefined, {
+                          numeric: true,
+                        }) < 0
+                      ? "Update available"
+                      : bridge.status
+                }
+              />
             )}
             {view === "architecture" && <Technology />}
             {view === "dashboard" && (
               <Dashboard bridge={bridge} demo={demo} setDemo={setDemo} />
             )}
-            {view === "scorecard" && <Project navigate={navigate} />}
+            {(view === "scorecard" || view === "resources") && (
+              <Project
+                key={view}
+                resources={view === "resources"}
+                navigate={navigate}
+              />
+            )}
           </Suspense>
         </ErrorBoundary>
       </main>

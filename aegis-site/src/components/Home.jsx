@@ -41,9 +41,9 @@ export function Home({ navigate, status }) {
               </span>
             </h1>
             <p className="lede">
-              See what makes a message suspicious. A.E.G.I.S. explains the
-              warning signs before you share a password, open a file or send
-              money.
+              Analyze email on your device. Inspect the evidence behind each
+              trust score and verify sensitive requests before sharing
+              credentials or sending money.
             </p>
             <div className="hero-actions flex flex-wrap gap-3">
               <button className="primary" onClick={() => choose(0)}>
@@ -56,6 +56,12 @@ export function Home({ navigate, status }) {
                 Set up extension
               </button>
             </div>
+            <a
+              className="inline-block mt-4 underline"
+              href="https://github.com/Arpit-Agnihotri-15/ARGUS/releases/latest/download/AEGIS.zip"
+            >
+              Download AEGIS.zip ↓
+            </a>
           </div>
           <CyberGlobe3D choose={choose} />
         </div>
@@ -73,16 +79,6 @@ export function Home({ navigate, status }) {
           <span>Select a sample message on the globe ↗</span>
         </div>
       </section>
-      <div className="ticker" aria-hidden="true">
-        <div className="ticker-track">
-          {Array.from({ length: 5 }, (_, i) => (
-            <span key={i}>
-              Check the sender <i /> Trace the link <i /> Verify the request{" "}
-              <i />
-            </span>
-          ))}
-        </div>
-      </div>
       <div className="page journey">
         <section id="demo" tabIndex={-1}>
           <ThreatDetonationChamber key={sample.id} initial={sample.index} />
