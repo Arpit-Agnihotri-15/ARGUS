@@ -65,7 +65,10 @@ export default function Technology() {
             key={id}
             aria-controls={id}
             aria-pressed={tool === id}
-            onClick={() => {choose(id);window.history.replaceState(window.history.state,"","#"+id)}}
+            onClick={() => {
+              choose(id);
+              window.history.replaceState(window.history.state, "", "#" + id);
+            }}
           >
             <span aria-hidden="true" className="tool-mark">
               {["⇢", "∑", "∿", "±"][i]}

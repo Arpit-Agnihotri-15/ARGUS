@@ -230,7 +230,7 @@ export async function report(scans, batch = scans.length > 1) {
   const section = (value) =>
     add(value, { tint: true, color: teal, height: 18, keep: 40, bold: true });
   const note = (value) => add(value, { size: 9, color: muted, height: 12 });
-  if (batch && scans.length>1) {
+  if (batch && scans.length > 1) {
     const totals = overview(scans);
     title("Mailbox review");
     note(
@@ -339,7 +339,17 @@ export async function report(scans, batch = scans.length > 1) {
         }
       }
     }
-    for(const prior of scan.history??[]) note("Previous scan "+literal(prior.scanId)+" / "+literal(prior.timestamp)+" / "+prior.outcome+" / "+(prior.score??"Unavailable"))
+    for (const prior of scan.history ?? [])
+      note(
+        "Previous scan " +
+          literal(prior.scanId) +
+          " / " +
+          literal(prior.timestamp) +
+          " / " +
+          prior.outcome +
+          " / " +
+          (prior.score ?? "Unavailable"),
+      );
     note("Message ID    " + literal(e.messageId));
     note(
       "Scan ID    " +

@@ -425,7 +425,9 @@ export function MembraneTopologyChart() {
               </span>
             </span>
             <span className="text-mint font-bold">
-              {activeStepIndex === -1 ? "Awaiting simulation" : "Simulated trust " + cumulativeScore + " / 100"}
+              {activeStepIndex === -1
+                ? "Awaiting simulation"
+                : "Simulated trust " + cumulativeScore + " / 100"}
             </span>
           </div>
 

@@ -106,6 +106,23 @@ export default function Project({ navigate, resources }) {
                 both tabs.
               </li>
             </ol>
+            <details>
+              <summary>Why are some messages missing?</summary>
+              <p>
+                The extension supplies a limited snapshot. This tab keeps up to
+                250 records. Filters and newer scans can also change which
+                messages you see. Clear filters and check the original message
+                in your inbox.
+              </p>
+            </details>
+            <details>
+              <summary>Why is authentication unavailable?</summary>
+              <p>
+                The scan did not supply a usable result for that check. Missing
+                evidence counts as neither a pass nor a failure. Check the
+                original message headers in your mail provider.
+              </p>
+            </details>
             <button className="primary" onClick={() => navigate("dashboard")}>
               Open dashboard →
             </button>
