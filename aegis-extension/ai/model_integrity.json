@@ -1,10 +1,9 @@
 {
   "file": "ai/aegis_phishing_model.json",
-  "sha256": "d1c769086474ee1f4ef34684e6b9c1f2d8b76db01e986ae7f51798698756abcd",
-  "bytes": 1366524,
-  "previousVersion": {
-    "sha256": "35df38eaf133d5a06d9abe44d0928142af270c51dc023fabe10332310d260ce6",
-    "bytes": 702208
-  },
-  "purpose": "Release-time integrity check for the packaged local phishing-language model"
+  "sha256": "93e146abe252e6f601af8f0e23ed8dedbc253af4839455bcba4df8cbdf02ce3d",
+  "bytes": 716142,
+  "sourceCommit": "3d117f0ef419516a0e2c07f81abc808c86cc06ee",
+  "baseFeatures": 12000,
+  "supplementaryFeatures": 194,
+  "removed": 7806
 }

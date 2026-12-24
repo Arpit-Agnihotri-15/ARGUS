@@ -158,6 +158,10 @@ console.table({
   precision: precision.toFixed(3), recall: recall.toFixed(3), accuracy: accuracy.toFixed(3),
   localScoringMs: elapsedMs.toFixed(3)
 });
+assert.equal(fp+fn,0,"Synthetic decision regression");
+for(const file of ["run-provider-parity-tests.js","run-evidence-challenge-tests.js","run-action-assurance-tests.js","run-independent-ai-evaluation.js"]){
+ childProcess.execFileSync(process.execPath,[path.join(__dirname,file)],{stdio:"inherit"})
+}
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-link-tests.js")], { stdio: "inherit" });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-identity-tests.js")], { stdio: "inherit" });
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-privacy-tests.js")], { stdio: "inherit" });

@@ -77,9 +77,7 @@ Athena's common score and security explanations remain local. General questions 
 
 ## Local AI model
 
-Version 0.29.0 includes a reproducibly trained TF-IDF + Logistic Regression phishing-language classifier with 12,000 exported features. On the deduplicated stratified holdout set it achieved 98.23% accuracy, 97.19% phishing precision, 98.09% phishing recall, 97.64% F1 and 99.79% ROC AUC. Five-fold cross-validation mean accuracy was 98.32% (standard deviation 0.26 percentage points).
-
-These are dataset results, not a production accuracy guarantee. The unchanged packaged model was also tested on a separate 2,000-row public validation corpus; its lower external result and the corpus's heavy duplication are reported transparently in `ai/INDEPENDENT_EVALUATION.md`. Language alone cannot prove fraud, identify a sender, or replace authentication, link, attachment and infrastructure evidence. To limit false positives, only probabilities of 75% or above affect the trust score, the maximum AI-only deduction is 12 points, OTP mail receives no AI deduction, and AI alone cannot move a clean message out of Safe Inbox. See `ai/MODEL_CARD.md` for provenance, evaluation and limitations.
+The [model card](ai/MODEL_CARD.md) documents the inherited weights, preprocessing and limitations. Use the [generated external evaluation](ai/INDEPENDENT_EVALUATION.md) for language metrics. The complete extension has no established real-mail accuracy figure. Trust scores are rule-based. The complete test suite includes regression checks for model drift and decision boundaries.
 
 ## Install locally
 
