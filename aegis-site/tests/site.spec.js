@@ -546,3 +546,62 @@ test("open verdict warns when a rescan changes the outcome", async ({
   await expect(page.getByText(/Compare scans/)).toBeVisible();
   await expect(page.locator(".scan-row")).toHaveCount(1);
 });
+test("retired dashboard chunk reloads once and preserves route", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route(/SocDashboard-.*\.js$/, (route) =>
+    ++requests === 1
+      ? route.fulfill({ status: 404, body: "Gone" })
+      : route.continue(),
+  );
+  await page.goto("/?view=dashboard", { waitUntil: "commit" });
+  await expect(page.getByText("Explore demo")).toBeVisible({ timeout: 12000 });
+  expect(requests).toBe(2);
+  await page.route(/SocDashboard-.*\.js$/, (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText("Reload this view")).toBeVisible();
+});
+test("evidence columns stay aligned across all matrices", async ({ page }) => {
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText(/Explore evidence/).click();
+  for (const width of [1440, 820, 375]) {
+    await page.setViewportSize({ width, height: 850 });
+    for (let index = 0; index < 8; index++) {
+      await page.getByLabel("Evidence view").selectOption({ index });
+      const table = page.locator(".audit-matrix");
+      expect(
+        await table.evaluate((t) => {
+          if (t.parentElement.scrollWidth > t.parentElement.clientWidth + 1)
+            return false;
+          if (innerWidth <= 640 && t.classList.contains("outcome-table"))
+            return [...t.querySelectorAll("td")].every((c) => c.dataset.label);
+          return [...t.tHead.rows[0].cells].every(
+            (c, i) =>
+              Math.abs(
+                c.getBoundingClientRect().x -
+                  t.tBodies[0].rows[0].cells[i].getBoundingClientRect().x,
+              ) < 1,
+          );
+        }),
+      ).toBe(true);
+    }
+  }
+});
+test("review the oldest demo records and group timestamps", async ({
+  page,
+}) => {
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText("Explore 84 fictional messages").click();
+  await page.getByLabel("Timeline window").selectOption("48");
+  await page.getByText("← Older").click();
+  await expect(page.getByText(/Scans 49–84 of 84/)).toBeVisible();
+  await page.getByText("Inspect individual timestamps").click();
+  await expect(
+    page.getByRole("heading", { name: /Mean trust/ }).first(),
+  ).toBeVisible();
+  await page.getByLabel("Timeline window").selectOption("250");
+  await expect(page.locator(".trend .dot")).toHaveCount(84);
+});
