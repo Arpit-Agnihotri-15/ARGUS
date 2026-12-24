@@ -11,6 +11,87 @@ import {
   recommendation,
   serializeBatch,
 } from "../evidence.ts";
+function printView(scans) {
+  const tab = window.open("about:blank", "_blank");
+  if (!tab) return false;
+  tab.opener = null;
+  const doc = tab.document;
+  doc.title = exportName(scans, scans.length > 1, "pdf");
+  function line(tag, text, parent = doc.body) {
+    const el = doc.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  line(
+    "style",
+    "body{font:16px/1.6 system-ui;color:#132d32;margin:3rem auto;padding:0 1rem;max-width:54rem;overflow-wrap:anywhere}h1,h2{line-height:1.2}article{border-top:3px solid #08755b;margin:2rem 0} h3{color:#006856}p{white-space:pre-wrap;unicode-bidi:plaintext}button{padding:1rem;cursor:pointer}@media print{button{display:none}article+article{break-before:page}h2,h3{break-after:avoid}body{margin:0}}",
+    doc.head,
+  );
+  line("button", "Print / Save as PDF").onclick = () => tab.print();
+  line("h1", "A.E.G.I.S. · Private investigation");
+  line(
+    "p",
+    scans.length +
+      " selected · " +
+      new Date().toISOString() +
+      " · Contains message metadata. Review before sharing.",
+  );
+  for (const { evidence: e } of scans) {
+    const article = line("article", "");
+    const add = (v) => line("p", v, article);
+    line("h2", e.subject || "Untitled message", article);
+    add(
+      e.source +
+        " · " +
+        (e.sender || "Sender unavailable") +
+        " · " +
+        (e.timestamp || "Time unavailable"),
+    );
+    add(
+      "Scan " +
+        (e.scanId || "unavailable") +
+        " · Provider " +
+        (e.mailProvider || e.provider || "unavailable") +
+        " · Version " +
+        (e.engineVersion || "unknown"),
+    );
+    line(
+      "h3",
+      labels[e.outcome] + " · Trust " + (e.score ?? "—") + "/100",
+      article,
+    );
+    add(recommendation(e));
+    add(explain(e).text);
+    add(origins(e).join(" · "));
+    add(
+      ["spf", "dkim", "dmarc"]
+        .map((k) => k.toUpperCase() + " " + (e[k] || "unavailable"))
+        .join(" · "),
+    );
+    for (const g of analysis(e)) {
+      line("h3", g.id + " · " + g.name, article);
+      if (g.detail) add(g.detail);
+      for (const i of g.indexes) {
+        const f = e.findings[i];
+        add(f.label + " · " + (f.delta ?? "unknown") + " pts");
+      }
+    }
+    for (const a of e.actions)
+      add([a.label, a.decision, a.reason, ...a.steps].join(" · "));
+    add("Coverage · " + (e.scanCoverage.mode || "Unspecified"));
+    for (const [label, items] of [
+      ["Completed", e.scanCoverage.completed],
+      ["Unavailable", e.scanCoverage.unavailable],
+      ["Skipped", e.skippedChecks],
+    ])
+      if (items.length) add(label + " · " + items.join(", "));
+    add(
+      "Local report. See JSON for the exact normalized fields. This report cannot establish authorship or custody.",
+    );
+  }
+  return true;
+}
 export function ExportButton({ scans, batch = false }) {
   const [status, set] = useState("");
   return (
@@ -30,6 +111,15 @@ export function ExportButton({ scans, batch = false }) {
         }}
       >
         Download PDF
+      </button>
+      <button
+        className="control"
+        disabled={!scans.length}
+        onClick={() => {
+          if (!printView(scans)) set("Allow popups to open the print preview.");
+        }}
+      >
+        Print with system fonts
       </button>
       {batch && (
         <button

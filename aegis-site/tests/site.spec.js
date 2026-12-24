@@ -466,3 +466,22 @@ test("evidence views, resources and mobile review", async ({ page }) => {
   await page.getByText("Privacy", { exact: true }).click();
   await expect(page.locator("#research")).toContainText("16 of 23");
 });
+test("phone heatmap fits and printable report keeps original Unicode", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText(/Explore evidence/).click();
+  await page.getByLabel("Evidence view").selectOption("Risk by hour");
+  expect(
+    await page
+      .locator(".matrix-scroll")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  const pending = page.waitForEvent("popup");
+  await page.getByText("Print with system fonts").click();
+  const tab = await pending;
+  await expect(tab.locator("body")).toContainText("pаypal-security.com");
+  await expect(tab.locator("article")).toHaveCount(6);
+});

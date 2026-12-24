@@ -631,3 +631,21 @@ html:has(.inspector[open]) {
   top: 0;
   background: var(--bg-panel);
 }
+
+@media (max-width: 640px) {
+  .matrix-scroll .audit-matrix {
+    table-layout: fixed;
+    font-size: 0.82rem;
+  }
+  .matrix-scroll .audit-matrix :is(td, th, th:first-child) {
+    min-width: 0;
+    padding: 0.5rem 0.1rem;
+    overflow-wrap: anywhere;
+  }
+  .matrix-scroll .audit-matrix th:first-child {
+    width: 23%;
+  }
+  .matrix-scroll .audit-matrix thead {
+    position: static;
+  }
+}
