@@ -218,7 +218,7 @@ export async function report(scans, batch = scans.length > 1) {
       lines.push({
         size,
         color: ink,
-        height: size + 4,
+        height: size + 3,
         ...options,
         text,
         breakBefore: !i && options.breakBefore,
@@ -228,9 +228,9 @@ export async function report(scans, batch = scans.length > 1) {
   const title = (value) =>
     add(value, { size: 17, height: 26, bold: true, breakBefore: true });
   const section = (value) =>
-    add(value, { tint: true, color: teal, height: 21, keep: 40, bold: true });
-  const note = (value) => add(value, { size: 9, color: muted, height: 13 });
-  if (batch) {
+    add(value, { tint: true, color: teal, height: 18, keep: 40, bold: true });
+  const note = (value) => add(value, { size: 9, color: muted, height: 12 });
+  if (batch && scans.length > 1) {
     const totals = overview(scans);
     title("Mailbox review");
     note(
@@ -339,6 +339,17 @@ export async function report(scans, batch = scans.length > 1) {
         }
       }
     }
+    for (const prior of scan.history ?? [])
+      note(
+        "Previous scan " +
+          literal(prior.scanId) +
+          " / " +
+          literal(prior.timestamp) +
+          " / " +
+          prior.outcome +
+          " / " +
+          (prior.score ?? "Unavailable"),
+      );
     note("Message ID    " + literal(e.messageId));
     note(
       "Scan ID    " +

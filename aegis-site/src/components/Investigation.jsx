@@ -37,7 +37,7 @@ function printView(scans) {
       new Date().toISOString() +
       " · Contains message metadata. Review before sharing.",
   );
-  for (const { evidence: e } of scans) {
+  for (const { evidence: e, history = [] } of scans) {
     const article = line("article", "");
     const add = (v) => line("p", v, article);
     line("h2", e.subject || "Untitled message", article);
@@ -63,6 +63,16 @@ function printView(scans) {
     );
     add(recommendation(e));
     add(explain(e).text);
+    for (const prior of history)
+      add(
+        [
+          "Previous scan",
+          prior.scanId,
+          prior.timestamp,
+          labels[prior.outcome],
+          prior.score ?? "Unavailable",
+        ].join(" · "),
+      );
     add(origins(e).join(" · "));
     add(
       ["spf", "dkim", "dmarc"]
@@ -143,7 +153,15 @@ export function ExportButton({ scans, batch = false }) {
     </>
   );
 }
-export function Investigation({ scan, onBack, position, total, move }) {
+export function Investigation({
+  latest,
+  refresh,
+  scan,
+  onBack,
+  position,
+  total,
+  move,
+}) {
   const e = scan.evidence;
   const modal = useRef(null);
   useEffect(() => {
@@ -192,6 +210,21 @@ export function Investigation({ scan, onBack, position, total, move }) {
           </button>
         </header>
         <div className="p-4 sm:p-6 space-y-4">
+          {latest && latest.evidence.scanId !== e.scanId && (
+            <div role="alert" className="audit-note">
+              <strong>
+                Newer scan available · {labels[latest.evidence.outcome]} ·{" "}
+                {latest.evidence.score ?? "—"}/100
+              </strong>
+              <p>
+                Viewing an earlier snapshot. Downloads here refer to that
+                snapshot.
+              </p>
+              <button className="control" onClick={refresh}>
+                View latest scan
+              </button>
+            </div>
+          )}
           {position >= 0 && total > 1 && (
             <div className="flex items-center justify-between text-sm">
               <button
@@ -284,6 +317,32 @@ export function Investigation({ scan, onBack, position, total, move }) {
           <details className="audit-note">
             <summary>Score calculation and evidence sources</summary>
             <p>{explain(e).text}</p>
+            {e.findings.map((f, i) => (
+              <div key={i}>
+                <span>
+                  {f.label} · {f.delta ?? "—"} pts
+                </span>
+                {e.score !== null && f.delta !== null && (
+                  <meter
+                    aria-label={
+                      "Running total of reported changes after " + f.label
+                    }
+                    min={0}
+                    max={100}
+                    value={Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        100 +
+                          e.findings
+                            .slice(0, i + 1)
+                            .reduce((a, v) => a + (v.delta ?? 0), 0),
+                      ),
+                    )}
+                  />
+                )}
+              </div>
+            ))}
             <p>{origins(e).join(" · ")}</p>
             {e.skippedChecks.length > 0 && (
               <p>Skipped · {e.skippedChecks.join(", ")}</p>
@@ -294,6 +353,18 @@ export function Investigation({ scan, onBack, position, total, move }) {
               </p>
             ))}
           </details>
+          {scan.history?.length > 0 && (
+            <details className="audit-note">
+              <summary>Compare scans · {scan.history.length} earlier</summary>
+              {[e, ...scan.history].map((v, i) => (
+                <p key={v.scanId}>
+                  {i ? "Earlier" : "Current snapshot"} · {v.timestamp} ·{" "}
+                  {labels[v.outcome]} · {v.score ?? "—"}/100 ·{" "}
+                  {v.findingCount ?? v.findings.length} findings · {v.scanId}
+                </p>
+              ))}
+            </details>
+          )}
           <Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>

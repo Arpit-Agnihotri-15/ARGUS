@@ -485,3 +485,64 @@ test("phone heatmap fits and printable report keeps original Unicode", async ({
   await expect(tab.locator("body")).toContainText("pаypal-security.com");
   await expect(tab.locator("article")).toHaveCount(6);
 });
+test("restore tool and investigation focus", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Technology", exact: true }).click();
+  const profiles = page.getByRole("button", {
+    name: "Sensitivity",
+    exact: true,
+  });
+  await profiles.click();
+  await page.reload();
+  await expect(profiles).toHaveAttribute("aria-pressed", "true", {
+    timeout: 2000,
+  });
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText("Explore 84 fictional messages").click();
+  const row = page.locator(".scan-row").first();
+  await row.click();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+});
+test("open verdict warns when a rescan changes the outcome", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.chrome = window.chrome || {};
+    window.chrome.runtime = {
+      sendMessage(id, msg, reply) {
+        const latest = window.changeScan;
+        reply(
+          msg.type === "PING"
+            ? { ok: true, version: "1.43.5" }
+            : {
+                ok: true,
+                telemetry: {
+                  scanResultsByEmail: {
+                    "x@example.org": {
+                      ts: latest ? 2 : 1,
+                      messageIdentityKey: "m1",
+                      scanId: latest ? "b" : "a",
+                      mailProvider: "gmail",
+                      score: latest ? 20 : 92,
+                      outcome: latest ? "QUARANTINE" : "SAFE_INBOX",
+                      subject: "Rescan",
+                    },
+                  },
+                },
+              },
+        );
+      },
+    };
+  });
+  await page.goto("/?view=dashboard");
+  await page.locator(".scan-row").first().click();
+  await page.evaluate(() => (window.changeScan = true));
+  await expect(page.getByText(/Newer scan available/)).toBeVisible({
+    timeout: 10000,
+  });
+  await page.getByText("View latest scan").click();
+  await expect(page.getByText(/Compare scans/)).toBeVisible();
+  await expect(page.locator(".scan-row")).toHaveCount(1);
+});

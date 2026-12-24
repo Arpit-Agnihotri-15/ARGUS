@@ -92,3 +92,62 @@ test("verification advice reflects requested payment changes", () => {
   const { evidence: e } = readScans({ lastScan: examples[1] })[0];
   assert.match(evidence.recommendation(e), /payment/i);
 });
+const scan = (id, ts, score, provider = "gmail") =>
+  readScans({
+    lastScan: {
+      ...sample,
+      scanId: id,
+      ts,
+      score,
+      mailProvider: provider,
+      messageIdentityKey: "m1",
+      stats: { spfStatus: "unknown", dkimStatus: "unavailable" },
+    },
+  });
+test("rescans replace messages within provider only", () => {
+  const result = evidence.merge(scan("a", 1, 92), scan("b", 2, 20));
+  assert.equal(result.length, 1);
+  assert.equal(result[0].evidence.score, 20);
+  assert.equal(evidence.merge(result, scan("c", 1, 92))[0].evidence.score, 20);
+  assert.equal(evidence.merge(result, scan("d", 3, 99, "outlook")).length, 2);
+});
+test("placeholder policy is missing", () =>
+  assert.ok(
+    evidence
+      .origins(scan("a", 1, 92)[0].evidence)
+      .includes("Domain records unavailable"),
+  ));
+test("export bounded previous verdict references", () => {
+  const [s] = evidence.merge(scan("a", 1, 92), scan("b", 2, 20));
+  assert.equal(JSON.parse(serialize(s)).previousScans[0].score, 92);
+});
+test("extended fictional study spans both providers and repeats senders", () => {
+  const d = demo.study;
+  assert.equal(d.length, 84);
+  assert.equal(new Set(d.map((s) => s.mailProvider)).size, 2);
+  assert.equal(new Set(d.map((s) => s.sender)).size, 6);
+});
+test("one-record selection produces a compact single report with history", async () => {
+  const s = evidence.merge(scan("prior", 1, 92), scan("latest", 2, 20));
+  const pdf = new TextDecoder().decode(await report(s, true));
+  assert.ok(pdf.includes("prior"));
+  assert.ok(!pdf.includes("1 records"));
+  assert.match(pdf, /Page 1 of 1/);
+});
+test("bound rescan snapshots and minimize retained information", () => {
+  let records = [];
+  for (let i = 1; i <= 300; i++)
+    records = evidence.merge(records, scan("s" + i, i, 65));
+  assert.equal(records[0].history.length, 5);
+  assert.ok(!("sender" in records[0].history[0]));
+  assert.equal(
+    evidence.merge(
+      [],
+      Array.from({ length: 300 }, (_, i) => ({
+        ...records[0],
+        key: String(i),
+      })),
+    ).length,
+    250,
+  );
+});

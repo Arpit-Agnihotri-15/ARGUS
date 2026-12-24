@@ -113,7 +113,9 @@ function Matrix({ view, scans, data }) {
       aria-label={view + " comparison"}
       tabIndex={0}
     >
-      <table className="audit-matrix">
+      <table
+        className={heat || auth ? "audit-matrix" : "audit-matrix outcomes"}
+      >
         <caption>
           {heat
             ? "Flagged / dated scans by local time · six-hour windows"
@@ -138,6 +140,7 @@ function Matrix({ view, scans, data }) {
               {values.map(([v, total], i) => (
                 <td
                   key={i}
+                  data-label={columns[i]}
                   style={{
                     backgroundColor: total
                       ? "color-mix(in srgb, var(--jade) " +

@@ -1,7 +1,7 @@
 import { Explore } from "./Explore";
 import { SectionMotion } from "./SectionMotion";
-import { useState, useEffect } from "react";
-import { examples } from "../demo.js";
+import { useState, useEffect, useRef } from "react";
+import { examples, study } from "../demo.js";
 import { labels, readScans, merge } from "../evidence.ts";
 import { Investigation, ExportButton } from "./Investigation";
 import { Analytics, matches, tone } from "./Analytics";
@@ -9,12 +9,22 @@ const samples = merge(
   [],
   examples.flatMap((lastScan) => readScans({ lastScan }, true)),
 );
+const extended = merge(
+  [],
+  study.flatMap((lastScan) => readScans({ lastScan }, true)),
+);
 function History({ scans }) {
   const [filter, change] = useState(null);
   const [sort, order] = useState("Newest");
   const [term, search] = useState("");
   const [collapsed, collapse] = useState(false);
-  const [selected, select] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const trigger = useRef(null);
+  function select(next) {
+    if (!selected && next) trigger.current = document.activeElement;
+    setSelected(next);
+    if (!next) requestAnimationFrame(() => trigger.current?.focus());
+  }
   const visible = scans.filter(
     ({ evidence: e }) =>
       matches(e, filter) &&
@@ -34,6 +44,7 @@ function History({ scans }) {
             ? x - y
             : y - x;
     });
+  const latest = selected && scans.find((s) => s.key === selected.key);
   const position = selected
     ? visible.findIndex((s) => s.key === selected.key)
     : -1;
@@ -67,11 +78,13 @@ function History({ scans }) {
     <>
       {selected && (
         <Investigation
-          key={selected.key}
+          key={selected.key + selected.evidence.scanId}
           position={position}
           total={visible.length}
           move={(i) => select(visible[i])}
           scan={selected}
+          latest={latest}
+          refresh={() => select(latest)}
           onBack={() => select(null)}
         />
       )}
@@ -88,7 +101,7 @@ function History({ scans }) {
             });
           }}
         >
-          Review flagged messages ↓
+          Review flagged messages ↓ · all senders
         </button>
         <span role="status" className="caption">
           Charts and exports · {visible.length} of {scans.length} scans
@@ -262,13 +275,16 @@ function Share() {
   );
 }
 export function SocDashboard({ bridge, demo, setDemo }) {
+  const [more, toggle] = useState(false);
   return (
     <SectionMotion className="page dashboard space-y-4">
       <div className="flex flex-wrap justify-between gap-4 items-center">
         <div>
           <p className="kicker mb-1">
             {demo
-              ? "Simulation · Six fictional messages"
+              ? more
+                ? "Simulation · 84 fictional messages"
+                : "Simulation · Six fictional messages"
               : "Extension · Tab history"}
           </p>
           <h1 className="dash-title max-w-5xl" data-enter>
@@ -281,6 +297,19 @@ export function SocDashboard({ bridge, demo, setDemo }) {
           {demo ? "Return to extension" : "Explore demo"}
         </button>
       </div>
+      {demo && (
+        <div>
+          <button className="control" onClick={() => toggle(!more)}>
+            {more ? "Return to six examples" : "Explore 84 fictional messages"}
+          </button>
+          {more && (
+            <p>
+              Four weeks of repeated scenarios for chart exploration only. These
+              are not accuracy measurements.
+            </p>
+          )}
+        </div>
+      )}
       {!demo && (
         <div className="sheet flex items-center justify-between flex-wrap gap-3">
           <p role="status" className="eyeline">
@@ -316,8 +345,16 @@ export function SocDashboard({ bridge, demo, setDemo }) {
         </div>
       )}
       <History
-        key={demo ? "demo" : bridge.scans.length ? "history" : "empty"}
-        scans={demo ? samples : bridge.scans}
+        key={
+          demo
+            ? more
+              ? "extended"
+              : "demo"
+            : bridge.scans.length
+              ? "history"
+              : "empty"
+        }
+        scans={demo ? (more ? extended : samples) : bridge.scans}
       />
       <Share />
     </SectionMotion>
