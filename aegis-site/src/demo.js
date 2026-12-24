@@ -4,8 +4,6 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T15:20:10Z",
     subject: "URGENT: Verify your billing information within 24 hours",
     sender: "security@pаypal-security.com",
-    score: 15,
-    outcome: "QUARANTINE",
     deductions: [
       {
         category: "Lookalike",
@@ -24,7 +22,7 @@ const BASELINE_SCANS = [
       },
       {
         category: "Authentication",
-        label: "SPF softfail and DMARC unaligned",
+        label: "Simulated provider reports SPF softfail and DMARC failure",
         delta: -15,
       },
     ],
@@ -40,8 +38,6 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T14:45:22Z",
     subject: "Updated Wire Instructions for Project Milestone 3",
     sender: "cfo-office@partner-consulting.net",
-    score: 22,
-    outcome: "QUARANTINE",
     deductions: [
       {
         category: "BEC / Finance",
@@ -72,8 +68,6 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T12:30:45Z",
     subject: "Overdue Invoice INV-2026-8890.pdf.exe",
     sender: "billing@freight-logistics-corp.com",
-    score: 18,
-    outcome: "QUARANTINE",
     deductions: [
       {
         category: "Attachment",
@@ -94,7 +88,7 @@ const BASELINE_SCANS = [
     proofOfAction: {
       action: "Executable File Download",
       decision: "BLOCKED",
-      reason: "Trojan masquerading as invoice PDF file format",
+      reason: "Suspicious double extension. File contents were not analyzed.",
     },
   },
   {
@@ -102,8 +96,6 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T11:15:00Z",
     subject: "Aadhaar Card and Bank Proof Required for HR Verification",
     sender: "hr-desk@company-portal-intranet.co",
-    score: 38,
-    outcome: "WARNING_BANNER",
     deductions: [
       {
         category: "Sensitive Data",
@@ -117,7 +109,8 @@ const BASELINE_SCANS = [
       },
       {
         category: "Authentication",
-        label: "SPF passes but DMARC policy is none (monitoring only)",
+        label:
+          "Published DMARC policy is monitoring only. Message authentication unavailable.",
         delta: -14,
       },
     ],
@@ -125,7 +118,7 @@ const BASELINE_SCANS = [
       action: "Sensitive Identity Document Upload",
       decision: "VERIFY_FIRST",
       reason:
-        "Authentication passes but authorization for identity records requires out-of-band confirmation",
+        "Authorization for identity records requires out-of-band confirmation",
     },
   },
   {
@@ -133,14 +126,11 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T09:48:32Z",
     subject: "Your GitHub Security Advisory Notification [Low Severity]",
     sender: "notifications@github.com",
-    score: 98,
-    outcome: "SAFE_INBOX",
     deductions: [],
     proofOfAction: {
       action: "Standard Notification",
       decision: "ALLOWED",
-      reason:
-        "Cryptographically verified sender identity and pristine domain reputation",
+      reason: "No warning signals in this fictional example",
     },
   },
   {
@@ -148,27 +138,48 @@ const BASELINE_SCANS = [
     timestamp: "2026-09-04T08:12:19Z",
     subject: "Notion: 3 comments mention you in SIH 2026 Strategy",
     sender: "mail@notion.so",
-    score: 100,
-    outcome: "SAFE_INBOX",
     deductions: [],
     proofOfAction: {
       action: "Project Link Open",
       decision: "ALLOWED",
-      reason:
-        "Established sender identity, 100% SPF/DKIM alignment, clean links",
+      reason: "No suspicious links in this fictional example",
     },
   },
 ];
-export const examples = BASELINE_SCANS.map((s) => ({
-  messageId: s.id,
-  ts: Date.parse(s.timestamp),
-  subject: s.subject,
-  sender: s.sender,
-  outcome: s.outcome,
-  score: s.score,
-  actionAssurance: {
-    ...s.proofOfAction,
-    requestedAction: s.proofOfAction.action,
-  },
-  summary: Object.groupBy(s.deductions, (d) => d.category),
-}));
+export const outcomeFor = (score) =>
+  score >= 85 ? "SAFE_INBOX" : score >= 45 ? "WARNING_BANNER" : "QUARANTINE";
+export function hasWord(text, word) {
+  return text
+    .split(/[^\p{L}\p{N}]+/u)
+    .join(" ")
+    .split(" ")
+    .some(
+      (_, i, tokens) =>
+        tokens.slice(i, i + word.split(" ").length).join(" ") === word,
+    );
+}
+export const examples = BASELINE_SCANS.map((s) => {
+  const score = 100 + s.deductions.reduce((v, d) => v + d.delta, 0);
+  return {
+    messageId: s.id,
+    messageAuthentication:
+      s.id === "scan-101"
+        ? {
+            available: true,
+            spf: "softfail",
+            dmarc: "fail",
+            source: "Simulation",
+          }
+        : undefined,
+    ts: Date.parse(s.timestamp),
+    subject: s.subject,
+    sender: s.sender,
+    outcome: outcomeFor(score),
+    score,
+    actionAssurance: {
+      ...s.proofOfAction,
+      requestedAction: s.proofOfAction.action,
+    },
+    summary: Object.groupBy(s.deductions, (d) => d.category),
+  };
+});

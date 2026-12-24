@@ -45,7 +45,7 @@ for (const width of [375, 820, 1366])
     await page.getByText(/Clear filters/).click();
     await page.getByRole("button", { name: "Findings", exact: true }).click();
     await page.getByRole("button", { name: "Mean trust" }).click();
-    await expect(page.locator(".analysis-bar").first()).toContainText("25.0");
+    await expect(page.locator(".analysis-bar").first()).toContainText("34.3");
     await page.locator(".analysis-bar").first().click();
     await expect(page.getByText("Scans (3)")).toBeVisible();
     await page.getByText(/Clear filters/).click();
@@ -67,7 +67,10 @@ for (const width of [375, 820, 1366])
     await page
       .getByLabel("Search sender or subject")
       .fill("billing information");
-    await page.getByText(/URGENT: Verify/).click();
+    await page
+      .locator(".scan-row")
+      .filter({ hasText: /URGENT: Verify/ })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Evidence record" }),
     ).toBeVisible();
@@ -100,7 +103,11 @@ for (const width of [375, 820, 1366])
     await expect(page.getByText(checksum)).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("dialog").getByText("Download PDF").click();
-    expect((await download).suggestedFilename()).toContain("Simulation");
+    const file = await download;
+    expect(file.suggestedFilename()).toContain("Simulation");
+    const pdf = (await readFile(await file.path())).toString("ascii");
+    expect(pdf).toContain("U+0430");
+    expect(pdf).toMatch(/q 510 0 0 16 45 [0-9.]+ cm BI/);
     expect(errors).toEqual([]);
   });
 test("extension contract and clear", async ({ page }) => {
@@ -408,4 +415,32 @@ test("extension provider results and DNS policy are labeled separately", async (
     detail.locator("dl").first().getByText("pass", { exact: true }),
   ).toHaveCount(3);
   await expect(detail.locator("dl").last()).toContainText("published");
+});
+test("search scopes metrics and makes the scan list reachable", async ({
+  page,
+}) => {
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByPlaceholder("Search sender or subject").fill("Aadhaar");
+  await expect(page.locator(".metrics")).toContainText("48");
+  await expect(page.locator(".metrics")).not.toContainText("34.3");
+  await expect(page.locator(".dot")).toHaveCount(1);
+  await page
+    .getByPlaceholder("Search sender or subject")
+    .fill("no-such-record");
+  await expect(page.locator(".dot")).toHaveCount(0);
+  await page.getByText(/Clear filters/).click();
+  await page.getByRole("button", { name: /Review flagged/ }).click();
+  await expect(page.locator(".scan-row")).toHaveCount(4);
+});
+test("setup links to the official build and permissions", async ({ page }) => {
+  await page.goto("/?view=scorecard#help");
+  await expect(
+    page.getByRole("link", { name: "Download AEGIS.zip" }),
+  ).toHaveAttribute("href", /ARGUS\/releases\/latest\/download\/AEGIS.zip/, {
+    timeout: 3000,
+  });
+  await expect(
+    page.getByRole("link", { name: "Review permissions" }),
+  ).toBeVisible();
 });

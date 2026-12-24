@@ -9,49 +9,42 @@ const ATTACK_SCENARIOS = [
     body: "We detected unauthorized access attempts from a foreign IP address. You must verify your login credentials immediately to avoid account suspension: https://pаypal.com/restore-access",
     attackVector:
       "Unicode Cyrillic 'а' (U+0430) + Artificial Urgency + Credential Harvesting",
-    targetScore: 15,
     shields: [
       {
-        id: "M0",
         name: "Sender history",
         status: "FAILED",
         delta: "-0",
         note: "Unknown sender address (not in local contacts)",
       },
       {
-        id: "M1",
         name: "Mail authentication",
         status: "FAILED",
         delta: "-15",
         note: "SPF softfail and DMARC alignment failure",
       },
       {
-        id: "M2",
         name: "Domain registration",
         status: "FAILED",
         delta: "-20",
         note: "Domain registered 4 days ago on Namecheap",
       },
       {
-        id: "M3",
         name: "Lookalike characters",
         status: "INTERCEPTED",
         delta: "-25",
         note: "Detected Cyrillic 'а' (U+0430) masquerading as Latin 'a'",
       },
       {
-        id: "M4",
         name: "Language signals",
         status: "INTERCEPTED",
         delta: "-12",
         note: "High urgency cue score (24-hour suspension threat)",
       },
       {
-        id: "M5",
         name: "Requested action",
         status: "BLOCKED",
         delta: "QUARANTINE",
-        note: "Refused authorization for credential submission",
+        note: "Do not share credentials",
       },
     ],
     verdict: "QUARANTINE",
@@ -65,49 +58,42 @@ const ATTACK_SCENARIOS = [
     body: "Hi team, please find our updated bank account routing instructions for today's remittance. Our primary account is under statutory audit. Do not delay wire transfer.",
     attackVector:
       "Executive Display-Name Impersonation + Banking Account Diversion",
-    targetScore: 22,
     shields: [
       {
-        id: "M0",
         name: "Sender history",
         status: "FAILED",
         delta: "-0",
         note: "First-time observed address from external domain",
       },
       {
-        id: "M1",
         name: "Mail authentication",
         status: "FAILED",
         delta: "-25",
         note: "Display-name claimed CFO but Reply-To diverted externally",
       },
       {
-        id: "M2",
         name: "Domain registration",
         status: "FAILED",
         delta: "-15",
         note: "Newly observed domain registered 12 days ago",
       },
       {
-        id: "M3",
         name: "Lookalike characters",
         status: "PASSED",
         delta: "-0",
         note: "Clean ASCII characters",
       },
       {
-        id: "M4",
         name: "Language signals",
         status: "INTERCEPTED",
         delta: "-10",
         note: "High financial pressure and payment rerouting rhetoric",
       },
       {
-        id: "M5",
         name: "Requested action",
         status: "BLOCKED",
-        delta: "QUARANTINE",
-        note: "Financial wire change blocked without out-of-band identity confirmation",
+        delta: "-28",
+        note: "Payment change requires independent verification",
       },
     ],
     verdict: "QUARANTINE",
@@ -120,49 +106,42 @@ const ATTACK_SCENARIOS = [
     subject: "OVERDUE INVOICE INV-8890 - Legal Action Pending",
     body: "Please review the attached statement immediately to avoid legal summons and immediate penalty charges.",
     attackVector: "Decoy Double Extension (.pdf.exe) + Coercive Legal Language",
-    targetScore: 18,
     shields: [
       {
-        id: "M0",
         name: "Sender history",
         status: "FAILED",
         delta: "-0",
         note: "Unrecognized sender",
       },
       {
-        id: "M1",
         name: "Mail authentication",
         status: "FAILED",
         delta: "-20",
         note: "No SPF record published (Cloudflare DoH lookup)",
       },
       {
-        id: "M2",
         name: "Domain registration",
         status: "FAILED",
         delta: "-15",
         note: "Domain age 18 days",
       },
       {
-        id: "M3",
         name: "Lookalike characters",
         status: "PASSED",
         delta: "-0",
         note: "Clean ASCII",
       },
       {
-        id: "M4",
         name: "Attachment Scanner",
         status: "INTERCEPTED",
         delta: "-35",
         note: "Dangerous double-extension (.pdf.exe executable payload)",
       },
       {
-        id: "M5",
         name: "Requested action",
         status: "BLOCKED",
         delta: "QUARANTINE",
-        note: "Executable download quarantined before execution",
+        note: "Avoid opening this file. Only its name was checked.",
       },
     ],
     verdict: "QUARANTINE",
@@ -176,45 +155,38 @@ const ATTACK_SCENARIOS = [
     body: "Your team members have left feedback in the project document. Click below to view the latest revisions.",
     attackVector:
       "Benign Transactional Notification · Verified Cryptographic Identity",
-    targetScore: 100,
     shields: [
       {
-        id: "M0",
         name: "Sender history",
         status: "PASSED",
         delta: "+0",
         note: "Known trusted contact in local address history",
       },
       {
-        id: "M1",
         name: "Mail authentication",
         status: "PASSED",
         delta: "+0",
         note: "SPF pass, DKIM RSA-2048 valid, DMARC aligned",
       },
       {
-        id: "M2",
         name: "Domain registration",
         status: "PASSED",
         delta: "+0",
         note: "Established domain registered 10+ years ago",
       },
       {
-        id: "M3",
         name: "Lookalike characters",
         status: "PASSED",
         delta: "+0",
         note: "Standard Latin ASCII script",
       },
       {
-        id: "M4",
         name: "Language signals",
         status: "PASSED",
         delta: "+0",
         note: "Clean collaborative language tone",
       },
       {
-        id: "M5",
         name: "Requested action",
         status: "ALLOWED",
         delta: "ALLOWED",
@@ -322,7 +294,7 @@ export function ThreatDetonationChamber({ initial = 0 }) {
         </div>
         <div className="checks">
           <div className="flex justify-between items-center gap-3">
-            <h3>Scan breakdown</h3>
+            <h3>Sample deductions from 100</h3>
             <button className="text-action" onClick={() => play("scan")}>
               {done ? "Replay" : "Run simulation"} ↗
             </button>
@@ -362,7 +334,13 @@ export function ThreatDetonationChamber({ initial = 0 }) {
             {done ? (
               <>
                 <strong>
-                  {scenario.actionDecision} · Trust {scenario.targetScore}/100
+                  {scenario.actionDecision} · Trust{" "}
+                  {100 +
+                    scenario.shields.reduce(
+                      (v, d) => v + (Number(d.delta) || 0),
+                      0,
+                    )}
+                  /100
                 </strong>
                 <p>
                   {choice === "Proceed" && index !== 3

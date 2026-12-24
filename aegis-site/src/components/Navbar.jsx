@@ -17,7 +17,7 @@ export function Navbar({ activeView, setActiveView, theme, setTheme }) {
           className="brand flex items-center gap-2 font-bold tracking-wider mr-auto"
           onClick={() => go("home")}
         >
-          <img src="/logo.png" width="36" height="36" alt="" />
+          <img src="/mark.png" width="36" height="36" alt="" />
           A.E.G.I.S.
         </button>
         <nav
