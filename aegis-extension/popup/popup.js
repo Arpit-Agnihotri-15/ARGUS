@@ -534,8 +534,9 @@ function bindGuardianInteractions(result) {
 
 function renderResult(result) {
   currentResult = result;
-  const color = OUTCOME_COLORS[result.outcome] || "#8a93a3";
-  const label = OUTCOME_LABELS[result.outcome] || result.outcome;
+  const incompleteLowRisk = result.scanCoverage?.retryDomainChecks && result.outcome === "SAFE_INBOX";
+  const color = incompleteLowRisk ? OUTCOME_COLORS.WARNING_BANNER : OUTCOME_COLORS[result.outcome] || "#8a93a3";
+  const label = incompleteLowRisk ? "Checks incomplete" : OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
   const coverage = result.scanCoverage || {
     mode: result.senderAddressUnavailable ? "partial" : "full",
@@ -543,7 +544,9 @@ function renderResult(result) {
     unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
   };
   const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : coverage.mode === "trusted-message" ? "Trusted-message scan" : coverage.mode === "verified" ? "Verified Outlook scan" : "Full scan";
-  const statusMessage = result.senderAddressUnavailable
+  const statusMessage = coverage.retryDomainChecks
+    ? (v.message || "") + " Domain checks are incomplete. Rescan when connected."
+    : result.senderAddressUnavailable
     ? "Some identity evidence is unavailable in this view."
     : (v.message || "A.E.G.I.S. completed the available checks.");
 

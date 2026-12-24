@@ -300,6 +300,10 @@ export async function report(scans, batch = scans.length > 1) {
     note(
       "Higher trust indicates lower estimated risk. Findings may explain only part of the score.",
     );
+    if (e.retryDomainChecks)
+      note(
+        "Partial scan / Domain lookups incomplete. Rescan in the extension.",
+      );
     add(recommendation(e), { bold: true, height: 19 });
     section("Membrane analysis    /    " + e.findings.length + " findings");
     note(

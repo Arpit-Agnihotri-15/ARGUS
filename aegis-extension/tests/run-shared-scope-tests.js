@@ -55,3 +55,19 @@ workerContext.importScripts = (...relativePaths) => {
 };
 vm.runInContext(fs.readFileSync(path.join(projectRoot, "background.js"), "utf8"), workerContext, { filename: "background.js" });
 console.log("PASS  complete background service-worker registration simulation");
+
+const missing = {stats:{spfStatus:"unknown",dmarcStatus:"unknown",senderDomainAgeDays:null},
+ scanCoverage:{mode:"full",completed:["SPF/DMARC posture","Sender-domain age","Links"],unavailable:[]}}
+workerContext.reconcileDomainCoverage(missing,false)
+assert.equal(missing.scanCoverage.mode,"partial")
+assert.equal(missing.scanCoverage.unavailable.length,3)
+assert.equal(missing.scanCoverage.completed.join(","),"Links")
+const otp={stats:{spfStatus:"fail",dmarcStatus:"none",senderDomainAgeDays:null},
+ scanCoverage:{mode:"full",completed:[],unavailable:[]}}
+workerContext.reconcileDomainCoverage(otp,true)
+assert.equal(otp.scanCoverage.skipped.length,1)
+assert.equal(otp.scanCoverage.unavailable.length,0)
+assert(workerContext.cachedLookupExpired({ts:0,value:{}},60000))
+assert(!workerContext.cachedLookupExpired({ts:0,value:{}},59999))
+assert(!workerContext.cachedLookupExpired({ts:0,value:{dkimSpfPass:false,domainAgeDays:0,dmarc:{published:false}}},60000))
+console.log("PASS  domain coverage, optional OTP skip and bounded retry after lookup failure")

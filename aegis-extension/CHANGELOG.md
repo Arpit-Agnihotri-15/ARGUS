@@ -1,6 +1,11 @@
 # A.E.G.I.S. — Change Log
 
-## 1.43.4 validation candidate (unreleased)
+## 1.43.5 lookup coverage review (unreleased)
+
+- Mark incomplete sender-domain checks as partial and permit another lookup after one minute.
+- Compare paired studies and include uncertainty estimates. See VALIDATION.md for the simulated outage regression.
+
+## 1.43.4 validation baseline
 
 - Rebuild the vocabulary from the pinned release, discard unsupported additions and remove contradictory metrics.
 - Check both external dataset views against the packaged classifier on each build.

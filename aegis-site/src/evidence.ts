@@ -117,6 +117,7 @@ function normalize(value: unknown, address = "", demo = false) {
     provider: field(provider.provider) || field(stats.messageAuthProvider),
     authSource: field(provider.source) || field(stats.messageAuthSource),
     authReason: available === false ? field(provider.reason) : "",
+    retryDomainChecks: row(data.scanCoverage).retryDomainChecks === true,
     domainPolicy: {
       spf: field(stats.spfStatus),
       dkim: field(stats.dkimStatus),

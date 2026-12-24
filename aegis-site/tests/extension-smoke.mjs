@@ -35,39 +35,57 @@ try {
     if (!file.startsWith(dist)) return route.abort();
     return route.fulfill({ path: file });
   });
-  for (const provider of ["Gmail", "Outlook Web"]) {
-    const result = await worker.evaluate(async (provider) => {
-      const text = "Here are the notes from our team meeting.";
-      const aiClassification = await classifyEmailLanguage(text, text.length);
-      const scan = computeTrustScore({
-        contentText: text,
-        aiClassification,
-        messageAuthentication: {
-          available: true,
-          provider,
-          spf: "pass",
-          dkim: "pass",
-          dmarc: "pass",
-        },
-        domainAgeDays: 500,
-        dkimSpfPass: true,
-        dmarc: { published: true, policy: "reject" },
-      });
-      const lastScan = {
-        ...scan,
-        scanId: crypto.randomUUID(),
-        mailProvider: provider === "Gmail" ? "gmail" : "outlook",
-        email: "review@example.test",
-        subject: provider + " controlled case",
-        ts: Date.now(),
-      };
-      await chrome.storage.local.set({ lastScan });
-      return {
-        language: aiClassification.available,
-        version: chrome.runtime.getManifest().version,
-        id: chrome.runtime.id,
-      };
-    }, provider);
+  for (const [provider, outage] of [
+    ["Gmail", false],
+    ["Outlook Web", false],
+    ["Gmail", true],
+    ["Outlook Web", true],
+  ]) {
+    const result = await worker.evaluate(
+      async ([provider, outage]) => {
+        const text = "Here are the notes from our team meeting.";
+        const aiClassification = await classifyEmailLanguage(text, text.length);
+        const scan = computeTrustScore({
+          contentText: text,
+          aiClassification,
+          messageAuthentication: {
+            available: true,
+            provider,
+            spf: "pass",
+            dkim: "pass",
+            dmarc: "pass",
+          },
+          domainAgeDays: outage ? null : 500,
+          dkimSpfPass: outage ? null : true,
+          dmarc: outage ? null : { published: true, policy: "reject" },
+        });
+        scan.scanCoverage = {
+          mode: "full",
+          completed: [
+            "Message content",
+            "SPF/DMARC posture",
+            "Sender-domain age",
+          ],
+          unavailable: [],
+        };
+        reconcileDomainCoverage(scan, false);
+        const lastScan = {
+          ...scan,
+          scanId: crypto.randomUUID(),
+          mailProvider: provider === "Gmail" ? "gmail" : "outlook",
+          email: "review@example.test",
+          subject: provider + " controlled case",
+          ts: Date.now(),
+        };
+        await chrome.storage.local.set({ lastScan });
+        return {
+          language: aiClassification.available,
+          version: chrome.runtime.getManifest().version,
+          id: chrome.runtime.id,
+        };
+      },
+      [provider, outage],
+    );
     assert(result.language);
     const popup = await context.newPage();
     await popup.goto("chrome-extension://" + result.id + "/popup/popup.html");
@@ -79,6 +97,7 @@ try {
       provider === "Gmail" ? "gmail" : "outlook",
     );
     assert(report.scanId);
+    assert.equal(report.coverage.mode, outage ? "partial" : "full");
     assert.equal(report.version, result.version);
     assert.equal(report.statistics.messageDkimStatus, "pass");
     await popup.close();
@@ -87,6 +106,10 @@ try {
       .getByText(provider + " controlled case", { exact: true })
       .last()
       .click();
+    assert.equal(
+      await page.getByText(/Domain checks incomplete/).count(),
+      outage ? 1 : 0,
+    );
     await page.locator(".layers button").nth(1).click();
     const dialog = page.locator(".layer-detail");
     assert((await dialog.innerText()).includes(provider));
