@@ -61,3 +61,5 @@ for (const [probability, expected] of [
 console.log(
   "PASS  missing data, provider alignment, file counts, vocabulary abstention and language thresholds",
 );
+
+assert.doesNotMatch(score({}).verdict.title,/verified/i);

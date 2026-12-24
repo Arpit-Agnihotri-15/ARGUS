@@ -4,7 +4,7 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
-Version 1.43.1 continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
+The 1.43.4 validation candidate continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
 
 Web dashboard: https://argus-theta-three.vercel.app/
 
@@ -74,6 +74,8 @@ Opened email
 Email body text is analysed locally and is not uploaded to an A.E.G.I.S. server. Domain names are sent to Cloudflare DNS-over-HTTPS and RDAP services for public-record lookups. If the user explicitly connects a provider, selected metadata is requested directly from the Gmail API or Microsoft Graph; the body is outside the requested scope.
 
 Athena's common score and security explanations remain local. General questions use either a user-supplied Gemini key saved in the browser profile or, after a separately authenticated and rate-limited service is deployed, the managed A.E.G.I.S. gateway. Sanitized scan evidence is shared only when the user enables the separate consent toggle. Activating the gateway also requires adding its exact HTTPS origin to `manifest.json`; never place the provider key in extension source.
+
+See [the validation plan](VALIDATION.md) for progress, release criteria and the offline mailbox study.
 
 ## Local AI model
 

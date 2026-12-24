@@ -131,6 +131,7 @@ assert.equal(rows.length, 2000);
 const modelText = read("ai/aegis_phishing_model.json");
 const model = JSON.parse(modelText);
 const classifier = createAegisAiClassifier(model);
+const { computeTrustScore } = require("../lib/trustScore");
 const unique = new Map();
 const raw = rows.map((row) => {
   assert.equal(row.length, 2);
@@ -141,9 +142,18 @@ const raw = rows.map((row) => {
   );
   const key = canonicalText(text);
   assert(key);
+  const aiClassification = classifier.classify(text);
+  const textSignals = {
+    contentText: text,
+    dkimSpfPass: true,
+    domainAgeDays: 365,
+    dmarc: { published: true, policy: "reject" },
+  };
   const item = {
+    rules: computeTrustScore(textSignals).score,
+    withLanguage: computeTrustScore({ ...textSignals, aiClassification }).score,
     label: Number(type === "Phishing Email"),
-    probability: classifier.classify(text).probability,
+    probability: aiClassification.probability,
   };
   assert(Number.isFinite(item.probability));
   if (unique.has(key))
@@ -206,6 +216,38 @@ lines.push(
   "0.50 is informational. The language penalty starts at 0.75 and increases at 0.95. OTP suppression and other evidence affect the final score. Zero observed errors in one class do not guarantee zero future errors.",
   "",
 );
+lines.push(
+  "## Text-only scoring diagnostic",
+  "",
+  "All non-text signals are held neutral with an established domain, published DNS policy and no links, attachments or OTP exemption. This isolates how language affects warnings on this corpus. It cannot estimate inbox performance.",
+  "",
+  "Scope | Inputs | False warnings or worse | Missed phishing at warning threshold | Quarantines",
+  "---|---|---:|---:|---:",
+);
+result.textOnly = [];
+for (const samples of [raw, [...unique.values()]]) {
+  for (const input of ["rules", "withLanguage"]) {
+    const outcomes = samples.map((s) => ({
+      label: s.label,
+      probability: s[input] < 85 ? 1 : 0,
+    }));
+    const { falsePositive, falseNegative } = metrics(outcomes, 1);
+    const quarantines = samples.filter((s) => s[input] < 45).length;
+    result.textOnly.push({
+      samples: samples.length,
+      input,
+      falsePositive,
+      falseNegative,
+      quarantines,
+    });
+    lines.push(
+      [samples.length, input, falsePositive, falseNegative, quarantines].join(
+        " | ",
+      ),
+    );
+  }
+}
+lines.push("");
 const json =
   JSON.stringify(
     result,

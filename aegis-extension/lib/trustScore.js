@@ -202,8 +202,8 @@ function buildVerdict(outcome, summary, isKnownContact, nativeSpamFlag, isTruste
 
   if (outcome === "SAFE_INBOX") {
     return active.length === 0
-      ? { icon: "✅", title: "Verified sender", message: "No risk signals detected. Safe to engage normally." }
-      : { icon: "✅", title: "Mostly verified", message: `Minor notes found but nothing risky enough to flag (${active.join(", ")}).` };
+      ? { icon: "✅", title: "No warning triggered", message: "Available checks found no risk signals. Verify sensitive requests independently." }
+      : { icon: "✅", title: "Below warning threshold", message: `Review the available evidence (${active.join(", ")}) before acting on sensitive requests.` };
   }
 
   if (outcome === "WARNING_BANNER") {

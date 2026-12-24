@@ -14,3 +14,14 @@ Scope | Threshold | Accuracy | Precision | Recall | F1 | False alarms | Misses
 23 phishing + 77 safe | 0.95 | 92.00% | 100.00% | 65.22% | 78.95% | 0/77 | 8/23
 
 0.50 is informational. The language penalty starts at 0.75 and increases at 0.95. OTP suppression and other evidence affect the final score. Zero observed errors in one class do not guarantee zero future errors.
+
+## Text-only scoring diagnostic
+
+All non-text signals are held neutral with an established domain, published DNS policy and no links, attachments or OTP exemption. This isolates how language affects warnings on this corpus. It cannot estimate inbox performance.
+
+Scope | Inputs | False warnings or worse | Missed phishing at warning threshold | Quarantines
+---|---|---:|---:|---:
+2000 | rules | 0 | 803 | 0
+2000 | withLanguage | 0 | 710 | 0
+100 | rules | 0 | 17 | 0
+100 | withLanguage | 0 | 16 | 0

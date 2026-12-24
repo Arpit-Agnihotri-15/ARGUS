@@ -111,5 +111,35 @@
         "f1Phishing": 0.7894736842
       }
     }
-  }
+  },
+  "textOnly": [
+    {
+      "samples": 2000,
+      "input": "rules",
+      "falsePositive": 0,
+      "falseNegative": 803,
+      "quarantines": 0
+    },
+    {
+      "samples": 2000,
+      "input": "withLanguage",
+      "falsePositive": 0,
+      "falseNegative": 710,
+      "quarantines": 0
+    },
+    {
+      "samples": 100,
+      "input": "rules",
+      "falsePositive": 0,
+      "falseNegative": 17,
+      "quarantines": 0
+    },
+    {
+      "samples": 100,
+      "input": "withLanguage",
+      "falsePositive": 0,
+      "falseNegative": 16,
+      "quarantines": 0
+    }
+  ]
 }
