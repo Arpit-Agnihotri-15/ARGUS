@@ -35,16 +35,26 @@ try {
     if (!file.startsWith(dist)) return route.abort();
     return route.fulfill({ path: file });
   });
-  for (const [provider, outage] of [
+  for (const [provider, outage, review = false] of [
     ["Gmail", false],
     ["Outlook Web", false],
     ["Gmail", true],
     ["Outlook Web", true],
+    ["Gmail", true, true],
+    ["Outlook Web", true, true],
   ]) {
     const result = await worker.evaluate(
-      async ([provider, outage]) => {
+      async ([provider, outage, review]) => {
         const text = "Here are the notes from our team meeting.";
         const aiClassification = await classifyEmailLanguage(text, text.length);
+        if (review)
+          Object.assign(aiClassification, {
+            available: true,
+            probability: 0.96,
+            probabilityPercent: 96,
+            band: "high",
+            strongestSafeTerms: [],
+          });
         const scan = computeTrustScore({
           contentText: text,
           aiClassification,
@@ -84,7 +94,7 @@ try {
           id: chrome.runtime.id,
         };
       },
-      [provider, outage],
+      [provider, outage, review],
     );
     assert(result.language);
     const popup = await context.newPage();
@@ -97,6 +107,8 @@ try {
       provider === "Gmail" ? "gmail" : "outlook",
     );
     assert(report.scanId);
+    assert.equal(report.outcome, review ? "WARNING_BANNER" : "SAFE_INBOX");
+    assert.equal(report.statistics.domainReviewRequired, review);
     assert.equal(report.coverage.mode, outage ? "partial" : "full");
     assert.equal(report.version, result.version);
     assert.equal(report.statistics.messageDkimStatus, "pass");
@@ -110,6 +122,16 @@ try {
       await page.getByText(/Domain checks incomplete/).count(),
       outage ? 1 : 0,
     );
+    if (review) {
+      await page.getByText(/High-risk wording coincided/).waitFor();
+      await page.locator(".layers button").nth(3).click();
+      assert(
+        (await page.locator(".layer-detail").innerText()).includes(
+          "Review required",
+        ),
+      );
+      await page.keyboard.press("Escape");
+    }
     await page.locator(".layers button").nth(1).click();
     const dialog = page.locator(".layer-detail");
     assert((await dialog.innerText()).includes(provider));

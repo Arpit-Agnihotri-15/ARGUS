@@ -51,6 +51,9 @@ function aegisReportLines(report) {
   field("Outcome", report.outcome);
   field("Verdict", report.verdict?.title || report.verdict?.message);
   field("Coverage", report.coverage?.mode || "unknown");
+  if (report.coverage?.unavailable?.length) field("Unavailable checks",report.coverage.unavailable.join(", "));
+  if (report.coverage?.skipped?.length) field("Skipped checks",report.coverage.skipped.join(", "));
+  if (report.coverage?.retryDomainChecks) field("Follow-up","Rescan when domain lookups are available.");
   field("Scan duration", report.scanDurationMs == null ? null : `${report.scanDurationMs} ms`);
   section("MESSAGE IDENTITY");
   field("Sender", report.sender);
@@ -66,11 +69,12 @@ function aegisReportLines(report) {
   field("Provider DKIM result", stats.messageDkimStatus);
   field("Provider DMARC result", stats.messageDmarcStatus);
   field("Provider source", stats.messageAuthSource);
-  field("Domain age", stats.domainAgeDays == null ? null : `${stats.domainAgeDays} days`);
+  const age = stats.senderDomainAgeDays ?? stats.domainAgeDays;
+  field("Domain age", Number.isFinite(age) ? `${age} days` : null);
   section("LOCAL AI LANGUAGE ANALYSIS");
   const ai = report.aiClassification || {};
   field("Model available", ai.available === true ? "Yes" : "No");
-  field("Language-risk estimate", typeof ai.probabilityPercent === "number" ? `${ai.probabilityPercent}%` : null);
+  field("Language-risk estimate", ai.available === true && typeof ai.probabilityPercent === "number" ? `${ai.probabilityPercent}%` : null);
   field("Risk band", ai.band);
   field("Strongest phishing-language features", (ai.strongestPhishingTerms || []).slice(0, 5).map(item => item.term).join(", ") || null);
   add("The model is a local supporting linguistic signal, not proof of fraud or actor attribution. It cannot quarantine a message by itself.");

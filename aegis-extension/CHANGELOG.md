@@ -2,6 +2,8 @@
 
 ## 1.43.5 lookup coverage review (unreleased)
 
+- Request review for very high wording risk when both SPF policy and domain age are unavailable. Explain the warning in the dashboard.
+- Report the recorded sender age and unavailable checks in PDFs and suppress unavailable language scores.
 - Mark incomplete sender-domain checks as partial and permit another lookup after one minute.
 - Compare paired studies and include uncertainty estimates. See VALIDATION.md for the simulated outage regression.
 

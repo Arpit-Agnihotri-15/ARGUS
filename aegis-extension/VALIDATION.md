@@ -4,9 +4,19 @@
 
 ## Scoring comparison
 
-Run `node tools/paired-scoring.js` in a full checkout. [Paired outcomes](ai/paired-scoring.json) compare the released 1.43.3 classifier and scoring code to the current implementation on the same 77 legitimate and 23 phishing templates. The four metadata conditions are deliberately simulated. There is no real mailbox, URL, attachment or OTP evidence here.
+Run `node tools/paired-scoring.js` in a full checkout. [Paired outcomes](ai/paired-scoring.json) compare the released 1.43.3 and 1.43.4 classifiers and scoring code to the current implementation on the same 77 legitimate and 23 phishing templates. The four metadata conditions are deliberately simulated. There is no real mailbox, URL, attachment or OTP evidence here.
 
-When all three domain lookups are unavailable and the provider reports DMARC pass, the warning threshold produced 20 fewer false positives and 14 additional false negatives. The other three conditions showed no changes in aggregate decisions. The test illustrates a trade-off, not a production error rate. A DMARC pass can coexist with malicious intent. Keep the case open until evaluated on independent messages with realistic metadata. The follow-up flags incomplete coverage and shortens the cache lifetime for failed lookups. It does not change score thresholds.
+With all three domain lookups unavailable and provider DMARC passing, the warning results were
+
+| Version | False warnings / 77 | Misses / 23 |
+| --- | ---: | ---: |
+| 1.43.3 | 20 | 2 |
+| 1.43.4 | 0 | 16 |
+| 1.43.5 candidate | 0 | 7 |
+
+The candidate recovered nine warnings without changing any quarantine decisions. Twelve additional handcrafted benign notifications also stayed below the warning risk level. The templates informed the rule, so these results are diagnostic. Independent mailbox validation is still outstanding.
+
+Other simulations were unchanged from 1.43.4. Normal metadata left 16 misses. During the outage with no provider result, 20 legitimate templates warned and two phishing templates were missed. Forcing provider failure on every template warned on all 100. These artificial metadata combinations cannot establish deployment accuracy.
 
 ## Compare two locked runs
 

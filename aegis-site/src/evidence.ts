@@ -117,6 +117,7 @@ function normalize(value: unknown, address = "", demo = false) {
     provider: field(provider.provider) || field(stats.messageAuthProvider),
     authSource: field(provider.source) || field(stats.messageAuthSource),
     authReason: available === false ? field(provider.reason) : "",
+    domainReviewRequired: stats.domainReviewRequired === true,
     retryDomainChecks: row(data.scanCoverage).retryDomainChecks === true,
     domainPolicy: {
       spf: field(stats.spfStatus),
@@ -282,21 +283,25 @@ export function analysis(e: Scan["evidence"]) {
   e.findings.forEach(({ category, label }, index) => {
     const explicit = /^M([0-5])\b/i.exec(category);
     const i =
-      category === "sender" &&
-      /^Sender domain (registered|is (a likely typosquat|relatively new)|embeds)/i.test(
-        label,
-      )
-        ? 2
-        : category === "platform" &&
-            /^(Sender is trusted|This specific Outlook message was trusted)/.test(
+      category === "platform" &&
+      e.domainReviewRequired &&
+      label.startsWith("Review required: high wording risk")
+        ? 3
+        : category === "sender" &&
+            /^Sender domain (registered|is (a likely typosquat|relatively new)|embeds)/i.test(
               label,
             )
-          ? 0
-          : explicit
-            ? Number(explicit[1])
-            : stages.findIndex((row) =>
-                row.slice(2).includes(category.toLowerCase()),
-              );
+          ? 2
+          : category === "platform" &&
+              /^(Sender is trusted|This specific Outlook message was trusted)/.test(
+                label,
+              )
+            ? 0
+            : explicit
+              ? Number(explicit[1])
+              : stages.findIndex((row) =>
+                  row.slice(2).includes(category.toLowerCase()),
+                );
     groups[i < 0 ? 6 : i].indexes.push(index);
   });
   return groups.filter((g) => g.id !== "Other" || g.indexes.length);
@@ -304,6 +309,8 @@ export function analysis(e: Scan["evidence"]) {
 export function recommendation(e: Scan["evidence"]) {
   if (e.outcome === "QUARANTINE" || /block|deny|denied/i.test(e.decision))
     return "Leave links and attachments unopened. Ask your security team to review the message.";
+  if (e.domainReviewRequired)
+    return "High-risk wording coincided with incomplete domain checks. Verify the request through a known channel before acting.";
   if (e.outcome === "WARNING_BANNER" || /verify/i.test(e.decision))
     return "Pause before acting. Confirm the request through a contact method you already trust.";
   if (e.decision === "UNKNOWN")
