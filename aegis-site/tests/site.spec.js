@@ -422,3 +422,8 @@ await page.getByText(/Clear filters/).click()
 await page.getByRole('button',{name:/Review flagged/}).click()
 await expect(page.locator('.scan-row')).toHaveCount(4)
 })
+test("setup links to the official build and permissions",async({page})=>{
+await page.goto('/?view=scorecard#help')
+await expect(page.getByRole('link',{name:'Download AEGIS.zip'})).toHaveAttribute('href',/ARGUS\/releases\/latest\/download\/AEGIS.zip/,{timeout:3000})
+await expect(page.getByRole('link',{name:'Review permissions'})).toBeVisible()
+})
