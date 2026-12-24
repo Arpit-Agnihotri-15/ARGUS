@@ -1,6 +1,6 @@
 import { Explore } from "./Explore";
 import { SectionMotion } from "./SectionMotion";
-import { useState, useEffect } from "react";
+import { useState, useEffect,useRef } from "react";
 import { examples,study } from "../demo.js";
 import { labels, readScans, merge } from "../evidence.ts";
 import { Investigation, ExportButton } from "./Investigation";
@@ -14,7 +14,13 @@ const extended=merge([],study.flatMap(lastScan=>readScans({lastScan},true)));fun
   const [sort, order] = useState("Newest");
   const [term, search] = useState("");
   const [collapsed, collapse] = useState(false);
-  const [selected, select] = useState(null);
+  const [selected, setSelected] = useState(null);
+const trigger=useRef(null);
+function select(next){
+if(!selected&&next)trigger.current=document.activeElement;
+setSelected(next);
+if(!next)requestAnimationFrame(()=>trigger.current?.focus())
+}
   const visible = scans.filter(
     ({ evidence: e }) =>
       matches(e, filter) &&
@@ -68,7 +74,7 @@ const extended=merge([],study.flatMap(lastScan=>readScans({lastScan},true)));fun
     <>
       {selected && (
         <Investigation
-          key={selected.key}
+          key={selected.key+selected.evidence.scanId}
           position={position}
           total={visible.length}
           move={(i) => select(visible[i])}

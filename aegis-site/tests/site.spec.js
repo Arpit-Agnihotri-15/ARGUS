@@ -485,3 +485,18 @@ test("phone heatmap fits and printable report keeps original Unicode", async ({
   await expect(tab.locator("body")).toContainText("pаypal-security.com");
   await expect(tab.locator("article")).toHaveCount(6);
 });
+test("restore tool and investigation focus",async({page})=>{
+await page.goto("/")
+await page.getByRole("button",{name:"Technology",exact:true}).click()
+const profiles=page.getByRole("button",{name:"Sensitivity",exact:true})
+await profiles.click()
+await page.reload()
+await expect(profiles).toHaveAttribute("aria-pressed","true",{timeout:2000})
+await page.goto("/?view=dashboard")
+await page.getByText("Explore demo").click()
+await page.getByText("Explore 84 fictional messages").click()
+const row=page.locator(".scan-row").first()
+await row.click()
+await page.keyboard.press("Escape")
+await expect(row).toBeFocused()
+})
