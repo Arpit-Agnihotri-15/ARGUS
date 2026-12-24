@@ -27,7 +27,7 @@ function normalize(value: unknown, address = "", demo = false) {
       .map(field)
       .filter(Boolean);
     return (
-      values.find((v) => !/^(unknown|unavailable)$/i.test(v)) || values[0] || ""
+      values.find((v) => !/^(unknown|unavailable)$/i.test(v)) || ""
     );
   }
   const count = (n: unknown) =>
@@ -405,13 +405,13 @@ export function overview(scans: Scan[]) {
     ),
   };
 }
-function record({ evidence: e }: Scan) {
+function record({ evidence: e,history=[] }: Scan) {
   return {
     schema: "aegis.scan.v2",
     ...e,
     scoreExplanation: explain(e),
     evidenceSources: origins(e),
-    trustScale: { min: 0, max: 100, higher: "more trust" },
+    previousScans:history.map(({scanId,timestamp,score,outcome})=>({scanId,timestamp,score,outcome})),trustScale: { min: 0, max: 100, higher: "more trust" },
     normalization: {
       maxFieldLength: 512,
       maxFindings: 100,

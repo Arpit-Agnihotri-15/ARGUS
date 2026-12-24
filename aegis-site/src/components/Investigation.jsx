@@ -285,6 +285,7 @@ export function Investigation({ latest,refresh,scan, onBack, position, total, mo
           <details className="audit-note">
             <summary>Score calculation and evidence sources</summary>
             <p>{explain(e).text}</p>
+{e.findings.map((f,i)=><div key={i}><span>{f.label} · {f.delta??"—"} pts</span><meter aria-label={f.label} min={0} max={100} value={Math.max(0,Math.min(100,100+e.findings.slice(0,i+1).reduce((a,v)=>a+(v.delta??0),0)))}/></div>)}
             <p>{origins(e).join(" · ")}</p>
             {e.skippedChecks.length > 0 && (
               <p>Skipped · {e.skippedChecks.join(", ")}</p>
@@ -295,7 +296,8 @@ export function Investigation({ latest,refresh,scan, onBack, position, total, mo
               </p>
             ))}
           </details>
-          <Membranes evidence={e} hash={hash} />
+          {scan.history?.length>0&&<details className="audit-note"><summary>Compare scans · {scan.history.length} earlier</summary>{[e,...scan.history].map((v,i)=><p key={v.scanId}>{i?"Earlier":"Current snapshot"} · {v.timestamp} · {labels[v.outcome]} · {v.score??"—"}/100 · {v.findings.length} findings · {v.scanId}</p>)}</details>}
+<Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>
             <p className="caption">
