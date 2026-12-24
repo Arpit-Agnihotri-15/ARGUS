@@ -7,6 +7,18 @@ const version = require("../manifest.json").version;
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const ratio = (n, d) => (d ? +(n / d).toFixed(4) : null);
 const providers = ["gmail", "outlook"];
+// Two-sided Wilson score interval for independent binary observations.
+function interval(hits, total) {
+  if (!total) return null;
+  const z = 1.959963984540054,
+    p = hits / total,
+    k = (z * z) / total;
+  const center = (p + k / 2) / (1 + k);
+  const radius = (z * Math.sqrt((p * (1 - p) + k / 4) / total)) / (1 + k);
+  return [Math.max(0, center - radius), Math.min(1, center + radius)].map((n) =>
+    Number(n.toFixed(6)),
+  );
+}
 function metrics(rows, predict) {
   let tp = 0,
     fp = 0,
@@ -37,6 +49,11 @@ function metrics(rows, predict) {
     recall: ratio(tp, tp + fn),
     falsePositiveRate: ratio(fp, fp + tn),
     f1: ratio(2 * tp, 2 * tp + fp + fn),
+    wilson95: {
+      precision: interval(tp, tp + fp),
+      recall: interval(tp, tp + fn),
+      falsePositiveRate: interval(fp, fp + tn),
+    },
     falseAlarms,
     misses,
   };
@@ -52,6 +69,7 @@ function summary(rows) {
   const evaluated = rows.filter((r) => r.hasLanguage);
   return {
     scans: rows.length,
+    explicitGaps: rows.filter((r) => r.hasGaps).map((r) => r.id),
     partialOrOtherCoverage: partial.map((r) => r.id),
     timed: times.length,
     p95ReportedMs: times[Math.ceil(times.length * 0.95) - 1] ?? null,
@@ -79,7 +97,7 @@ function plan(cases) {
   }
   return cases.map(({ id, provider, label }) => ({ id, provider, label }));
 }
-function study(cases, folder) {
+function study(cases, folder, expectedVersion = version) {
   const missing = [],
     rows = [],
     seen = new Set(),
@@ -105,7 +123,7 @@ function study(cases, folder) {
       scanDurationMs: ms,
     } = report;
     assert(
-      product === "A.E.G.I.S." && build === version,
+      product === "A.E.G.I.S." && build === expectedVersion,
       c.id + " wrong product/version",
     );
     assert(
@@ -141,11 +159,14 @@ function study(cases, folder) {
       outcome,
       ms,
       mode: report.coverage?.mode,
+      hasGaps:
+        Array.isArray(report.coverage?.unavailable) &&
+        report.coverage.unavailable.length > 0,
       hasLanguage: report.aiClassification?.available === true,
     });
   }
   return {
-    version,
+    version: expectedVersion,
     planned: cases.length,
     missing,
     complete: missing.length === 0,
@@ -155,12 +176,50 @@ function study(cases, folder) {
     ),
   };
 }
-module.exports = { study, metrics, plan };
-if (require.main === module) {
-  const [cmd, dir] = process.argv.slice(2);
+function changes(before, after) {
+  const prior = new Set(before),
+    next = new Set(after);
+  return {
+    resolved: before.filter((id) => !next.has(id)),
+    introduced: after.filter((id) => !prior.has(id)),
+    persistent: before.filter((id) => next.has(id)),
+  };
+}
+function compare(cases, baselineDir, baselineVersion, candidateDir) {
   assert(
-    dir && ["init", "lock", "report"].includes(cmd),
-    "Expected init, lock or report and a local study directory",
+    /^\d+\.\d+\.\d+$/.test(baselineVersion) && baselineVersion !== version,
+    "Specify a distinct baseline version",
+  );
+  const baseline = study(cases, baselineDir, baselineVersion);
+  const candidate = study(cases, candidateDir);
+  assert(
+    baseline.complete && candidate.complete,
+    "Both runs must include every planned ID",
+  );
+  const paired = {};
+  for (const provider of ["all", ...providers]) {
+    const before = baseline[provider],
+      after = candidate[provider];
+    paired[provider] = {
+      coverageGaps: changes(before.explicitGaps, after.explicitGaps),
+    };
+    for (const mode of ["warningOrQuarantine", "quarantineOnly"]) {
+      paired[provider][mode] = Object.fromEntries(
+        ["falseAlarms", "misses"].map((kind) => [
+          kind,
+          changes(before[mode][kind], after[mode][kind]),
+        ]),
+      );
+    }
+  }
+  return { baseline, candidate, paired };
+}
+module.exports = { study, metrics, plan, compare, interval };
+if (require.main === module) {
+  const [cmd, dir, baselineVersion, baselineDir] = process.argv.slice(2);
+  assert(
+    dir && ["init", "lock", "report", "compare"].includes(cmd),
+    "Expected init, lock, report or compare and a local study directory",
   );
   const file = (name) => path.join(dir, name);
   const create = (name, data) =>
@@ -213,6 +272,40 @@ if (require.main === module) {
         fingerprint,
         "Labels or version changed after lock",
       );
+      if (cmd === "compare") {
+        assert(
+          baselineDir,
+          "Supply the baseline version and locked study directory",
+        );
+        const original = plan(
+          JSON.parse(
+            fs.readFileSync(path.join(baselineDir, "labels.json"), "utf8"),
+          ),
+        );
+        assert.deepEqual(
+          original,
+          cases,
+          "Both plans must have identical ordered IDs, providers and labels",
+        );
+        assert.equal(
+          fs.readFileSync(path.join(baselineDir, "plan.sha256"), "utf8"),
+          hash(JSON.stringify({ version: baselineVersion, cases: original })),
+          "Baseline lock mismatch",
+        );
+        console.log(
+          JSON.stringify(
+            compare(
+              cases,
+              path.join(baselineDir, "exports"),
+              baselineVersion,
+              file("exports"),
+            ),
+            null,
+            2,
+          ),
+        );
+        return;
+      }
       const result = study(cases, file("exports"));
       console.log(JSON.stringify(result, null, 2));
       if (!result.complete) process.exitCode = 2;

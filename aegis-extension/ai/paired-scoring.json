@@ -1,0 +1,87 @@
+{
+  "baseline": "3d117f0ef419516a0e2c07f81abc808c86cc06ee",
+  "candidate": "1.43.5",
+  "scope": "100 distinct templates, simulated metadata, no provider integration",
+  "results": [
+    {
+      "scenario": "normal",
+      "threshold": 85,
+      "oldFP": 0,
+      "newFP": 0,
+      "oldFN": 16,
+      "newFN": 16,
+      "resolved": 0,
+      "introduced": 0
+    },
+    {
+      "scenario": "normal",
+      "threshold": 45,
+      "oldFP": 0,
+      "newFP": 0,
+      "oldFN": 23,
+      "newFN": 23,
+      "resolved": 0,
+      "introduced": 0
+    },
+    {
+      "scenario": "outage",
+      "threshold": 85,
+      "oldFP": 20,
+      "newFP": 20,
+      "oldFN": 2,
+      "newFN": 2,
+      "resolved": 0,
+      "introduced": 0
+    },
+    {
+      "scenario": "outage",
+      "threshold": 45,
+      "oldFP": 0,
+      "newFP": 0,
+      "oldFN": 17,
+      "newFN": 17,
+      "resolved": 0,
+      "introduced": 0
+    },
+    {
+      "scenario": "alignedOutage",
+      "threshold": 85,
+      "oldFP": 20,
+      "newFP": 0,
+      "oldFN": 2,
+      "newFN": 16,
+      "resolved": 20,
+      "introduced": 14
+    },
+    {
+      "scenario": "alignedOutage",
+      "threshold": 45,
+      "oldFP": 0,
+      "newFP": 0,
+      "oldFN": 17,
+      "newFN": 23,
+      "resolved": 0,
+      "introduced": 6
+    },
+    {
+      "scenario": "failedOutage",
+      "threshold": 85,
+      "oldFP": 77,
+      "newFP": 77,
+      "oldFN": 0,
+      "newFN": 0,
+      "resolved": 0,
+      "introduced": 0
+    },
+    {
+      "scenario": "failedOutage",
+      "threshold": 45,
+      "oldFP": 0,
+      "newFP": 0,
+      "oldFN": 15,
+      "newFN": 15,
+      "resolved": 0,
+      "introduced": 0
+    }
+  ]
+}
