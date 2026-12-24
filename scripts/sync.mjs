@@ -18,14 +18,18 @@ function cleanMain() {
     !['MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer'].some(p=>fs.existsSync(join(state,p)))
 }
 function sync() {
-  if (!cleanMain()) return log('Skipped: requires clean main')
+  const updateCheckout = cleanMain()
   git('fetch','--no-tags','origin','refs/heads/main:refs/remotes/origin/main')
   const target = git('rev-parse','origin/main')
-  git('merge-base','--is-ancestor','HEAD',target)
-  if (!cleanMain()) return log('Skipped: checkout changed during fetch')
-  if (target !== git('rev-parse','HEAD'))
-    git('merge','--ff-only','--no-overwrite-ignore',target)
-  if (git('rev-parse','HEAD') !== target || !cleanMain()) throw Error('Checkout changed')
+  if (updateCheckout && cleanMain()) {
+    git('merge-base','--is-ancestor','HEAD',target)
+    if (target !== git('rev-parse','HEAD'))
+      git('merge','--ff-only','--no-overwrite-ignore',target)
+    if (git('rev-parse','HEAD') !== target || !cleanMain()) throw Error('Checkout changed')
+  } else {
+    log('Archive only: leaving checkout unchanged on '+(git('branch','--show-current') || 'detached HEAD'))
+  }
+  if (git('ls-tree',target,'--','aegis-docs')) throw Error('Remote tracks private directory')
   git('check-ignore','--',index)
   if (git('ls-files','aegis-docs')) throw Error('Private directory must be untracked')
   fs.mkdirSync(archive,{recursive:true})
@@ -69,7 +73,7 @@ function sync() {
       log('Archived '+folder)
     } finally { fs.rmSync(temp,{recursive:true,force:true}) }
   }
-  log('Synced '+target)
+  log('Archive current through origin/main '+target)
 }
 try {
   fs.mkdirSync(lock)

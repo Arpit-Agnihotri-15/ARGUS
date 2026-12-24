@@ -572,6 +572,23 @@ function computeTrustScore(signals) {
   }
   score = Math.max(0, Math.min(100, score));
 
+  // A provider pass authenticates the sending domain. It does not replace
+  // missing domain history. Never stack this review ceiling on a warning.
+  const needsDomainReview = score >= 85 && !signals.isKnownContact &&
+    !signals.isTrustedMessage && !signals.senderAddressUnavailable &&
+    !signals.isLikelyOtp && !signals.provisional &&
+    signals.dkimSpfPass === null && signals.domainAgeDays === null &&
+    ai?.available === true && Number.isFinite(ai.probability) &&
+    ai.probability >= 0.95 && ai.probability <= 1;
+  if (needsDomainReview) {
+    summary.platform.push({
+      label: "Review required: high wording risk with SPF lookup and domain age unavailable",
+      delta: 84 - score
+    });
+    score = 84;
+  }
+  stats.domainReviewRequired = needsDomainReview;
+
   // Tightened in v0.18.1: SAFE_INBOX now requires >=85 (was >=80) and
   // QUARANTINE now triggers at <45 (was <40) — see the changelog note at
   // the top of this file.
@@ -585,7 +602,11 @@ function computeTrustScore(signals) {
   const breakdown = [...summary.sender, ...summary.content, ...summary.ai, ...summary.links, ...summary.attachments, ...summary.platform];
   if (breakdown.length === 0) breakdown.push({ label: "No risk signals detected on first-time sender", delta: 0 });
 
-  const verdict = buildVerdict(outcome, summary, signals.isKnownContact, false, signals.isTrustedMessage);
+  const verdict = needsDomainReview ? {
+    icon: "⚠️",
+    title: "Review before acting",
+    message: "High-risk wording was detected while domain checks were incomplete. Confirm sensitive requests through a known contact."
+  } : buildVerdict(outcome, summary, signals.isKnownContact, false, signals.isTrustedMessage);
 
   return {
     score, outcome, breakdown, summary, verdict, stats,

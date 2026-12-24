@@ -10,3 +10,12 @@ assert.equal(Buffer.from(bytes).subarray(0, 8).toString(), "%PDF-1.4");
 assert(Buffer.from(bytes).includes(Buffer.from("AEGIS-TEST-001")));
 console.log(output);
 fs.unlinkSync(output);
+
+const partial=Buffer.from(createAegisPdfBytes({
+ coverage:{mode:"partial",unavailable:["SPF posture"],retryDomainChecks:true},
+ statistics:{senderDomainAgeDays:0},aiClassification:{available:false,probabilityPercent:99}
+})).toString("ascii");
+assert.match(partial,/Domain age: 0 days/)
+assert.match(partial,/Unavailable checks: SPF posture/)
+assert.match(partial,/Rescan when domain lookups/)
+assert.doesNotMatch(partial,/99%/)

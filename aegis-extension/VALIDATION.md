@@ -1,4 +1,32 @@
-# Validation baseline for 1.43.4
+# Validation follow-up for 1.43.5
+
+**Hold for review.** The historical 1.43.4 baseline was released. The follow-up is local. The initial 100-slot study folder belongs to 1.43.4. Use a separate folder for each version.
+
+## Scoring comparison
+
+Run `node tools/paired-scoring.js` in a full checkout. [Paired outcomes](ai/paired-scoring.json) compare the released 1.43.3 and 1.43.4 classifiers and scoring code to the current implementation on the same 77 legitimate and 23 phishing templates. The four metadata conditions are deliberately simulated. There is no real mailbox, URL, attachment or OTP evidence here.
+
+With all three domain lookups unavailable and provider DMARC passing, the warning results were
+
+| Version | False warnings / 77 | Misses / 23 |
+| --- | ---: | ---: |
+| 1.43.3 | 20 | 2 |
+| 1.43.4 | 0 | 16 |
+| 1.43.5 candidate | 0 | 7 |
+
+The candidate recovered nine warnings without changing any quarantine decisions. Twelve additional handcrafted benign notifications also stayed below the warning risk level. The templates informed the rule, so these results are diagnostic. Independent mailbox validation is still outstanding.
+
+Other simulations were unchanged from 1.43.4. Normal metadata left 16 misses. During the outage with no provider result, 20 legitimate templates warned and two phishing templates were missed. Forcing provider failure on every template warned on all 100. These artificial metadata combinations cannot establish deployment accuracy.
+
+## Compare two locked runs
+
+Prepare each directory using the matching extension version's study tool. Copy the unchanged baseline labels.json into the second initialized folder before locking and use exactly the same messages and providers. Keep the two export sets separate. Both sets must include the scan IDs and provider fields introduced in 1.43.4. A blind reviewer must confirm the ID-to-message mapping. The tool checks matching plans, not message content.
+
+    node tools/mailbox-study.js compare CANDIDATE_DIR 1.43.4 BASELINE_DIR
+
+Each threshold reports introduced, resolved and persistent errors. A new export of the same case cannot replace an independent observation. Wilson 95% intervals assume independent cases. Repeated templates, selected samples and imbalanced classes limit interpretation. Zero false quarantines in 50 legitimate trials still gives a 7.13% upper limit. At least 381 independent legitimate trials with zero errors are needed to bring that particular two-sided upper bound below 1%.
+
+## Current status
 
 This is a local candidate. New feature development is paused. The acceptance criteria below are engineering proposals, not measured production guarantees.
 
@@ -35,7 +63,7 @@ Use only consented, pre-labeled messages from a controlled study. Keep private e
 
 From aegis-extension in PowerShell:
 
-    $study = Join-Path $env:LOCALAPPDATA "AEGIS-Study-1.43.4"
+    $study = Join-Path $env:LOCALAPPDATA "AEGIS-Study-1.43.5"
     node tools/mailbox-study.js init $study
 
 This creates 100 empty slots, 25 per label per provider. No observations are generated. A coordinator should link each random ID to a distinct pre-labeled case in a separate private register. Edit labels.json before locking. Record browser, provider, language, scenario, expected decision, label source and independent reviewer. Keep repeated templates and threads together. Separate controlled dummy runs from observational mail. Do not use the extension prediction to choose a label.

@@ -152,6 +152,12 @@ export function Investigation({ scan, onBack, position, total, move }) {
             </p>
           </div>
           <p className="font-medium">{recommendation(e)}</p>
+          {e.retryDomainChecks && (
+            <p className="text-amber text-sm">
+              Partial scan · Domain checks incomplete. Use Rescan in the
+              extension.
+            </p>
+          )}
           <Membranes evidence={e} hash={hash} />
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">Reported findings</h2>

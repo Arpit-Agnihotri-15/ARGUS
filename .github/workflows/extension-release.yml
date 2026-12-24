@@ -27,6 +27,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: node scripts/release-version.mjs "$BEFORE" >> "$GITHUB_OUTPUT"
       - run: node aegis-extension/tools/rebuild-model.js
+      - run: node aegis-extension/tools/paired-scoring.js
       - run: node aegis-extension/tests/run-tests.js
       - run: node scripts/package.mjs "$TAG"
         env:

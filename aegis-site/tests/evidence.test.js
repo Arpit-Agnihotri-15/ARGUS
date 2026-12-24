@@ -196,3 +196,16 @@ test("multi-action scans retain individual decisions and match the summary to it
   assert.match(pdf, /Call supplier/);
   assert.match(pdf, /"Read" \/ "ALLOWED"/);
 });
+
+test("incomplete domain lookups remain visible in normalized and PDF evidence", async () => {
+  const s = scan({
+    score: 100,
+    outcome: "SAFE_INBOX",
+    scanCoverage: { retryDomainChecks: true },
+  });
+  assert.equal(JSON.parse(serialize(s)).retryDomainChecks, true);
+  assert.match(
+    new TextDecoder().decode(await report([s])),
+    /Domain lookups incomplete/,
+  );
+});

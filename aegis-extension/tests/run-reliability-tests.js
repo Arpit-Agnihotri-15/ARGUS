@@ -62,4 +62,76 @@ console.log(
   "PASS  missing data, provider alignment, file counts, vocabulary abstention and language thresholds",
 );
 
-assert.doesNotMatch(score({}).verdict.title,/verified/i);
+assert.doesNotMatch(score({}).verdict.title, /verified/i);
+
+// Missing lookups are not proof of fraud. Ask for review only when there is
+// a separate strong signal, and never upgrade an existing warning to quarantine.
+const unavailable = {
+  domainAgeDays: null,
+  dkimSpfPass: null,
+  dmarc: null,
+  messageAuthentication: pass,
+};
+const high = { available: true, probability: 0.97, band: "high" };
+const review = score({ ...unavailable, aiClassification: high });
+assert.equal(review.outcome, "WARNING_BANNER");
+assert.equal(review.score, 84);
+assert.equal(review.stats.messageDmarcStatus, "pass");
+assert.equal(review.summary.sender.length, 0);
+assert.equal(
+  review.breakdown.reduce((n, f) => n + (f.delta ?? 0), 100),
+  review.score,
+);
+assert.match(review.verdict.message, /domain/i);
+for (const overrides of [
+  { isLikelyOtp: true },
+  { isKnownContact: true },
+  { provisional: true },
+  { domainAgeDays: 0, isKnownContact: true },
+  { dkimSpfPass: true },
+  { domainAgeDays: 500 },
+  { aiClassification: { ...high, available: false } },
+  { aiClassification: { ...high, probability: 0.94, band: "suspicious" } },
+]) {
+  assert.equal(
+    score({ ...unavailable, aiClassification: high, ...overrides }).outcome,
+    "SAFE_INBOX",
+  );
+}
+assert.equal(
+  score({
+    ...unavailable,
+    aiClassification: high,
+    attachmentSignals: analyzeAttachments([{ name: "report.pdf.exe" }]),
+  }).outcome,
+  "QUARANTINE",
+);
+console.log(
+  "PASS  high wording risk under incomplete coverage, with OTP and partial-lookup controls",
+);
+
+// Controlled legitimate examples, intentionally outside the evaluation CSV.
+for (const contentText of [
+  "We updated our privacy policy. No action is needed.",
+  "A new sign-in was detected on your account. You can review this event in account settings.",
+  "Your password was changed successfully. If you made this change you can ignore this email.",
+  "The invoice for this month is available in the billing portal.",
+  "Your application was received. We will contact you next week.",
+  "Your order has shipped. Delivery is expected on Friday.",
+  "Your subscription has been renewed. Your receipt is attached.",
+  "The meeting has been moved to next week.",
+  "Your verification code is 123456. Do not share it with anyone.",
+  "Please review the quarterly financial report before the meeting.",
+  "Your bank statement is available in the mobile app.",
+  "Your security settings were updated. No action required.",
+]) {
+  const r = score({
+    ...unavailable,
+    contentText,
+    aiClassification: classifier.classify(contentText),
+  });
+  assert.equal(r.outcome, "SAFE_INBOX", contentText);
+}
+console.log(
+  "PASS  12 benign notification controls under simulated lookup loss",
+);

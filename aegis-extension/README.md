@@ -4,7 +4,7 @@
 
 A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-risk analysis directly inside Gmail and Outlook Web. It evaluates sender-domain posture, domain age, visual impersonation, social-engineering language, links and attachment filenames, then displays a 0–100 trust score and an actionable warning.
 
-The 1.43.4 validation candidate continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
+The 1.43.5 validation candidate continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
 
 Web dashboard: https://argus-theta-three.vercel.app/
 

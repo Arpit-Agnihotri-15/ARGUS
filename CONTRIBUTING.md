@@ -59,7 +59,7 @@ Get-Content .git\argus-sync.log -Tail 10
 
 **ARGUS main sync** runs silently every 15 minutes while signed in. Windows Script Host (wscript.exe) must be enabled. For existing installations, rerun setup once after pulling this change. Install it for one clone per user. It runs a local copy of the scripts. Review changes and rerun setup to refresh that copy. Remove the schedule with `.\scripts\setup-auto-sync.ps1 -Remove`. Removal leaves archives intact.
 
-- Clean main follows origin/main by fast-forward only. Local changes, other branches and ongoing Git operations pause sync. Local commits ahead of or divergent from origin require manual review.
+- Clean main follows origin/main by fast-forward only. With local changes, another branch or an ongoing Git operation, sync leaves the checkout untouched and archives committed origin/main snapshots only. Keep aegis-docs ignored and untracked on all branches. Local commits ahead of or divergent from origin require manual review.
 - A fresh archive starts at the current snapshot. Existing archives resume from the last indexed commit. Each subsequent first-parent extension change, excluding tests alone, creates a numbered folder with full committed Source and a runtime ZIP. Same-version changes use distinct commit IDs.
 - Website-only changes update the checkout without creating a build. The script leaves Original Import.csv and previous folders alone. Back up private documents separately.
 - If sync fails, inspect the log and `git status`. Close Build Index.csv in Excel before retrying. After an interrupted run, verify no sync is active before removing a stale `.git/argus-sync.lock` directory. Review any unindexed folder before retrying.

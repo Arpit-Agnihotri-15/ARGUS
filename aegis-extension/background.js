@@ -568,11 +568,38 @@ function buildLinkDependencies({ isLikelyOtp, forceFresh }) {
   };
 }
 
+function cachedLookupExpired(entry,now) {
+  const value = entry.value;
+  const incomplete = value?.dkimSpfPass == null || value?.domainAgeDays == null || value?.dmarc?.published == null;
+  const age = now - entry.ts;
+  return !Number.isFinite(age) || age < 0 || age >= (incomplete ? 60000 : CACHE_TTL_MS);
+}
+
+function reconcileDomainCoverage(result,isOtp) {
+  if (result.isKnownContact || result.senderAddressUnavailable) return;
+  const coverage = result.scanCoverage;
+  const stats = result.stats;
+  coverage.completed = coverage.completed.filter(check =>
+    check !== "SPF/DMARC posture" && check !== "Sender-domain age");
+  function record(label, available) {
+    if (available) coverage.completed.push(label);
+    else {
+      coverage.unavailable.push(label);
+      coverage.mode = "partial";
+      coverage.retryDomainChecks = true;
+    }
+  }
+  record("SPF posture", ["published","fail"].includes(stats.spfStatus));
+  record("DMARC posture", !!stats.dmarcStatus && stats.dmarcStatus !== "unknown");
+  if (isOtp && stats.senderDomainAgeDays == null) coverage.skipped = ["Sender-domain age (OTP)"];
+  else record("Sender-domain age", Number.isFinite(stats.senderDomainAgeDays));
+}
+
 async function getCached(key) {
   const result = await chrome.storage.local.get(key);
   const entry = result[key];
   if (!entry) return null;
-  if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
+  if (cachedLookupExpired(entry,Date.now())) return null;
   return entry.value;
 }
 
@@ -1008,6 +1035,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 : ["Sender identity", "Display-name/visible Reply-To consistency", "Unicode UTS #39 lookalikes", "SPF/DMARC posture", "Sender-domain age", "Message content", "Links", "Attachment filenames"],
               unavailable: []
             };
+        reconcileDomainCoverage(result,message.payload.isLikelyOtp);
         if (result.senderAddressResolvedByProvider) {
           result.scanCoverage.completed.unshift("Microsoft Graph sender identity and Reply-To");
         }

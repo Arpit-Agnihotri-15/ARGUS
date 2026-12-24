@@ -623,6 +623,7 @@ async function getCachedScanResult(email, subject, sender = null) {
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
   const cached = scanResultsByEmail[(email || "").toLowerCase()] || null;
   if (!cached || cached.engineVersion !== chrome.runtime.getManifest().version) return null;
+  if (cached.scanCoverage?.retryDomainChecks && (!Number.isFinite(cached.ts) || Date.now()-cached.ts >= 60000)) return null;
   if (cached.subjectKey !== normalizeSubject(subject)) return null;
   if (!sender) return cached;
   const identityKey = getMessageIdentityKey(sender);
