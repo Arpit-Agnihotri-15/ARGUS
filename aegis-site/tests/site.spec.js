@@ -605,3 +605,52 @@ test("review the oldest demo records and group timestamps", async ({
   await page.getByLabel("Timeline window").selectOption("250");
   await expect(page.locator(".trend .dot")).toHaveCount(84);
 });
+test("provider counts open the matching investigations", async ({ page }) => {
+  await page.goto("/?view=dashboard");
+  await page.getByText("Explore demo").click();
+  await page.getByText("Explore 84 fictional messages").click();
+  await page.getByText(/Explore evidence/).click();
+  await page.getByLabel("Evidence view").selectOption("Providers");
+  await page
+    .getByRole("button", { name: /gmail · Quarantine · 21 messages/i })
+    .click();
+  await expect(page.locator(".evidence-message")).toHaveCount(21);
+  await page.locator(".evidence-message").first().click();
+  await expect(
+    page.getByText("Score calculation and evidence sources"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByText("Clear selection", { exact: true }).click();
+  await expect(page.locator(".evidence-message")).toHaveCount(0);
+});
+test("download wraps long multilingual subjects across readable lines", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.chrome = window.chrome || {};
+    window.chrome.runtime = {
+      sendMessage(id, msg, reply) {
+        reply(
+          msg.type === "PING"
+            ? { ok: true }
+            : {
+                ok: true,
+                telemetry: {
+                  lastScan: {
+                    sender: "staff@example.org",
+                    subject: "भुगतान की पुष्टि करें ".repeat(12),
+                    score: 82,
+                  },
+                },
+              },
+        );
+      },
+    };
+  });
+  await page.goto("/?view=dashboard");
+  await page.locator(".scan-row").first().click();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("dialog").getByText("Download PDF").click();
+  const pdf = (await readFile(await (await pending).path())).toString("ascii");
+  expect(pdf.split("BI /W 1020").length).toBeGreaterThan(2);
+});

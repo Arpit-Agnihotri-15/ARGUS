@@ -122,6 +122,18 @@ try {
       await page.getByText(/Domain checks incomplete/).count(),
       outage ? 1 : 0,
     );
+    const calculation = page.getByText(
+      "Score calculation and evidence sources",
+    );
+    await calculation.click();
+    const description = await calculation
+      .locator("..")
+      .locator("p")
+      .first()
+      .innerText();
+    assert(description.includes("Final " + report.score + "/100"), description);
+    assert(!description.includes("Unexplained difference"), description);
+    await calculation.click();
     if (review) {
       await page.getByText(/High-risk wording coincided/).waitFor();
       await page.locator(".layers button").nth(3).click();

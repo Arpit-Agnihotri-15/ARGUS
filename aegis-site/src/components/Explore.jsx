@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { analysis } from "../evidence.ts";
+import { analysis, labels } from "../evidence.ts";
 const views = [
   "Authentication",
   "Membranes",
@@ -11,6 +11,26 @@ const views = [
   "Risk by hour",
   "Investigation history",
 ];
+const guides = {
+  Authentication:
+    "Which sender checks passed? A missing result means the provider supplied no usable evidence.",
+  Membranes:
+    "Which checks raised findings? One message can appear in multiple layers.",
+  Coverage:
+    "Which checks were unavailable or skipped? Review these gaps before relying on a verdict.",
+  "Sender risk":
+    "Which addresses sent flagged messages? Compare counts with total volume.",
+  "Actions by risk":
+    "Which requests need verification? Review sensitive actions before responding.",
+  Providers:
+    "How do outcomes vary by mailbox? The counts cover the current selection.",
+  "Score changes":
+    "Which findings changed trust? Combined penalties appear once per message and group.",
+  "Risk by hour":
+    "When were messages flagged? Each cell shows flagged messages out of all scans in local time.",
+  "Investigation history":
+    "What changed after a rescan? Earlier entries contain only retained summaries.",
+};
 function groups(e, view) {
   switch (view) {
     case "Authentication":
@@ -37,8 +57,8 @@ function groups(e, view) {
       return [e.mailProvider || e.provider || "Unspecified"];
     case "Score changes":
       return e.findings
-        .filter((f) => f.delta !== null)
-        .map((f) => f.category + " · " + f.delta + " pts");
+        .filter((f) => f.delta !== null && f.delta !== 0)
+        .map((f) => f.label + " · " + f.delta + " pts");
     case "Risk by hour":
       return e.timestamp
         ? [
@@ -53,7 +73,8 @@ function groups(e, view) {
       return [];
   }
 }
-function Matrix({ view, scans, data }) {
+function Matrix({ view, scans, data, row }) {
+  const [selection, select] = useState(null);
   const heat = view === "Risk by hour";
   const auth = view === "Authentication";
   const columns = heat
@@ -74,14 +95,14 @@ function Matrix({ view, scans, data }) {
         const count = entries.filter(({ evidence: e }) =>
           ["QUARANTINE", "WARNING_BANNER"].includes(e.outcome),
         ).length;
-        return [count, entries.length];
+        return [count, entries.length, entries];
       }),
     ]);
   } else if (auth) {
     rows = ["spf", "dkim", "dmarc"].map((key) => [
       key.toUpperCase(),
-      columns.map((_, i) => [
-        scans.filter(({ evidence: e }) => {
+      columns.map((_, i) => {
+        const matches = scans.filter(({ evidence: e }) => {
           const value = e[key].toLowerCase();
           return (
             (value === "pass"
@@ -92,71 +113,119 @@ function Matrix({ view, scans, data }) {
                   ? 3
                   : 2) === i
           );
-        }).length,
-        scans.length,
-      ]),
+        });
+        return [matches.length, scans.length, matches];
+      }),
     ]);
   } else {
     rows = [...data].map(([label, items]) => [
       label,
-      ["SAFE_INBOX", "WARNING_BANNER", "QUARANTINE", "UNKNOWN"].map((kind) => [
-        items.filter((s) => s.evidence.outcome === kind).length,
-        items.length,
-      ]),
+      ["SAFE_INBOX", "WARNING_BANNER", "QUARANTINE", "UNKNOWN"].map((kind) => {
+        const matches = items.filter((s) => s.evidence.outcome === kind);
+        return [matches.length, items.length, matches];
+      }),
     ]);
   }
-  if (!rows.length) return null;
+  const chosen = rows.find(([label]) => label === selection?.label)?.[1][
+    selection?.index
+  ]?.[2];
+  if (!rows.length) return <p>No matching evidence in this selection.</p>;
   return (
-    <div
-      className="matrix-scroll"
-      role="region"
-      aria-label={view + " comparison"}
-      tabIndex={0}
-    >
-      <table
-        className={heat || auth ? "audit-matrix" : "audit-matrix outcome-table"}
+    <>
+      {" "}
+      <div
+        className="matrix-scroll"
+        role="region"
+        aria-label={view + " comparison"}
+        tabIndex={0}
       >
-        <caption>
-          {heat
-            ? "Flagged / dated scans by local time · six-hour windows"
-            : auth
-              ? "Message results · Other includes softfail and neutral"
-              : "Scan outcomes per group"}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{heat ? "Day" : view}</th>
-            {columns.map((label) => (
-              <th scope="col" key={label}>
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, values]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              {values.map(([v, total], i) => (
-                <td
-                  key={i}
-                  data-label={columns[i]}
-                  style={{
-                    backgroundColor: total
-                      ? "color-mix(in srgb, var(--jade) " +
-                        (v / total) * 23 +
-                        "%, transparent)"
-                      : "transparent",
-                  }}
-                >
-                  {heat ? (total ? v + "/" + total : "—") : v}
-                </td>
+        <table
+          className={
+            heat || auth ? "audit-matrix" : "audit-matrix outcome-table"
+          }
+        >
+          <caption>
+            {heat
+              ? "Flagged / dated scans by local time · six-hour windows"
+              : auth
+                ? "Message results · Other includes softfail and neutral"
+                : "Scan outcomes per group"}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{heat ? "Day" : view}</th>
+              {columns.map((label) => (
+                <th scope="col" key={label}>
+                  {label}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map(([label, values]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                {values.map(([v, total, matches], i) => (
+                  <td key={i} data-label={columns[i]}>
+                    {matches.length ? (
+                      <button
+                        type="button"
+                        className="matrix-value"
+                        data-tone={
+                          heat
+                            ? v
+                              ? "risk"
+                              : "neutral"
+                            : i === 0
+                              ? "good"
+                              : i === 1 || (!auth && i === 2)
+                                ? "risk"
+                                : "neutral"
+                        }
+                        aria-label={
+                          label +
+                          " · " +
+                          columns[i] +
+                          " · " +
+                          matches.length +
+                          " messages"
+                        }
+                        aria-pressed={
+                          selection?.label === label && selection.index === i
+                        }
+                        onClick={() => select({ label, index: i })}
+                      >
+                        {heat ? v + "/" + total : v}
+                      </button>
+                    ) : (
+                      <span className="text-muted">{heat ? "—" : "0"}</span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="evidence-groups" aria-live="polite">
+        {chosen?.length ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>
+                {selection.label} · {columns[selection.index]} · {chosen.length}{" "}
+                messages
+              </strong>
+              <button className="control" onClick={() => select(null)}>
+                Clear selection
+              </button>
+            </div>
+            {chosen.map(row)}
+          </>
+        ) : (
+          <p>Select a count to review the matching messages here.</p>
+        )}
+      </div>
+    </>
   );
 }
 export function Explore({ scans, inspect }) {
@@ -172,7 +241,7 @@ export function Explore({ scans, inspect }) {
       }
   const row = (s) => (
     <button
-      className="control text-left"
+      className="control text-left evidence-message"
       key={s.key}
       onClick={() => inspect(s)}
     >
@@ -180,7 +249,9 @@ export function Explore({ scans, inspect }) {
         ? new Date(s.evidence.timestamp).toLocaleString()
         : "Undated"}{" "}
       · {s.evidence.subject || s.evidence.sender || "Untitled"} ·{" "}
-      {s.evidence.decision || s.evidence.outcome}
+      <strong>
+        {labels[s.evidence.outcome]} · {s.evidence.score ?? "—"}/100 ↗
+      </strong>
     </button>
   );
   return (
@@ -199,72 +270,58 @@ export function Explore({ scans, inspect }) {
           : "No timestamps"}{" "}
         · {scans.length - dated.length} undated
       </p>
-      <select
-        className="control"
-        aria-label="Evidence view"
-        value={view}
-        onChange={(e) => set(e.target.value)}
-      >
-        {views.map((v) => (
-          <option key={v}>{v}</option>
-        ))}
-      </select>
-      <p>
-        Flagged includes warnings and quarantine. Groups may overlap. Times are
-        local. Only retained snapshots are available.
-      </p>
-      {expanded && view !== "Investigation history" && (
-        <Matrix view={view} scans={scans} data={data} />
-      )}
-      <div key={view} className="evidence-groups">
-        {!expanded ? null : view === "Investigation history" ? (
-          scans
-            .flatMap((s) =>
-              [s.evidence, ...s.history].map((event, i) => ({ s, event, i })),
-            )
-            .sort((a, b) => b.event.timestamp.localeCompare(a.event.timestamp))
-            .map(({ s, event, i }) => (
-              <div key={s.key + "-" + i}>
-                {i === 0 ? (
-                  row(s)
-                ) : (
-                  <p>
-                    Earlier · {event.timestamp || "Undated"} ·{" "}
-                    <bdi>{s.evidence.subject || s.evidence.sender}</bdi> ·{" "}
-                    {event.outcome} · {event.score ?? "—"}/100 ·{" "}
-                    {event.findingCount} findings
-                  </p>
-                )}
-              </div>
-            ))
-        ) : data.size ? (
-          [...data]
-            .sort((a, b) => b[1].length - a[1].length)
-            .map(([name, items]) => {
-              const flagged = items.filter((s) =>
-                ["QUARANTINE", "WARNING_BANNER"].includes(s.evidence.outcome),
-              ).length;
-              return (
-                <details key={name}>
-                  <summary className="group-summary">
-                    <bdi>{name}</bdi>
-                    <span>
-                      {flagged}/{items.length} flagged
-                    </span>
-                    <meter
-                      aria-label="Flagged fraction"
-                      max={items.length}
-                      value={flagged}
-                    />
-                  </summary>
-                  {items.map(row)}
-                </details>
-              );
-            })
-        ) : (
-          <p>No matching evidence supplied.</p>
-        )}
+      <div className="evidence-toolbar">
+        <label>
+          Compare by
+          <select
+            className="control"
+            aria-label="Evidence view"
+            value={view}
+            onChange={(e) => set(e.target.value)}
+          >
+            {views.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <span>
+          {
+            scans.filter((s) =>
+              ["QUARANTINE", "WARNING_BANNER"].includes(s.evidence.outcome),
+            ).length
+          }{" "}
+          flagged · warnings and quarantine
+        </span>
       </div>
+      <p>{guides[view]}</p>
+      {expanded &&
+        (view !== "Investigation history" ? (
+          <Matrix key={view} view={view} scans={scans} data={data} row={row} />
+        ) : (
+          <div className="evidence-groups">
+            {scans
+              .flatMap((s) =>
+                [s.evidence, ...s.history].map((event, i) => ({ s, event, i })),
+              )
+              .sort((a, b) =>
+                b.event.timestamp.localeCompare(a.event.timestamp),
+              )
+              .map(({ s, event, i }) => (
+                <div key={s.key + "-" + i}>
+                  {i === 0 ? (
+                    row(s)
+                  ) : (
+                    <p>
+                      Earlier · {event.timestamp || "Undated"} ·{" "}
+                      <bdi>{s.evidence.subject || s.evidence.sender}</bdi> ·{" "}
+                      {labels[event.outcome]} · {event.score ?? "—"}/100 ·{" "}
+                      {event.findingCount} findings
+                    </p>
+                  )}
+                </div>
+              ))}
+          </div>
+        ))}
     </details>
   );
 }

@@ -298,22 +298,45 @@ export function timePosition(t: number, start: number, end: number) {
   return start === end ? 0.5 : (t - start) / (end - start);
 }
 export function explain(e: Scan["evidence"]) {
-  const net = e.findings.reduce((n, f) => n + (f.delta ?? 0), 0);
+  const net = e.findings.reduce(
+    (sum, finding) => sum + (finding.delta ?? 0),
+    0,
+  );
+  const raw = 100 + net;
+  // The released engine clamps negative totals. Keep unknown discrepancies explicit.
+  const floorAdjustment =
+    e.score === 0 && raw < 0 && e.engineVersion === "1.43.5" ? -raw : 0;
   const remaining =
-    e.score === null ? null : Math.round((e.score - 100 - net) * 100) / 100;
+    e.score === null
+      ? null
+      : Math.round((e.score - raw - floorAdjustment) * 100) / 100;
+  const changes = e.findings.filter((f) => f.delta !== null && f.delta !== 0);
+  const breakdown = [...new Set(changes.map((f) => f.category))].map(
+    (category) => ({
+      category,
+      points: changes
+        .filter((f) => f.category === category)
+        .reduce((sum, f) => sum + (f.delta ?? 0), 0),
+    }),
+  );
+  const parts = [
+    "Starting score 100",
+    ...breakdown.map((b) => b.category + " " + b.points),
+  ];
+  if (floorAdjustment)
+    parts.push(
+      "Minimum score 0 (+" + floorAdjustment + " inferred from engine limits)",
+    );
+  if (remaining) parts.push("Unexplained difference " + remaining);
+  parts.push(
+    e.score === null ? "No score supplied" : "Final " + e.score + "/100",
+  );
   return {
     net,
     remaining,
-    text:
-      e.score === null
-        ? "No score supplied"
-        : "Reference 100 / Reported changes " +
-          net +
-          " / Difference " +
-          remaining +
-          " / Final " +
-          e.score +
-          (remaining ? " (cause unspecified)" : ""),
+    breakdown,
+    floorAdjustment,
+    text: parts.join(" / "),
   };
 }
 export function origins(e: Scan["evidence"]) {

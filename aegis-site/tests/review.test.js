@@ -156,3 +156,19 @@ test("stable message identity supports rescans without scan IDs", () => {
   assert.equal(changed[0].history[0].score, 92);
   assert.equal(evidence.merge(changed, scan("", 2, 20))[0].history.length, 1);
 });
+
+test("versioned score floor accounts for combined penalties without hiding gaps", () => {
+  const e = {
+    ...scan("x", 1, 0)[0].evidence,
+    engineVersion: "1.43.5",
+    findings: [
+      { category: "links", delta: -75 },
+      { category: "sender", delta: -45 },
+      { category: "links", delta: null },
+    ],
+  };
+  assert.equal(evidence.explain(e).floorAdjustment, 20);
+  assert.equal(evidence.explain(e).remaining, 0);
+  assert.equal(evidence.explain({ ...e, score: 5 }).remaining, 25);
+  assert.equal(evidence.explain({ ...e, engineVersion: "" }).remaining, 20);
+});
