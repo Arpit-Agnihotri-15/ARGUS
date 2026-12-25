@@ -127,7 +127,7 @@ See [`TESTING.md`](TESTING.md) for interpretation, the real-email evaluation pro
 - Soft quarantine changes the page presentation; it does not move mail to a server-side folder.
 - Public DNS/RDAP availability and webmail DOM changes can affect results.
 - When Outlook hides the sender address, A.E.G.I.S. performs a clearly labelled partial scan without sender-domain checks.
-- In that partial mode, **Trust this message** applies only to the current message; A.E.G.I.S. does not save a display name as a reusable trusted sender because names can be copied by attackers.
+- In partial mode, **Trust this message** requires both an Outlook message ID and an unambiguous mailbox address in the account control. If either is missing, use **View anyway** once. Legacy subject-based overrides remain removable and no longer grant trust. A subject alone cannot resolve a Graph lookup. The final record must agree with the requested ID and available subject and sender, allowing delegated Sender and From identities.
 - Settings lists these overrides separately under **Trusted Outlook messages**, where each can be removed.
 - Trusted contacts skip sender-reputation penalties, but their message content, links and attachment filenames are still checked in case an account is compromised.
 - Protected Click is an additional browser warning, not an absolute block; the user can deliberately continue after reviewing the evidence.

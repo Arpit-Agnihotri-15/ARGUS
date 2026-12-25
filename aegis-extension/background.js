@@ -385,6 +385,9 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
     return { id: null, reason: "This Outlook subject is too long to use for safe message identification." };
   }
 
+  if (!normalizeOutlookEmail(senderEmail)) {
+    return { id: null, reason: "The sender is hidden and no usable Outlook message ID was available." };
+  }
   const searchExpression = buildOutlookMessageSearch(subject, senderEmail);
   if (!searchExpression) {
     return { id: null, reason: "This Outlook subject cannot be used for safe message identification." };
@@ -450,7 +453,8 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
     const messages = Array.isArray(data?.value) ? [...data.value] : [];
     const maxMatches = 100;
     let nextEndpoint = typeof data?.["@odata.nextLink"] === "string" ? data["@odata.nextLink"] : null;
-    while (nextEndpoint && messages.length < maxMatches) {
+    let pages = 1;
+    while (nextEndpoint && messages.length < maxMatches && pages++ < 10) {
       response = await fetch(nextEndpoint, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store"
@@ -461,7 +465,7 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
       nextEndpoint = typeof page?.["@odata.nextLink"] === "string" ? page["@odata.nextLink"] : null;
     }
     inspectedLimit = maxMatches;
-    hasMore = !!nextEndpoint;
+    hasMore = !!nextEndpoint || messages.length > maxMatches;
     data = { value: messages.slice(0, maxMatches) };
   }
 
@@ -499,6 +503,7 @@ async function fetchOutlookMessageDetails(messageId, messageSubject, senderEmail
   // Graph's normal and immutable-ID contracts. If Graph identifies the URL ID
   // as an invalid Exchange operation, use the capped exact-subject metadata
   // fallback above and continue only when it produces one safe match.
+  let expectedId = messageId;
   let response = null;
   if (isValidOutlookMessageId(messageId)) {
     response = await requestMessage(messageId, false);
@@ -516,7 +521,8 @@ async function fetchOutlookMessageDetails(messageId, messageSubject, senderEmail
   if (!response || (response.status === 400 && idCompatibilityCodes.has(directError?.code))) {
     const resolved = await resolveOutlookMessageIdByMetadata(token, messageSubject, senderEmail);
     if (!resolved.id) return unavailableOutlookDetails(resolved.reason);
-    response = await requestMessage(resolved.id, false);
+    expectedId = resolved.id;
+    response = await requestMessage(expectedId, false);
     responsePayload = await response.json().catch(() => ({}));
   }
 
@@ -532,6 +538,13 @@ async function fetchOutlookMessageDetails(messageId, messageSubject, senderEmail
   }
 
   await recordPrivacyActivity("OUTLOOK_HEADER_LOOKUP");
+  const expectedSubject = normalizeOutlookSubject(messageSubject);
+  const expectedSender = normalizeOutlookEmail(senderEmail);
+  if (responsePayload?.id !== expectedId ||
+      (expectedSubject && expectedSubject !== normalizeOutlookSubject(responsePayload.subject)) ||
+      (expectedSender && !matchesOutlookSender(responsePayload, expectedSender))) {
+    return unavailableOutlookDetails("The returned Outlook record did not match the open message.");
+  }
   return parseOutlookMessageRecord(responsePayload);
 }
 

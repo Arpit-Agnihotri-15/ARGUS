@@ -413,6 +413,20 @@ function extractGmailMessageId(containerEl, senderEl) {
 // Outlook Web places the currently open message's opaque ID after /id/ in
 // the reading-pane URL. It is used only after Outlook Verified Header Mode
 // is enabled, and is never written to the scan result or activity log.
+// Use only the account control in the Outlook shell, never a sender or
+// recipient inside a message. Ambiguous or absent account means no saved trust.
+function extractOutlookAccount() {
+  const accounts = new Set();
+  for (const el of document.querySelectorAll('[role="banner"] #O365_MainLink_Me, header #O365_MainLink_Me, [role="banner"] [data-testid="account-manager"]')) {
+    if (el.closest('[role="main"], [role="document"], [contenteditable="true"]')) continue;
+    for (const field of ["aria-label", "title", "data-email"]) {
+      const text = el.getAttribute(field) || "";
+      for (const addr of text.match(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi) || []) accounts.add(addr.toLowerCase());
+    }
+  }
+  return accounts.size === 1 ? [...accounts][0] : null;
+}
+
 function extractOutlookMessageId() {
   try {
     for (const route of [location.pathname, location.hash]) {
@@ -522,6 +536,7 @@ function extractSendersGmail() {
 // also prevents two overlapping scans for the same email if several
 // remounts happen back-to-back before the first one finishes.
 const outlookInFlightScans = new Set();
+const outlookPaneIdentity = new WeakMap();
 
 // BUG FIX (round-12 — root cause of Outlook scores being unreliably "safe"
 // and of the same email scoring very differently on Gmail vs Outlook):
@@ -616,7 +631,11 @@ function getMessageSnapshotKey(sender = {}) {
 }
 
 function getMessageIdentityKey(sender = {}) {
-  return String(sender.gmailMessageId || sender.outlookMessageId || "").trim() || null;
+  return getTrustedMessageKey(sender) || String(sender.gmailMessageId || sender.outlookMessageId || "").trim() || null;
+}
+
+function getOpenMessageKey(sender) {
+  return JSON.stringify([getMessageIdentityKey(sender), sender.email, sender.subject, getMessageSnapshotKey(sender)]);
 }
 
 async function getCachedScanResult(email, subject, sender = null) {
@@ -627,7 +646,7 @@ async function getCachedScanResult(email, subject, sender = null) {
   if (cached.subjectKey !== normalizeSubject(subject)) return null;
   if (!sender) return cached;
   const identityKey = getMessageIdentityKey(sender);
-  if (cached.messageIdentityKey && identityKey && cached.messageIdentityKey !== identityKey) return null;
+  if (cached.messageIdentityKey !== identityKey || (cached.isTrustedMessage && !getTrustedMessageKey(sender))) return null;
   return cached.messageSnapshotKey === getMessageSnapshotKey(sender) ? cached : null;
 }
 
@@ -1096,6 +1115,7 @@ function extractSendersOutlook() {
       results.push({
         email: `unresolved-outlook:${subject.slice(0, 80)}`,
         outlookMessageId: extractOutlookMessageId(),
+        outlookAccount: extractOutlookAccount(),
         senderLabel,
         senderDisplayName: extractDisplayName(senderLabel, null),
         replyToEmail: extractVisibleReplyTo(pane, bodyEl),
@@ -1122,7 +1142,7 @@ function extractSendersOutlook() {
         (el.getAttribute("href") || "").replace(/^mailto:/i, "") || el.textContent || "";
       const match = raw.match(emailPattern);
       if (!match) continue;
-      console.debug("[AEGIS] extractSendersOutlook: resolved sender email:", match[0], "from element:", el.tagName, raw.slice(0, 60));
+
 
       const containerEl = resolveOutlookMessageContainer(el, pane);
       // #12 safety net: even after clamping to the verified pane, reject
@@ -1151,6 +1171,7 @@ function extractSendersOutlook() {
       results.push({
         email: match[0],
         outlookMessageId: extractOutlookMessageId(),
+        outlookAccount: extractOutlookAccount(),
         senderLabel: raw.trim(),
         senderDisplayName: extractDisplayName(raw, match[0]),
         replyToEmail: extractVisibleReplyTo(containerEl, bodyEl),
@@ -1292,17 +1313,22 @@ async function getContactWhitelist() {
   return new Set(contactWhitelist.map(e => e.toLowerCase()));
 }
 
-function getTrustedMessageKey(email, subject) {
-  return `${String(email || "").trim().toLowerCase()}|${normalizeSubject(subject)}`;
+function getTrustedMessageKey(sender = {}) {
+  const account = String(sender.outlookAccount || "").trim().toLowerCase();
+  const id = sender.outlookMessageId;
+  if (!isOutlook || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account) ||
+      typeof id !== "string" || !/^[a-zA-Z0-9_+=/-]{8,2048}$/.test(id)) return null;
+  return JSON.stringify(["outlook-v2", location.hostname, account, id]);
 }
 
-async function getTrustState(email, subject, senderAddressUnavailable = false) {
+async function getTrustState(email, subject, senderAddressUnavailable = false, sender = {}) {
   const { contactWhitelist = [], trustedMessageOverrides = [] } =
     await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides"]);
   const normalizedEmail = String(email || "").trim().toLowerCase();
+  const key = senderAddressUnavailable && getTrustedMessageKey(sender);
   return {
     isKnownContact: !senderAddressUnavailable && contactWhitelist.some(item => String(item).toLowerCase() === normalizedEmail),
-    isTrustedMessage: !!senderAddressUnavailable && trustedMessageOverrides.includes(getTrustedMessageKey(email, subject))
+    isTrustedMessage: !!key && trustedMessageOverrides.includes(key)
   };
 }
 
@@ -1525,7 +1551,12 @@ function buildQuarantineOverlay(result, onReveal, inSpamContext = false, onTrust
     <button class="pd-q-btn pd-q-trust">${result.senderAddressUnavailable ? "Trust this message" : "Trust this sender"}</button>
   `;
   actions.querySelector(".pd-q-reveal").addEventListener("click", () => onReveal(false));
-  actions.querySelector(".pd-q-trust").addEventListener("click", async () => {
+  const trustButton = actions.querySelector(".pd-q-trust");
+  if (result.senderAddressUnavailable && !result.messageTrustKey) {
+    trustButton.disabled = true;
+    trustButton.textContent = "Cannot save trust without a mailbox and message ID";
+  }
+  trustButton.addEventListener("click", async () => {
     const trustedEmail = String(result.email || "").trim().toLowerCase();
     if (!trustedEmail) return;
 
@@ -1540,7 +1571,10 @@ function buildQuarantineOverlay(result, onReveal, inSpamContext = false, onTrust
       // Outlook sometimes exposes only a display name. Trusting that name as
       // a reusable sender identity would be unsafe because an attacker can
       // copy it, so preserve the user's choice only for this exact message.
-      const messageKey = getTrustedMessageKey(result.email, result.subject);
+      const messageKey = getTrustedMessageKey({
+        outlookMessageId: extractOutlookMessageId(), outlookAccount: extractOutlookAccount()
+      });
+      if (!messageKey || result.messageTrustKey !== messageKey) return;
       if (!trustedMessageOverrides.includes(messageKey)) trustedMessageOverrides.push(messageKey);
     } else if (!contactWhitelist.some(email => String(email).toLowerCase() === trustedEmail)) {
       contactWhitelist.push(trustedEmail);
@@ -1797,13 +1831,14 @@ async function renderCachedHeaderAndGuard(sender, cached) {
   const { isKnownContact, isTrustedMessage } = await getTrustState(
     trustedEmail,
     sender.subject,
-    effectiveSenderUnavailable
+    effectiveSenderUnavailable, sender
   );
 
+  if (isOutlook && outlookPaneIdentity.get(containerEl) !== getOpenMessageKey(sender)) return;
   // Never display a pre-trust score after the user has trusted this sender.
   // This branch matters most on Outlook, whose reading pane is re-created
   // often and intentionally prefers cached results for speed.
-  if ((isKnownContact && !cached.isKnownContact) || (isTrustedMessage && !cached.isTrustedMessage)) {
+  if (isKnownContact !== !!cached.isKnownContact || isTrustedMessage !== !!cached.isTrustedMessage) {
     await processOpenMessage(sender, true);
     return;
   }
@@ -1856,7 +1891,7 @@ async function processOpenMessage(sender, force = false) {
     // console line, nothing — which made "this particular email never gets
     // a header" indistinguishable from "the extension isn't running at
     // all" from the console alone. Now it says exactly which part failed.
-    console.debug("[AEGIS] processOpenMessage: bailing, missing", !email ? "email" : "containerEl", sender);
+    console.debug("[AEGIS] processOpenMessage: bailing, missing", !email ? "email" : "containerEl");
     return;
   }
 
@@ -1868,10 +1903,22 @@ async function processOpenMessage(sender, force = false) {
   // stable email address, not the unstable container node — before ever
   // starting a fresh scan, and skip entirely if a scan for this email is
   // already in flight from a previous remount.
+  const scanKey = isOutlook ? getOpenMessageKey(sender) : null;
+  if (isOutlook && outlookPaneIdentity.get(containerEl) !== scanKey) {
+    outlookPaneIdentity.set(containerEl, scanKey);
+    containerEl.dataset.pdScanned = "";
+    if (bodyEl?.dataset.pdQuarantined) {
+      const previous = bodyEl.previousElementSibling;
+      if (previous?.classList.contains("pd-quarantine-overlay")) previous.remove();
+      bodyEl.style.display = "";
+      delete bodyEl.dataset.pdQuarantined;
+    }
+  }
   if (isOutlook && !force) {
-    if (outlookInFlightScans.has(email)) return;
+    if (outlookInFlightScans.has(scanKey)) return;
     if (containerEl.dataset.pdScanned !== email) {
       const cached = await getCachedScanResult(email, subject, sender);
+      if (outlookPaneIdentity.get(containerEl) !== scanKey) return;
       if (cached) {
         await renderCachedHeaderAndGuard(sender, cached);
         return;
@@ -1899,21 +1946,21 @@ async function processOpenMessage(sender, force = false) {
   // false, links/quarantine may also misbehave — that points to the site's
   // DOM markup, not the insertion logic) and what container tag/class the
   // header was anchored into.
-  console.debug("[AEGIS] header inserted for", email, {
+  console.debug("[AEGIS] header inserted", {
     bodyElFound: !!bodyEl,
     containerTag: containerEl.tagName,
     containerClass: containerEl.className
   });
 
   try {
-    if (isOutlook) outlookInFlightScans.add(email);
+    if (isOutlook) outlookInFlightScans.add(scanKey);
     return await processOpenMessageInner(sender, force);
   } catch (err) {
     if (stopStaleContentScript(err)) return;
     // Never let an unexpected error leave the message with no header at all
     // or fail silently with nothing in the console — the placeholder above
     // stays visible, and the real error is now traceable.
-    console.error("[AEGIS] scan failed for", email, err);
+    console.error("[AEGIS] scan failed", err.name);
     const diagnostic = {
       email,
       subject: sender.subject || "",
@@ -1927,14 +1974,14 @@ async function processOpenMessage(sender, force = false) {
     const failedHeader = buildScanFailedHeader(diagnostic.error, () => processOpenMessage(sender, true));
     insertHeader(containerEl, bodyEl, failedHeader);
   } finally {
-    if (isOutlook) outlookInFlightScans.delete(email);
+    if (isOutlook) outlookInFlightScans.delete(scanKey);
   }
 }
 
 async function processOpenMessageInner(sender, force = false) {
   const { email, gmailMessageId, outlookMessageId, senderLabel, senderDisplayName, replyToEmail, senderAddressUnavailable, subject, containerEl, bodyEl, keyEl, contentText, aiContentText, aiBodyCharacters, links, attachments, nativeSpamFlag, isLikelyOtp } = sender;
 
-  const initialTrustState = await getTrustState(email, subject, senderAddressUnavailable);
+  const initialTrustState = await getTrustState(email, subject, senderAddressUnavailable, sender);
   const isKnownContact = initialTrustState.isKnownContact;
   // Spam folder rows always get the "hidden by default, view/trust to reveal"
   // treatment — regardless of what our own evidence-based score comes out to
@@ -1952,7 +1999,7 @@ async function processOpenMessageInner(sender, force = false) {
     // Re-read immediately before every scan. The old closure captured the
     // value from when the Outlook message was first opened, so clicking
     // Trust and then Rescan could continue sending isKnownContact=false.
-    const currentTrustState = await getTrustState(email, subject, senderAddressUnavailable);
+    const currentTrustState = await getTrustState(email, subject, senderAddressUnavailable, sender);
     const currentIsKnownContact = currentTrustState.isKnownContact;
     const currentIsTrustedMessage = currentTrustState.isTrustedMessage;
     containerEl.dataset.pdScanned = email;
@@ -1967,9 +2014,14 @@ async function processOpenMessageInner(sender, force = false) {
       forceFresh: forceLookup === true
     });
     if (!result) return;
+    if (isOutlook && (outlookMessageId !== extractOutlookMessageId() ||
+        sender.outlookAccount !== extractOutlookAccount() ||
+        outlookPaneIdentity.get(containerEl) !== getOpenMessageKey(sender))) return;
     await chrome.storage.local.remove("lastScanError");
     const effectiveEmail = result.providerResolvedSenderEmail || email;
     result.email = effectiveEmail;
+    result.messageIdentityKey = getMessageIdentityKey(sender);
+    result.messageTrustKey = getTrustedMessageKey(sender);
     result.scanCacheKeyEmail = String(email || "").toLowerCase();
     result.senderLabel = result.providerResolvedSenderDisplayName || senderLabel;
     result.senderDisplayName = result.providerResolvedSenderDisplayName || senderDisplayName || null;
@@ -2063,7 +2115,7 @@ async function processListRow(row, force = false) {
     // stale extension context) became an unhandled promise rejection per
     // row, which is exactly the kind of console error being reported.
     if (stopStaleContentScript(err)) return;
-    console.error("[AEGIS] list-row scan failed for", email, err);
+    console.error("[AEGIS] list-row scan failed", err.name);
   }
 }
 
@@ -2105,6 +2157,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const messages = extractSenders().map(s => ({
         email: s.email,
         subject: s.subject || "",
+        messageIdentityKey: getMessageIdentityKey(s),
+        messageSnapshotKey: getMessageSnapshotKey(s),
         gmailMessageId: s.gmailMessageId || null,
         outlookMessageId: s.outlookMessageId || null
       }));
@@ -2114,11 +2168,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "MANUAL_SCAN") {
       const exactTarget = extractSenders().find(s =>
         s.email.toLowerCase() === String(message.email || "").toLowerCase() &&
-        (!message.subject || normalizeSubject(s.subject) === normalizeSubject(message.subject))
+        (!message.subject || normalizeSubject(s.subject) === normalizeSubject(message.subject)) &&
+        (message.messageIdentityKey === undefined || getMessageIdentityKey(s) === message.messageIdentityKey)
       );
       // When a subject is supplied, do not silently rescan a different
       // message from the same sender in a thread.
-      const target = exactTarget || (!message.subject ? findSenderByEmail(message.email) : null);
+      const target = exactTarget || (!message.subject && message.messageIdentityKey === undefined ? findSenderByEmail(message.email) : null);
       if (target) {
         processOpenMessage(target, true)
           .then(result => sendResponse({ ok: true, result: result || null }))
