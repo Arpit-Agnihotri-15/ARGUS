@@ -318,10 +318,19 @@ export function Investigation({
           <details className="audit-note">
             <summary>Score calculation and evidence sources</summary>
             <p>{explain(e).text}</p>
+            <p>
+              Trust points reflect the checks applied to this message. They do
+              not estimate the probability of safety.
+            </p>
             {e.findings.map((f, i) => (
               <div key={i}>
                 <span>
-                  {f.label} · {f.delta ?? "—"} pts
+                  {f.label} ·{" "}
+                  {f.delta === null
+                    ? "Supporting evidence"
+                    : f.delta === 0
+                      ? "No change"
+                      : f.delta + " pts"}
                 </span>
                 {e.score !== null && f.delta !== null && (
                   <meter
