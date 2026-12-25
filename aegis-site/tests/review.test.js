@@ -172,3 +172,22 @@ test("versioned score floor accounts for combined penalties without hiding gaps"
   assert.equal(evidence.explain({ ...e, score: 5 }).remaining, 25);
   assert.equal(evidence.explain({ ...e, engineVersion: "" }).remaining, 20);
 });
+
+test("flattened extension breakdown fills missing scores once and flags conflicts", () => {
+  const read = (summary, breakdown) =>
+    readScans({
+      lastScan: { sender: "review@example.org", score: 75, summary, breakdown },
+    })[0].evidence;
+  const risk = { label: "Combined link risk", delta: -25 };
+  const partial = read({ links: [{ label: risk.label }] }, [risk]);
+  assert.equal(partial.findings[0].category, "links");
+  assert.equal(evidence.explain(partial).remaining, 0);
+  assert.equal(evidence.explain(read({}, [risk])).remaining, 0);
+  assert.equal(read({ links: [risk] }, [risk]).findings.length, 1);
+  const conflict = evidence.explain(
+    read({ links: [risk] }, [{ ...risk, delta: -30 }]),
+  );
+  assert.equal(conflict.status, "conflict");
+  assert.equal(conflict.net, -25);
+  assert.equal(evidence.explain(read({}, [])).status, "partial");
+});

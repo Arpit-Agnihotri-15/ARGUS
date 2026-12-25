@@ -107,7 +107,8 @@ for (const width of [375, 820, 1366])
     expect(file.suggestedFilename()).toContain("Simulation");
     const pdf = (await readFile(await file.path())).toString("ascii");
     expect(pdf).toContain("U+0430");
-    expect(pdf).toMatch(/q 510 0 0 16 45 [0-9.]+ cm BI/);
+    expect(pdf).toContain("/NotoSans-Regular");
+    expect(pdf).toContain("/ActualText");
     expect(errors).toEqual([]);
   });
 test("extension contract and clear", async ({ page }) => {
@@ -652,5 +653,49 @@ test("download wraps long multilingual subjects across readable lines", async ({
   const pending = page.waitForEvent("download");
   await page.getByRole("dialog").getByText("Download PDF").click();
   const pdf = (await readFile(await (await pending).path())).toString("ascii");
-  expect(pdf.split("BI /W 1020").length).toBeGreaterThan(2);
+  expect(pdf).toContain("/FontFile2");
+  expect(pdf).toContain("/NotoSansDevanagari-Regular");
+  expect(pdf.split("/ActualText").length).toBeGreaterThan(2);
+});
+
+test("study viewer isolates provider counts and rejects inconsistent reports", async ({
+  page,
+}) => {
+  await page.goto("/?view=resources");
+  await page.getByText("Review a mailbox study").click();
+  const input = page.getByLabel(/Study report/);
+  const upload = (data) =>
+    input.setInputFiles({
+      name: "study.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+  const one = { tp: 1, fp: 0, tn: 1, fn: 0 },
+    none = { tp: 0, fp: 0, tn: 0, fn: 0 };
+  const all = {
+    scans: 2,
+    warningOrQuarantine: one,
+    quarantineOnly: { ...one, tp: 0, fn: 1 },
+  };
+  const data = {
+    version: "1.43.5",
+    planned: 3,
+    missing: ["held"],
+    complete: false,
+    all,
+    gmail: all,
+    outlook: { scans: 0, warningOrQuarantine: none, quarantineOnly: none },
+  };
+  await upload(data);
+  await expect(page.getByText(/Incomplete study/)).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Mail provider" })
+    .selectOption("outlook");
+  await expect(page.getByText(/Phishing detected · No cases/)).toHaveCount(2);
+  await upload({ ...data, planned: 4 });
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText(/Incomplete study/)).toHaveCount(0);
+  await upload(data);
+  await page.getByText("Clear report").click();
+  await expect(input).toBeFocused();
 });

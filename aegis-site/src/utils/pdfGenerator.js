@@ -47,7 +47,7 @@ function wrapText(text, width) {
 /**
  * Builds standard PDF 1.4 binary bytes from an array of formatted line objects
  */
-function buildPdfFromLines(docLines) {
+function buildPdfFromLines(docLines, fonts, renderer) {
   const TOP = 730;
   const BOTTOM = 55;
   const LEFT = 45;
@@ -84,6 +84,7 @@ function buildPdfFromLines(docLines) {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
   );
   const pageIds = [];
+  const embedded = renderer?.embedFonts(fonts, addObject) ?? "";
 
   pages.forEach((lines, pageIdx) => {
     const pageNum = pageIdx + 1;
@@ -99,7 +100,21 @@ function buildPdfFromLines(docLines) {
       "0.00 0.90 0.60 RG 2 w 0 754 m 612 754 l S",
     ];
 
-    for (const { text, y, size, bold, color, bar, tint, preview } of lines) {
+    for (const {
+      text,
+      y,
+      size,
+      bold,
+      color,
+      bar,
+      tint,
+      preview,
+      native,
+    } of lines) {
+      if (native) {
+        commands.push(renderer.drawRow(native, y));
+        continue;
+      }
       if (preview) {
         commands.push(
           "q 510 0 0 16 45 " +
@@ -147,7 +162,7 @@ function buildPdfFromLines(docLines) {
     );
     pageIds.push(
       addObject(
-        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R ${embedded} >> >> /Contents ${contentId} 0 R >>`,
       ),
     );
   });
@@ -210,6 +225,8 @@ function literal(v) {
 }
 export async function report(scans, batch = scans.length > 1) {
   const lines = [];
+  const fonts = new Map();
+  let renderer;
   const date = new Date().toISOString();
   function add(value, options = {}) {
     const { size = 10 } = options;
@@ -294,9 +311,10 @@ export async function report(scans, batch = scans.length > 1) {
         "     /     Export   " +
         date,
     );
-    add("Subject    " + literal(e.subject), { bold: true, size: 11 });
-    add("From    " + literal(e.sender));
-    for (const value of [e.subject, e.sender]) {
+    for (const [label, value] of [
+      ["Subject", e.subject],
+      ["From", e.sender],
+    ]) {
       const codes = [
         ...new Set(
           [...value]
@@ -308,13 +326,26 @@ export async function report(scans, batch = scans.length > 1) {
             ),
         ),
       ];
-      if (!codes.length) continue;
-      note(
-        (value === e.subject ? "Subject" : "Sender") +
-          " Unicode   " +
-          codes.join(" "),
-      );
+      if (!codes.length || typeof document === "undefined") {
+        add(label + "    " + literal(value), {
+          bold: label === "Subject",
+          size: 11,
+        });
+        if (!codes.length) continue;
+      }
+      const addCodes = () => note(label + " Unicode   " + codes.join(" "));
       if (typeof document !== "undefined") {
+        add(label, { bold: true });
+        try {
+          renderer ??= await import("./reportFonts.js");
+          const rows = await renderer.fontRows(value, fonts);
+          lines.push(...rows);
+          addCodes();
+          continue;
+        } catch {
+          // Offline, unsupported script or unavailable WASM. Keep the readable browser rendering.
+        }
+        addCodes();
         const canvas = document.createElement("canvas");
         canvas.width = 1020;
         canvas.height = 32;
@@ -357,7 +388,7 @@ export async function report(scans, batch = scans.length > 1) {
             });
           }
         }
-      }
+      } else addCodes();
     }
     for (const prior of scan.history ?? [])
       note(
@@ -488,13 +519,13 @@ export async function report(scans, batch = scans.length > 1) {
     section("SHA-256    /    Individual JSON file");
     add(await digest(scan).catch(() => "Unavailable"), { size: 9, bold: true });
     note(
-      "Non-ASCII text uses Unicode escapes. See the JSON for original characters.",
+      "Unicode identifiers accompany the message fields. See the JSON for original characters.",
     );
     note(
       "Private snapshot   /   512 characters per field   /   Up to 100 findings",
     );
   }
-  return buildPdfFromLines(lines);
+  return buildPdfFromLines(lines, fonts, renderer);
 }
 export async function downloadReport(scans, batch) {
   triggerBrowserDownload(

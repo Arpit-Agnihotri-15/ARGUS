@@ -447,7 +447,7 @@ export function MembraneTopologyChart() {
                         ? st.deduction < 0
                           ? "bg-rose/10 border-rose/40"
                           : "bg-panel border-line"
-                        : "bg-panel/40 border-line/50 opacity-60"
+                        : "bg-panel/40 border-line/50"
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs mono mb-1">

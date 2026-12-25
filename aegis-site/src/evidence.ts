@@ -11,6 +11,14 @@ function row(v: unknown): Row {
 function field(v: unknown) {
   return typeof v === "string" ? v.trim().slice(0, 512) : "";
 }
+function finding(item: unknown, category: string) {
+  const { label, delta } = row(item);
+  return {
+    category,
+    label: field(label),
+    delta: typeof delta === "number" && Number.isFinite(delta) ? delta : null,
+  };
+}
 function normalize(value: unknown, address = "", demo = false) {
   const data = row(value),
     action = row(data.actionAssurance),
@@ -82,22 +90,43 @@ function normalize(value: unknown, address = "", demo = false) {
     data.score <= 100
       ? data.score
       : null;
-  const findings = Object.entries(row(data.summary))
-    .flatMap(([category, items]) =>
+  // The engine also flattens summary into breakdown. Match occurrences once,
+  // keeping the categorized finding authoritative when both report a value.
+  const findings = Object.entries(row(data.summary)).flatMap(
+    ([category, items]) =>
       Array.isArray(items)
         ? items
-            .map((item) => ({
-              category: field(category),
-              label: field(row(item).label),
-              delta:
-                typeof item?.delta === "number" && Number.isFinite(item.delta)
-                  ? item.delta
-                  : null,
-            }))
+            .map((item) => finding(item, field(category)))
             .filter((f) => f.label)
         : [],
-    )
-    .slice(0, 100);
+  );
+  const unmatched = [...findings];
+  let scoreConflict = false;
+  if (Array.isArray(data.breakdown)) {
+    for (const item of data.breakdown.slice(0, 500)) {
+      const entry = finding(item, field(row(item).category) || "Uncategorized");
+      if (!entry.label) continue;
+      const exact = unmatched.findIndex(
+        (f) => f.label === entry.label && f.delta === entry.delta,
+      );
+      const index =
+        exact >= 0
+          ? exact
+          : unmatched.findIndex((f) => f.label === entry.label);
+      if (index < 0) {
+        findings.push(entry);
+        continue;
+      }
+      const [match] = unmatched.splice(index, 1);
+      if (match.delta === null) match.delta = entry.delta;
+      else if (entry.delta !== null && match.delta !== entry.delta)
+        scoreConflict = true;
+    }
+  }
+  const findingsLimited =
+    findings.length > 100 ||
+    (Array.isArray(data.breakdown) && data.breakdown.length > 500);
+  findings.splice(100);
   const source = demo ? "Simulation" : "Extension";
   const coverage = row(data.scanCoverage);
   const checks = (v: unknown) =>
@@ -154,6 +183,8 @@ function normalize(value: unknown, address = "", demo = false) {
         ? stats.aiProbabilityPercent
         : null,
     findings,
+    scoreConflict,
+    findingsLimited,
   };
   const key = JSON.stringify([
     source,
@@ -319,10 +350,24 @@ export function explain(e: Scan["evidence"]) {
         .reduce((sum, f) => sum + (f.delta ?? 0), 0),
     }),
   );
+  const status =
+    e.score === null
+      ? "unavailable"
+      : e.scoreConflict
+        ? "conflict"
+        : e.findingsLimited || remaining !== 0
+          ? "partial"
+          : "reconciled";
   const parts = [
     "Starting score 100",
     ...breakdown.map((b) => b.category + " " + b.points),
   ];
+  if (e.scoreConflict)
+    parts.push(
+      "Conflicting adjustments in extension data. Using categorized values.",
+    );
+  if (e.findingsLimited)
+    parts.push("Finding limit reached. Some evidence is omitted.");
   if (floorAdjustment)
     parts.push(
       "Minimum score 0 (+" + floorAdjustment + " inferred from engine limits)",
@@ -332,6 +377,7 @@ export function explain(e: Scan["evidence"]) {
     e.score === null ? "No score supplied" : "Final " + e.score + "/100",
   );
   return {
+    status,
     net,
     remaining,
     breakdown,
