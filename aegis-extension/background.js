@@ -583,7 +583,8 @@ function buildLinkDependencies({ isLikelyOtp, forceFresh }) {
 
 function cachedLookupExpired(entry,now) {
   const value = entry.value;
-  const incomplete = value?.dkimSpfPass == null || value?.domainAgeDays == null || value?.dmarc?.published == null;
+  const incomplete = typeof value === "number" ? !Number.isFinite(value) || value < 0 :
+    value?.dkimSpfPass == null || value?.domainAgeDays == null || value?.dmarc?.published == null;
   const age = now - entry.ts;
   return !Number.isFinite(age) || age < 0 || age >= (incomplete ? 60000 : CACHE_TTL_MS);
 }
@@ -591,7 +592,7 @@ function cachedLookupExpired(entry,now) {
 function reconcileDomainCoverage(result,isOtp) {
   if (result.isKnownContact || result.senderAddressUnavailable) return;
   const coverage = result.scanCoverage;
-  const stats = result.stats;
+  const domain = domainEvidence(result.stats);
   coverage.completed = coverage.completed.filter(check =>
     check !== "SPF/DMARC posture" && check !== "Sender-domain age");
   function record(label, available) {
@@ -602,10 +603,43 @@ function reconcileDomainCoverage(result,isOtp) {
       coverage.retryDomainChecks = true;
     }
   }
-  record("SPF posture", ["published","fail"].includes(stats.spfStatus));
-  record("DMARC posture", !!stats.dmarcStatus && stats.dmarcStatus !== "unknown");
-  if (isOtp && stats.senderDomainAgeDays == null) coverage.skipped = ["Sender-domain age (OTP)"];
-  else record("Sender-domain age", Number.isFinite(stats.senderDomainAgeDays));
+  record("SPF posture", domain.spf);
+  record("DMARC posture", domain.dmarc);
+  if (isOtp && !domain.age) (coverage.skipped ||= []).push("Sender-domain age (OTP)");
+  else record("Sender-domain age", domain.age);
+}
+
+function buildScanCoverage(result, payload) {
+  const coverage = {
+    mode: result.isKnownContact ? "trusted" : result.senderAddressResolvedByProvider ? "verified" : "full",
+    completed: [], unavailable: [], skipped: []
+  };
+  const { completed, unavailable, skipped } = coverage;
+  if (result.senderAddressUnavailable) {
+    unavailable.push("Sender identity", "Visible Reply-To", "SPF/DMARC posture", "Sender-domain age");
+  } else {
+    completed.push(result.senderAddressResolvedByProvider ? "Microsoft Graph sender identity" :
+      result.isKnownContact ? "Trusted sender identity" : "Sender identity");
+    if (payload.replyToEmail || result.providerResolvedReplyToEmail) completed.push("Visible Reply-To");
+    else skipped.push("Reply-To (none visible)");
+    if (result.isKnownContact) skipped.push("Sender-domain checks (trusted sender)");
+  }
+  const body = Number.isFinite(payload.aiBodyCharacters) ? payload.aiBodyCharacters > 0 :
+    !!payload.contentText?.trim();
+  (body ? completed : unavailable).push("Message content");
+  if (result.stats?.linksScanned > 0) completed.push("Links");
+  else skipped.push("Links (none inspected)");
+  if (result.stats?.attachmentsScanned > 0) completed.push("Attachment filenames");
+  else skipped.push("Attachment filenames (none inspected)");
+  (hasLanguageEstimate(result.aiClassification) ? completed : unavailable).push("Language estimate");
+  const auth = result.messageAuthentication;
+  if (auth?.available === true) completed.push((auth.provider || "Mail provider") + " authentication results");
+  else if (auth) unavailable.push((auth.provider || "Mail provider") + " authentication results");
+  else skipped.push("Optional provider authentication");
+  if (unavailable.length) coverage.mode = "partial";
+  if (result.senderAddressUnavailable && payload.isTrustedMessage) coverage.mode = "trusted-message";
+  result.scanCoverage = coverage;
+  reconcileDomainCoverage(result, payload.isLikelyOtp);
 }
 
 async function getCached(key) {
@@ -1030,28 +1064,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         result.mailProvider = message.payload.platform === "Gmail" ? "gmail" :
           message.payload.platform === "Outlook Web" ? "outlook" : null;
         result.scanDurationMs = Math.max(0, Math.round(performance.now() - startedAt));
-        result.scanCoverage = result.senderAddressUnavailable
-          ? {
-              mode: message.payload.isTrustedMessage ? "trusted-message" : "partial",
-              completed: ["Message content", "Links", "Attachment filenames"],
-              unavailable: ["Sender identity", "Visible Reply-To", "SPF/DMARC posture", "Sender-domain age"]
-            }
-          : {
-              mode: result.isKnownContact ? "trusted" : (result.senderAddressResolvedByProvider ? "verified" : "full"),
-              completed: result.isKnownContact
-                ? ["Trusted sender identity", "Display-name/visible Reply-To consistency", "Unicode UTS #39 lookalikes", "Message content", "Links", "Attachment filenames"]
-                : ["Sender identity", "Display-name/visible Reply-To consistency", "Unicode UTS #39 lookalikes", "SPF/DMARC posture", "Sender-domain age", "Message content", "Links", "Attachment filenames"],
-              unavailable: []
-            };
-        reconcileDomainCoverage(result,message.payload.isLikelyOtp);
-        if (result.senderAddressResolvedByProvider) {
-          result.scanCoverage.completed.unshift("Microsoft Graph sender identity and Reply-To");
-        }
-        if (result.messageAuthentication?.available) {
-          result.scanCoverage.completed.push(`${result.messageAuthentication.provider || "Mail provider"} SPF/DKIM/DMARC results`);
-        } else if ((message.payload.platform === "Gmail" || message.payload.platform === "Outlook Web") && result.messageAuthentication) {
-          result.scanCoverage.unavailable.push(`${result.messageAuthentication.provider || "Mail provider"} authentication results`);
-        }
+        buildScanCoverage(result, message.payload);
         result.actionAssurance = assessRequestedActions({
           contentText: message.payload.contentText,
           links: message.payload.links,

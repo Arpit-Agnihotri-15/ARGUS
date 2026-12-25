@@ -31,9 +31,24 @@ function evidenceNode(id, label, state, source, detail) {
   };
 }
 
+// Coverage and provenance use the same availability predicates.
+function domainEvidence(stats = {}) {
+  return {
+    spf: ["published", "fail"].includes(stats.spfStatus),
+    dmarc: ["fail", "none", "reject", "quarantine", "published"].includes(stats.dmarcStatus),
+    age: Number.isFinite(stats.senderDomainAgeDays) && stats.senderDomainAgeDays >= 0
+  };
+}
+
+function hasLanguageEstimate(classification) {
+  return classification?.available === true && !classification.extractionIncomplete &&
+    Number.isFinite(classification.probability) && classification.probability >= 0 && classification.probability <= 1;
+}
+
 function buildEvidenceLedger(scanResult, scanCoverage) {
   const nodes = [];
-  const senderUnavailable = scanResult?.senderAddressUnavailable === true;
+  const viaProvider = scanResult?.senderAddressResolvedByProvider === true;
+  const senderUnavailable = !viaProvider && (scanResult?.senderAddressUnavailable === true || (scanResult?.senderAddressUnavailable !== false && !scanResult?.email));
   const providerAuth = scanResult?.messageAuthentication;
   const stats = scanResult?.stats || {};
   const linkCount = Array.isArray(scanResult?.links) ? scanResult.links.length : Number(stats.linksScanned || 0);
@@ -41,11 +56,13 @@ function buildEvidenceLedger(scanResult, scanCoverage) {
 
   nodes.push(evidenceNode(
     "sender_identity",
-    "Sender identity shown by the mail interface",
-    senderUnavailable ? AEGIS_EVIDENCE_STATES.UNAVAILABLE : AEGIS_EVIDENCE_STATES.OBSERVED,
-    "Gmail/Outlook reading pane",
+    "Sender identity",
+    senderUnavailable ? AEGIS_EVIDENCE_STATES.UNAVAILABLE :
+      viaProvider ? AEGIS_EVIDENCE_STATES.PROVIDER_REPORTED : AEGIS_EVIDENCE_STATES.OBSERVED,
+    viaProvider ? "Microsoft Graph" : "Gmail/Outlook reading pane",
     senderUnavailable
       ? "The current mail layout did not expose a reusable sender address."
+      : viaProvider ? "A matched provider record supplied the sender address."
       : "The displayed sender address was available for local identity checks; display alone is not proof of control."
   ));
 
@@ -59,14 +76,22 @@ function buildEvidenceLedger(scanResult, scanCoverage) {
       : "Per-message authentication was not available; DNS policy publication is not a substitute."
   ));
 
+  const domain = domainEvidence(stats);
+  const skippedAge = scanCoverage?.skipped?.includes("Sender-domain age (OTP)");
+  const missing = [
+    !domain.spf && "SPF posture", !domain.dmarc && "DMARC posture",
+    !domain.age && (skippedAge ? "domain age skipped for OTP" : "domain age")
+  ].filter(Boolean);
+  const domainGap = scanResult?.senderAddressUnavailable
+    ? "No sender domain was available."
+    : scanResult?.isKnownContact ? "Domain checks skipped for a trusted sender."
+    : missing.length ? "Incomplete public records. Missing " + missing.join(", ") + "." : null;
   nodes.push(evidenceNode(
     "domain_posture",
     "Sender-domain public posture",
-    senderUnavailable ? AEGIS_EVIDENCE_STATES.UNAVAILABLE : AEGIS_EVIDENCE_STATES.OBSERVED,
+    domainGap ? AEGIS_EVIDENCE_STATES.UNAVAILABLE : AEGIS_EVIDENCE_STATES.OBSERVED,
     "DNS-over-HTTPS and RDAP",
-    senderUnavailable
-      ? "No sender domain was available for public-record checks."
-      : "Current public DNS/registration facts were queried; they do not prove who authored the message."
+    domainGap || "DNS publication and domain age were checked. Neither establishes who authored the message."
   ));
 
   nodes.push(evidenceNode(
@@ -87,22 +112,25 @@ function buildEvidenceLedger(scanResult, scanCoverage) {
       : "No attachment filename was available to inspect."
   ));
 
-  if (scanResult?.aiClassification) {
-    nodes.push(evidenceNode(
-      "language_model",
-      "Local phishing-language estimate",
-      AEGIS_EVIDENCE_STATES.INFERRED,
-      "Packaged TF-IDF + Logistic Regression model",
-      "This is a bounded linguistic inference, not sender authentication or proof of malicious intent."
-    ));
-  }
+  const language = hasLanguageEstimate(scanResult?.aiClassification);
+  nodes.push(evidenceNode(
+    "language_model",
+    "Local phishing-language estimate",
+    language ? AEGIS_EVIDENCE_STATES.INFERRED : AEGIS_EVIDENCE_STATES.UNAVAILABLE,
+    "Packaged TF-IDF + Logistic Regression model",
+    language ? "The local model estimated language risk. It cannot authenticate a sender."
+      : scanResult?.aiClassification?.extractionIncomplete ? "Message extraction was incomplete."
+      : "The model supplied no usable estimate."
+  ));
 
+  const scored = Number.isFinite(scanResult?.score);
   nodes.push(evidenceNode(
     "trust_score",
     "Composite trust score",
-    AEGIS_EVIDENCE_STATES.INFERRED,
+    scored ? AEGIS_EVIDENCE_STATES.INFERRED : AEGIS_EVIDENCE_STATES.UNAVAILABLE,
     "A.E.G.I.S. deterministic scoring policy",
-    `The ${Number.isFinite(Number(scanResult?.score)) ? Number(scanResult.score) : "unavailable"}/100 result is derived from available evidence and is not a guarantee of safety.`
+    scored ? "The " + scanResult.score + "/100 result is derived from available evidence. Safety is never guaranteed."
+      : "No score was available."
   ));
 
   for (const [index, item] of (scanCoverage?.unavailable || []).slice(0, 12).entries()) {

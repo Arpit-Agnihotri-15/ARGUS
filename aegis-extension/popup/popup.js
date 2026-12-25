@@ -212,7 +212,7 @@ function displayAiBand(percent) {
 
 function renderAiSection(result) {
   const ai = result.aiClassification;
-  if (!ai?.available) return `
+  if (!hasLanguageEstimate(ai)) return `
     <div class="pd-dashboard-section">
       <h2>🧠 AI language analysis</h2>
       <p>Language-risk percentage withheld for this scan.</p>
@@ -472,7 +472,7 @@ function renderGuardianCard(key, guardian, result) {
   const statuses = {
     sentinel: result.senderAddressUnavailable ? "Partial identity" : "Identity checked",
     investigator: result.evidenceChallenge?.overallStatus === "DO_NOT_PROCEED" ? "Verification required" : "Evidence ready",
-    analyst: result.aiClassification?.available ? "Analysis ready" : "Local model unavailable",
+    analyst: hasLanguageEstimate(result.aiClassification) ? "Analysis ready" : "Local model unavailable",
     pathfinder: result.links?.length ? `${result.links.length} link${result.links.length === 1 ? "" : "s"} checked` : "No links found"
   };
   return `<button class="pd-guardian-card pd-guardian-${key}" type="button" data-guardian="${key}" aria-expanded="false">
@@ -541,10 +541,12 @@ function renderResult(result) {
   const label = incompleteLowRisk ? "Checks incomplete" : OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
   const coverage = result.scanCoverage || {
-    mode: result.senderAddressUnavailable ? "partial" : "full",
-    completed: result.senderAddressUnavailable ? ["Message content", "Links", "Attachment filenames"] : ["Sender", "Domain posture", "Content", "Links", "Attachments"],
-    unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
+    mode: "partial", completed: [], unavailable: ["Coverage details"], skipped: []
   };
+  const gaps = [
+    coverage.unavailable.length && "Unavailable checks include " + coverage.unavailable.join(", ") + ".",
+    coverage.skipped?.length && "Skipped checks include " + coverage.skipped.join(", ") + "."
+  ].filter(Boolean);
   const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : coverage.mode === "trusted-message" ? "Trusted-message scan" : coverage.mode === "verified" ? "Verified Outlook scan" : "Full scan";
   const statusMessage = coverage.retryDomainChecks
     ? (v.message || "") + " Domain checks are incomplete. Rescan when connected."
@@ -569,6 +571,7 @@ function renderResult(result) {
           <div><strong>${escapeHtml(v.title || label)}</strong><span>${escapeHtml(statusMessage)}</span></div>
         </div>
         <div class="pd-scan-coverage"><span>${coverageLabel}</span><span>${coverage.completed.length} checks completed${coverage.unavailable.length ? ` · ${coverage.unavailable.length} unavailable` : ""}</span></div>
+        ${gaps.length ? '<details><summary>Check details</summary><small>' + escapeHtml(gaps.join(" ")) + '</small></details>' : ""}
       </div>
 
       <div class="pd-guardian-intro"><strong>Explore the evidence</strong><span>Choose an area when you want more detail.</span></div>
@@ -650,7 +653,7 @@ function buildScanReport(result) {
     senderIdentityEvidence: result.senderIdentity || null,
     unicodeEvidence: result.unicodeEvidence || null,
     subject: result.subject || currentSubject,
-    coverage: result.scanCoverage || { mode: result.senderAddressUnavailable ? "partial" : "full" },
+    coverage: result.scanCoverage || { mode: "partial", completed: [], unavailable: ["Coverage details"], skipped: [] },
     scanDurationMs: result.scanDurationMs ?? null,
     score: result.score,
     outcome: result.outcome,
@@ -684,7 +687,7 @@ function buildScanReport(result) {
       inferences: {
         actionAssurance,
         evidenceChallenge,
-        languageClassification: result.aiClassification || null
+        languageClassification: hasLanguageEstimate(result.aiClassification) ? result.aiClassification : null
       },
       unavailable: (result.scanCoverage?.unavailable || []).slice(0, 20),
       limitations: [
@@ -1284,7 +1287,7 @@ function localAthenaAnswer(question) {
     return "SPF identifies permitted sending servers, DKIM provides a cryptographic message signature, and DMARC defines alignment and handling policy. DNS publication alone is not a message-level pass; Verified Header Mode shows provider-reported results when available.";
   }
   if (/(ai|model|probability|language risk|machine learning|tf.?idf|logistic)/.test(normalized)) {
-    if (!result?.aiClassification?.available) return "A.E.G.I.S. uses a locally packaged TF-IDF and Logistic Regression classifier for wording risk. It is only one capped signal and cannot quarantine a clean email by itself.";
+    if (!hasLanguageEstimate(result?.aiClassification)) return "A.E.G.I.S. uses a locally packaged TF-IDF and Logistic Regression classifier for wording risk. It is only one capped signal and cannot quarantine a clean email by itself.";
     const ai = result.aiClassification;
     return `The local model's wording-risk estimate is ${ai.probabilityPercent}% (${ai.band} band), based on ${ai.tokensAnalyzed} canonical token(s). It does not evaluate links, sender identity or authentication; those are handled separately in the final ${result.score}/100 trust score.`;
   }
