@@ -1,3 +1,4 @@
+import { Study } from "./Study";
 import { useEffect, useState } from "react";
 import { TeamSpotlight } from "./TeamSpotlight";
 import { SectionMotion } from "./SectionMotion";
@@ -181,6 +182,7 @@ export default function Project({ navigate, resources }) {
           </section>
           <section id="research" className="sheet space-y-4">
             <h2>Validation history</h2>
+            <Study />
             <p>
               In one simulated lookup outage with provider DMARC passing, the 23
               phishing samples produced 2 misses in 1.43.3, 16 in 1.43.4 and 7

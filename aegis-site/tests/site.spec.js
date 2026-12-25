@@ -657,3 +657,45 @@ test("download wraps long multilingual subjects across readable lines", async ({
   expect(pdf).toContain("/NotoSansDevanagari-Regular");
   expect(pdf.split("/ActualText").length).toBeGreaterThan(2);
 });
+
+test("study viewer isolates provider counts and rejects inconsistent reports", async ({
+  page,
+}) => {
+  await page.goto("/?view=resources");
+  await page.getByText("Review a mailbox study").click();
+  const input = page.getByLabel(/Study report/);
+  const upload = (data) =>
+    input.setInputFiles({
+      name: "study.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+  const one = { tp: 1, fp: 0, tn: 1, fn: 0 },
+    none = { tp: 0, fp: 0, tn: 0, fn: 0 };
+  const all = {
+    scans: 2,
+    warningOrQuarantine: one,
+    quarantineOnly: { ...one, tp: 0, fn: 1 },
+  };
+  const data = {
+    version: "1.43.5",
+    planned: 3,
+    missing: ["held"],
+    complete: false,
+    all,
+    gmail: all,
+    outlook: { scans: 0, warningOrQuarantine: none, quarantineOnly: none },
+  };
+  await upload(data);
+  await expect(page.getByText(/Incomplete study/)).toBeVisible();
+  await page
+    .getByRole("combobox",{name:"Mail provider"})
+    .selectOption("outlook");
+  await expect(page.getByText(/Phishing detected · No cases/)).toHaveCount(2);
+  await upload({ ...data, planned: 4 });
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText(/Incomplete study/)).toHaveCount(0);
+  await upload(data);
+  await page.getByText("Clear report").click();
+  await expect(input).toBeFocused();
+});
