@@ -12,8 +12,9 @@ On 25 December 2026 we checked [0371e86](https://github.com/Arpit-Agnihotri-15/A
 | `node scripts/test-sync.mjs` | Passed using disposable repositories. |
 | `node scripts/package.mjs` | Packaged committed HEAD as 1.43.5. ZIP integrity and SHA-256 verification both passed. |
 | `npm ci --ignore-scripts` and `npm run check` | Passed in a disposable copy of the website. Type checking, lint, 33 tests and the production build completed. |
+| `npm run e2e` | 24/24 passed in 1.8 minutes with a temporary Chromium 158.0.8127.0 headless shell and the disposable build. |
 
-The standard Playwright CDN returned HTTP 403 locally. The [baseline GitHub Actions run](https://github.com/Arpit-Agnihotri-15/ARGUS/actions/runs/51801746737) independently passed the browser suite and extension smoke test at this exact revision. Those checks use synthetic provider data. The website working tree was left untouched.
+The extension and website trees at `0371e86` matched the [original source baseline](ENGINEERING_BASELINE.md) at `171f8f1`. Only documentation changed between the revisions. The standard Playwright CDN returned HTTP 403 locally. A separate Chrome for Testing launch was blocked by the environment's socket restrictions. The [baseline GitHub Actions run](https://github.com/Arpit-Agnihotri-15/ARGUS/actions/runs/51801746737) independently passed the browser suite and extension smoke test at this exact revision. Those checks use synthetic provider data. The website working tree was left untouched.
 
 ## What the results mean
 

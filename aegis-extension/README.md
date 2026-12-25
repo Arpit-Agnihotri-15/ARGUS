@@ -6,7 +6,9 @@ A.E.G.I.S. is a privacy-first browser extension that adds explainable phishing-r
 
 The 1.43.5 validation candidate continues the Phase 2 Evidence Challenge Alpha while preserving the v0.41 Phase 1 scoring engine. It adds an Outlook compose/draft guard, keeps Microsoft Graph sender/from/recipient identities distinct, and makes Athena's responses easier to scan. The deterministic evidence-provenance ledger remains unchanged: evidence is labelled Observed, Provider-reported, Inferred, Untrusted or Unavailable, and the engine does not alter the trust score or claim that a person authorized an action.
 
-Web dashboard: https://argus-theta-three.vercel.app/
+**Review branch** · [Phase 2 baseline](../docs/PHASE_2_RESULTS.md) · [Phase 3 changes, tests and storage limits](../docs/PHASE_3_RESULTS.md) · [Website handoff](../docs/DASHBOARD_HANDOFF.md)
+
+[Open the hosted web dashboard](https://argus-theta-three.vercel.app/)
 
 **Dashboard sharing defaults to off.** In the extension, use Settings → Share latest scan summary to allow the hosted dashboard to read a limited summary. Turning it off stops subsequent reads. Close or clear an already open dashboard to discard summaries it received. See the [website integration notes](../docs/DASHBOARD_HANDOFF.md) before updating the bridge or its browser tests.
 
@@ -51,7 +53,7 @@ Traditional spam filters are mostly invisible and binary. Users often cannot tel
 - Visible scan failures with retry and privacy-redacted diagnostics
 - Deletable/clearable Zone history and exportable JSON scan reports
 - Independently evaluated packaged classifier with pinned model hash and release checks
-- Floating Home-tab Athena assistant with local explanations, a saved-once Gemini-key fallback, managed-gateway readiness, explicit evidence consent, bounded history, a 20-second timeout and privacy logging
+- Floating Home-tab Athena assistant with local explanations, a saved-once Gemini-key fallback, managed-gateway readiness, explicit evidence consent, single-question remote requests, a 20-second timeout and privacy logging
 - Offline raw-EML header parser that stops at the body boundary and never retains message-body content
 - Relay reconstruction with explicit caller-attested boundaries, unverified-header labels, timestamp anomaly reporting and no human-attribution claim
 - Phase 2 Evidence Challenge Engine with per-item provenance labels and explicit missing-evidence states
@@ -120,7 +122,7 @@ See [`TESTING.md`](TESTING.md) for interpretation, the real-email evaluation pro
 - Standard Mode SPF/DMARC checks confirm whether policies are published in DNS. They do **not** prove that the currently displayed message passed authentication.
 - Optional Gmail Verified Header Mode reads selected metadata headers and shows Gmail's delivery-time SPF/DKIM/DMARC results. It does not read the message body, retain the original header, or independently repeat DKIM cryptography.
 - Optional Outlook Verified Header Mode uses Microsoft Graph `Mail.ReadBasic` for the open message's Sender, From, To/Cc, Reply-To and selected delivery headers. When Outlook's URL contains an incompatible Exchange ID, A.E.G.I.S. first uses a 10-result subject search. If personal Outlook's RequestBroker rejects that request, it inspects at most 100 recent basic-metadata records, exact-checks subject/sender locally and continues only for one unambiguous message. Organization-controlled accounts may require administrator approval; A.E.G.I.S. never bypasses that policy. It does not request the body, preview, attachments, full `Mail.Read`, `offline_access` or a refresh token.
-- The dashboard exports structured JSON and a locally generated PDF prototype forensic report with explicit evidentiary limitations.
+- The extension popup exports JSON and a locally generated PDF. The site's limited dashboard summary omits identifying data and cannot replace the local evidence report.
 - Outlook OAuth uses a public client with PKCE. Its access token is kept only in extension-session storage/memory and cleared on disconnect; it is never exported in a report.
 - Standard Mode checks Reply-To only when the webmail reading pane exposes it. Outlook Verified Header Mode can replace this with provider metadata; Gmail mode currently requests authentication-result headers only.
 - Attachment analysis examines filenames and extensions, not file contents.
@@ -146,6 +148,8 @@ These limitations are deliberate and should be stated clearly in demonstrations.
 | `lib/confusables.js` | Typosquat and impersonation detection |
 | `lib/uts39-data.js` | Packaged official Unicode UTS #39 confusable mappings |
 | `lib/senderIdentity.js` | Display-name, shown-address and visible Reply-To consistency checks |
+| `lib/sharing.js` | Approved dashboard and Athena fields |
+| `lib/scanCache.js` and `lib/scanStorage.js` | Cache freshness, queued storage writes and cleanup |
 | `lib/privacyLog.js` | Privacy-safe activity-event allow-list and retention cap |
 | `lib/gmailHeaderAuth.js` | Trusted Gmail Authentication-Results parsing and input validation |
 | `popup/` | Dashboard, settings and flagged zones |

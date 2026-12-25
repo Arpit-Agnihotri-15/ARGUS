@@ -4,6 +4,8 @@
 
 Protect mailbox confidentiality, provider tokens, the association between a message and its evidence, and the recipient's ability to make an informed decision. Treat rendered mail, imported headers and external requests as untrusted inputs. A provider can authenticate delivery without validating the sender's business intent.
 
+**Candidate update.** The tables below preserve the original review. See the [Phase 3 results](PHASE_3_RESULTS.md) for corrections, retention and residual risks, and the [dashboard handoff](DASHBOARD_HANDOFF.md) for the new sharing contract.
+
 ## Where information travels
 
 | Boundary | Data and current behavior | Required review |
