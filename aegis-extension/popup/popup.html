@@ -97,6 +97,13 @@
     <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
     <button id="clearCacheBtn" class="pd-btn" type="button">Clear scan cache</button>
     <p class="muted small">Every sender's score is cached so repeat opens don't re-scan. If a score looks stuck or wrong for a sender, clear the cache and reopen the email to force a fresh scan. This does not change your trusted-contacts whitelist.</p>
+    <h2>Web dashboard</h2>
+    <label class="pd-toggle-row">
+      <span>Share latest scan summary</span>
+      <input type="checkbox" id="dashboardSharingEnabled" disabled aria-describedby="dashboardSharingInfo dashboardSharingStatus" />
+    </label>
+    <p id="dashboardSharingInfo" class="muted small">Allow argus-theta-three.vercel.app to read the latest scan across this browser profile, including its random scan ID, provider, score, category adjustments, authentication, coverage and action decision. Addresses, subjects, URLs and filenames stay private.</p>
+    <p id="dashboardSharingStatus" class="small" role="status">Checking sharing setting…</p>
     <h2>Athena AI</h2>
     <div class="pd-ai-help-settings">
       <p class="muted small">A managed A.E.G.I.S. AI service will connect automatically when deployed. Until then, you may add a Gemini API key once; it remains saved in this browser profile until you remove it.</p>
@@ -111,7 +118,7 @@
         <span>Share sanitized scan evidence when needed</span>
         <input id="athenaEvidenceConsent" type="checkbox" />
       </label>
-      <p class="muted small">Off by default. Only score, outcome, coverage and short risk labels may be sent. Email text, subject, addresses, raw headers, complete URLs and OAuth tokens are excluded.</p>
+      <p class="muted small">Off by default. General AI sends the current question without chat history. Keep private data out of questions. This switch adds score, outcome, coverage mode, risk categories and action decisions. Email text, subject, addresses, raw headers, complete URLs and OAuth tokens are excluded.</p>
       <div class="pd-ai-settings-actions">
         <button id="testAthenaApiBtn" class="pd-btn" type="button">Test</button>
         <button id="removeAthenaApiKeyBtn" class="pd-btn" type="button">Remove key</button>

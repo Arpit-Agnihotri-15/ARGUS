@@ -8,6 +8,8 @@ The 1.43.5 validation candidate continues the Phase 2 Evidence Challenge Alpha w
 
 Web dashboard: https://argus-theta-three.vercel.app/
 
+**Dashboard sharing defaults to off.** In the extension, use Settings → Share latest scan summary to allow the hosted dashboard to read a limited summary. Turning it off stops subsequent reads. Close or clear an already open dashboard to discard summaries it received. See the [website integration notes](../docs/DASHBOARD_HANDOFF.md) before updating the bridge or its browser tests.
+
 ## Why it matters
 
 Traditional spam filters are mostly invisible and binary. Users often cannot tell why a message was flagged—or why a dangerous message was allowed through. A.E.G.I.S. keeps the user in control by showing the evidence behind every decision and applying a reversible soft-quarantine overlay to high-risk messages.
@@ -73,7 +75,7 @@ Opened email
 
 Email body text is analysed locally and is not uploaded to an A.E.G.I.S. server. Domain names are sent to Cloudflare DNS-over-HTTPS and RDAP services for public-record lookups. If the user explicitly connects a provider, selected metadata is requested directly from the Gmail API or Microsoft Graph; the body is outside the requested scope.
 
-Athena's common score and security explanations remain local. General questions use either a user-supplied Gemini key saved in the browser profile or, after a separately authenticated and rate-limited service is deployed, the managed A.E.G.I.S. gateway. Sanitized scan evidence is shared only when the user enables the separate consent toggle. Activating the gateway also requires adding its exact HTTPS origin to `manifest.json`; never place the provider key in extension source.
+Athena's common score and security explanations remain local. General questions use either a user-supplied Gemini key saved in the browser profile or, after a separately authenticated and rate-limited service is deployed, the managed A.E.G.I.S. gateway. Sanitized scan evidence is shared only when the user enables the separate consent toggle. The worker sends the current question without prior turns. Evidence sharing adds only a score, outcome, coverage mode, fixed risk categories and action decisions. Never put private mail in a general question or a provider key in source.
 
 See [the validation plan](VALIDATION.md) for progress, release criteria and the offline mailbox study.
 

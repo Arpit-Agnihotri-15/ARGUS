@@ -1053,7 +1053,6 @@ const chatModeLabel = document.getElementById("chatModeLabel");
 
 let athenaGeneralAiConfigured = false;
 let athenaRequestInFlight = false;
-const athenaConversation = [];
 
 function setAthenaPopupOpen(open) {
   if (!athenaChatPopup || !athenaLauncher) return;
@@ -1294,7 +1293,7 @@ function localAthenaAnswer(question) {
     return "A.E.G.I.S. can make mistakes. The local language model is a supporting signal, actions are reversible, and unavailable evidence is not treated as a pass. Review the exact deductions and independently verify high-impact requests.";
   }
   if (/(privacy|private|upload|email data)/.test(normalized)) {
-    return "The phishing classifier runs locally. Domain names may be sent for DNS and RDAP lookups. Gemini receives your question only, unless you separately enable sanitized scan-evidence sharing. Email text, subjects, addresses, raw headers, full URLs and OAuth tokens are excluded from that context.";
+    return "The phishing classifier runs locally. Domain names may be sent for DNS and RDAP lookups. General AI receives your current question, plus a limited summary only if you opt in. Keep private information out of questions. Email text, subjects, addresses, raw headers, full URLs and OAuth tokens are excluded from that context.";
   }
   if (/(how.*scan|rescan)/.test(normalized)) {
     return "Open an email in Gmail or Outlook. Auto-scan handles it automatically, or use the Scan tab and the Rescan control for a fresh result.";
@@ -1308,15 +1307,11 @@ function sanitizedEvidenceForAssistant() {
     score: Number.isFinite(Number(currentResult.score)) ? Number(currentResult.score) : null,
     outcome: String(currentResult.outcome || "unknown").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 40),
     coverageMode: String(currentResult.scanCoverage?.mode || "unknown").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 40),
-    actionDecisions: (currentResult.actionAssurance?.actions || []).slice(0, 6).map(action => ({
-      action: String(action.label || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 100),
-      decision: String(action.decision || "UNKNOWN").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 30),
-      reason: String(action.reason || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 180)
+    actionDecisions: (currentResult.actionAssurance?.actions || []).slice(0, 6).map(item => ({
+      action: item.id, decision: item.decision
     })),
-    riskLabels: (currentResult.breakdown || [])
-      .filter(item => Number(item.delta) < 0)
-      .slice(0, 8)
-      .map(item => String(item.label || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 160))
+    riskLabels: Object.keys(CATEGORY_LABELS).filter(key =>
+      currentResult.summary?.[key]?.some(item => item.delta < 0))
   };
 }
 
@@ -1326,7 +1321,6 @@ async function handleChatQuestion(question) {
   chatAppend(cleanQuestion, "user");
   const localAnswer = localAthenaAnswer(cleanQuestion);
   if (localAnswer) {
-    athenaConversation.push({ role: "user", text: cleanQuestion }, { role: "model", text: localAnswer });
     chatAppend(localAnswer, "bot");
     return;
   }
@@ -1339,14 +1333,11 @@ async function handleChatQuestion(question) {
   const response = await sendRuntimeRequest("ATHENA_AI_ASK", {
     payload: {
       question: cleanQuestion,
-      history: athenaConversation.slice(-6),
       evidence: sanitizedEvidenceForAssistant()
     }
   });
   const responseText = response.ok ? response.result.answer : response.error;
   if (pending) pending.textContent = formatAthenaResponse(responseText || "No answer was returned.");
-  athenaConversation.push({ role: "user", text: cleanQuestion }, { role: "model", text: responseText || "No answer was returned." });
-  while (athenaConversation.length > 8) athenaConversation.shift();
   athenaRequestInFlight = false;
 }
 
@@ -1522,6 +1513,31 @@ disconnectOutlookBtn?.addEventListener("click", async () => {
   disconnectOutlookBtn.disabled = false;
   if (currentEmail && activeTabUrl.includes("outlook.")) {
     await requestManualScan("Outlook disconnected. Rescanning in standard local mode…");
+  }
+});
+
+const dashboardSharing = document.getElementById("dashboardSharingEnabled");
+const sharingStatus = document.getElementById("dashboardSharingStatus");
+function showSharingState(enabled) {
+  dashboardSharing.checked = enabled === true;
+  dashboardSharing.disabled = false;
+  sharingStatus.textContent = dashboardSharing.checked
+    ? "Sharing is on. Turn it off to stop future transfers. Clear or close the dashboard to discard received summaries."
+    : "Sharing is off. The dashboard can still check the extension connection.";
+}
+chrome.storage.local.get("dashboardSharingEnabled").then(
+  data => showSharingState(data.dashboardSharingEnabled),
+  () => { sharingStatus.textContent = "Sharing setting unavailable. Reopen Settings to check."; }
+);
+dashboardSharing.addEventListener("change", async () => {
+  dashboardSharing.disabled = true;
+  const enabled = dashboardSharing.checked;
+  try {
+    await chrome.storage.local.set({ dashboardSharingEnabled: enabled });
+    showSharingState(enabled);
+  } catch {
+    showSharingState(!enabled);
+    sharingStatus.textContent = "Change not saved. Check the setting again before opening the dashboard.";
   }
 });
 
