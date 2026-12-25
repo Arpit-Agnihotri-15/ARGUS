@@ -107,7 +107,8 @@ for (const width of [375, 820, 1366])
     expect(file.suggestedFilename()).toContain("Simulation");
     const pdf = (await readFile(await file.path())).toString("ascii");
     expect(pdf).toContain("U+0430");
-    expect(pdf).toMatch(/q 510 0 0 16 45 [0-9.]+ cm BI/);
+    expect(pdf).toContain("/NotoSans-Regular");
+    expect(pdf).toContain("/ActualText");
     expect(errors).toEqual([]);
   });
 test("extension contract and clear", async ({ page }) => {
@@ -652,5 +653,7 @@ test("download wraps long multilingual subjects across readable lines", async ({
   const pending = page.waitForEvent("download");
   await page.getByRole("dialog").getByText("Download PDF").click();
   const pdf = (await readFile(await (await pending).path())).toString("ascii");
-  expect(pdf.split("BI /W 1020").length).toBeGreaterThan(2);
+  expect(pdf).toContain("/FontFile2");
+  expect(pdf).toContain("/NotoSansDevanagari-Regular");
+  expect(pdf.split("/ActualText").length).toBeGreaterThan(2);
 });
