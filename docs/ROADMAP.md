@@ -1,6 +1,6 @@
 # A.E.G.I.S. engineering roadmap
 
-The next milestone is a repeatable test run at the [recorded revision](ENGINEERING_BASELINE.md). The sequence below is a proposal for engineering work. The phase numbers are independent of the product roadmap in PRD v2.0 and the extension's historical release gates.
+[Phase 2](PHASE_2_RESULTS.md) reproduced the regression baseline. The [Phase 3 extension changes](PHASE_3_RESULTS.md) cover the five priority issues plus the cache and DNS checks that affect them. [Website integration](DASHBOARD_HANDOFF.md) is still pending. Provider layout validation and the wider reliability work remain open. The phase numbers are independent of the product roadmap in PRD v2.0 and the extension's historical release gates.
 
 | Phase | Work | Evidence needed to finish |
 | --- | --- | --- |
@@ -12,6 +12,10 @@ The next milestone is a repeatable test run at the [recorded revision](ENGINEERI
 | 5 · Complete evidence guidance | Connect header evidence, record verification activity and preserve provenance across exports. | A reviewer can trace a decision and see missing evidence. Resolving a challenge never grants authorization or silently changes the score. |
 | 6 · Validate independently | Evaluate detection and action guidance as separate questions. | Publish denominators, false warnings, false quarantines, misses, abstentions, incomplete scans, latency and uncertainty. Separate language-only results from complete system results. |
 | 7 · Decide on release | Review privacy, provider support, accessibility, rollback and known limitations. | Record the tested build, artifact checks, unresolved risks and release decision. A published ZIP alone does not establish readiness. |
+
+## Where does IP location fit?
+
+The PRD calls origin tracing product Phase 3. Engineering Phase 3 here covers privacy, identity and evidence quality. The current [relay parser](../aegis-extension/lib/relayPath.js) works offline. This branch adds no IP geolocation, ASN lookup, map or campaign clustering. Those features need separate planning for evidence provenance, disclosure and confidence. A relay address alone cannot identify a person's location.
 
 ## Reconcile earlier product requirements
 

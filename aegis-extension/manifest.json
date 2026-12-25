@@ -26,9 +26,7 @@
   },
   "externally_connectable": {
     "matches": [
-      "https://argus-theta-three.vercel.app/*",
-      "http://localhost:*/*",
-      "http://127.0.0.1:*/*"
+      "https://argus-theta-three.vercel.app/*"
     ]
   },
   "background": {
@@ -43,7 +41,7 @@
         "https://outlook.office365.com/*",
         "https://outlook.cloud.microsoft/*"
       ],
-      "js": ["lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/attachmentAnalysis.js", "lib/trustScore.js", "content.js"],
+      "js": ["lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/attachmentAnalysis.js", "lib/trustScore.js", "lib/scanCache.js", "content.js"],
       "css": ["styles/banner.css"],
       "run_at": "document_idle"
     }

@@ -12,6 +12,7 @@ const AEGIS_MICROSOFT_CLIENT_ID = "a273c6f1-b230-4dbb-bce8-597a04491a25";
 const AEGIS_MICROSOFT_TENANT = "common";
 const AEGIS_MICROSOFT_SCOPES = ["openid", "profile", "Mail.ReadBasic"];
 const AEGIS_OUTLOOK_MESSAGE_SELECT = [
+  "id",
   "subject",
   "sender",
   "from",
@@ -136,6 +137,14 @@ function buildOutlookMessageSearch(subject, senderEmail) {
   return clauses.join(" AND ");
 }
 
+// Delegated mail can expose either represented From or submitting Sender.
+// Retain both fields, but require an exact match to one when a sender is known.
+function matchesOutlookSender(message, email) {
+  const expected = normalizeOutlookEmail(email);
+  return !!expected && [message?.sender, message?.from].some(person =>
+    normalizeOutlookEmail(person?.emailAddress?.address) === expected);
+}
+
 /**
  * Choose a Graph message only when the open Outlook message can be matched
  * without guessing. The Graph collection request is already exact-subject
@@ -157,20 +166,11 @@ function selectOutlookMessageCandidate(messages, subject, senderEmail, hasMore =
     return { message: null, reason: "Microsoft Graph could not find the open Outlook message by its exact subject." };
   }
 
-  const wantedSender = normalizeOutlookEmail(senderEmail);
-  if (wantedSender) {
-    const senderMatches = subjectMatches.filter(message => {
-      const graphSender = message?.sender?.emailAddress?.address || message?.from?.emailAddress?.address || "";
-      return normalizeOutlookEmail(graphSender) === wantedSender;
-    });
-    if (senderMatches.length === 1) return { message: senderMatches[0], reason: null };
-    if (senderMatches.length > 1) {
-      return { message: null, reason: "Multiple Outlook messages share this subject and sender, so A.E.G.I.S. refused to guess." };
-    }
-  }
-
-  if (subjectMatches.length === 1) return { message: subjectMatches[0], reason: null };
-  return { message: null, reason: "Multiple Outlook messages share this subject, so A.E.G.I.S. refused to guess." };
+  const matches = subjectMatches.filter(message => matchesOutlookSender(message, senderEmail));
+  if (matches.length === 1) return { message: matches[0], reason: null };
+  return { message: null, reason: matches.length
+    ? "Multiple Outlook messages share this subject and sender, so A.E.G.I.S. refused to guess."
+    : "No matching sender was confirmed. A subject alone cannot identify the open message." };
 }
 
 function parseOutlookMessageRecord(message) {

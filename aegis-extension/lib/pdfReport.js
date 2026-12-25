@@ -75,6 +75,7 @@ function aegisReportLines(report) {
   const ai = report.aiClassification || {};
   field("Model available", ai.available === true ? "Yes" : "No");
   field("Language-risk estimate", ai.available === true && typeof ai.probabilityPercent === "number" ? `${ai.probabilityPercent}%` : null);
+  if (ai.extractionIncomplete) add("Message extraction was incomplete.");
   field("Risk band", ai.band);
   field("Strongest phishing-language features", (ai.strongestPhishingTerms || []).slice(0, 5).map(item => item.term).join(", ") || null);
   add("The model is a local supporting linguistic signal, not proof of fraud or actor attribution. It cannot quarantine a message by itself.");

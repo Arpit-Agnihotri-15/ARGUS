@@ -165,7 +165,7 @@ console.table({
 console.log("Warnings on legitimate cases:",safeWarnings,"Warnings on phishing cases:",phishingWarnings);
 assert(safeWarnings<=2,"Unexpected increase in warnings on legitimate scenarios");
 assert.equal(fp+fn,0,"Synthetic decision regression");
-for(const file of ["run-study-tests.js","run-reliability-tests.js","run-provider-parity-tests.js","run-evidence-challenge-tests.js","run-action-assurance-tests.js","run-independent-ai-evaluation.js"]){
+for(const file of ["run-storage-tests.js", "run-coverage-tests.js", "run-message-binding-tests.js", "run-sharing-tests.js", "run-study-tests.js","run-reliability-tests.js","run-provider-parity-tests.js","run-evidence-challenge-tests.js","run-action-assurance-tests.js","run-independent-ai-evaluation.js"]){
  childProcess.execFileSync(process.execPath,[path.join(__dirname,file)],{stdio:"inherit"})
 }
 childProcess.execFileSync(process.execPath, [path.join(__dirname, "run-link-tests.js")], { stdio: "inherit" });

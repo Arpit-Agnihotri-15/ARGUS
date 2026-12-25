@@ -64,6 +64,9 @@ let activeTabId = null;
 let activeTabUrl = "";
 let currentEmail = null;
 let currentSubject = "";
+let currentIdentity = null;
+let currentSnapshot = null;
+let currentStorageKey = null;
 let currentZone = "danger";
 let currentResult = null;
 const ENGINE_VERSION = chrome.runtime.getManifest().version;
@@ -73,7 +76,7 @@ function sameMessageText(a, b) {
 }
 
 function diagnosticMatchesCurrentMessage(diagnostic) {
-  return !!diagnostic && sameMessageText(diagnostic.email, currentEmail) &&
+  return isFreshScan(diagnostic) && diagnostic.scanStorageKey === currentStorageKey && sameMessageText(diagnostic.email, currentEmail) &&
     sameMessageText(diagnostic.subject, currentSubject);
 }
 
@@ -83,7 +86,7 @@ function requestManualScan(statusMessage = "Scanning…") {
   return new Promise(resolve => {
     chrome.tabs.sendMessage(
       activeTabId,
-      { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject },
+      { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject, messageIdentityKey: currentIdentity, scanStorageKey: currentStorageKey },
       async response => {
         const runtimeMessage = chrome.runtime.lastError?.message;
         if (runtimeMessage || !response?.ok) {
@@ -210,7 +213,7 @@ function displayAiBand(percent) {
 
 function renderAiSection(result) {
   const ai = result.aiClassification;
-  if (!ai?.available) return `
+  if (!hasLanguageEstimate(ai)) return `
     <div class="pd-dashboard-section">
       <h2>🧠 AI language analysis</h2>
       <p>Language-risk percentage withheld for this scan.</p>
@@ -240,7 +243,7 @@ function renderScoreCalculation(result) {
         ${rows || '<li><span>No deductions applied</span><strong>0</strong></li>'}
         <li class="pd-calculation-total"><span>Final trust score</span><strong>${result.score}</strong></li>
       </ul>
-      ${result.isKnownContact ? '<p class="muted small">Trusted sender reputation was accepted, while links, message content and attachments were still checked.</p>' : ''}
+      ${result.isKnownContact ? '<p class="muted small">Sender reputation checks were skipped for this trusted sender. See Check details for other skipped checks.</p>' : ''}
     </div>
   `;
 }
@@ -470,7 +473,7 @@ function renderGuardianCard(key, guardian, result) {
   const statuses = {
     sentinel: result.senderAddressUnavailable ? "Partial identity" : "Identity checked",
     investigator: result.evidenceChallenge?.overallStatus === "DO_NOT_PROCEED" ? "Verification required" : "Evidence ready",
-    analyst: result.aiClassification?.available ? "Analysis ready" : "Local model unavailable",
+    analyst: hasLanguageEstimate(result.aiClassification) ? "Analysis ready" : "Local model unavailable",
     pathfinder: result.links?.length ? `${result.links.length} link${result.links.length === 1 ? "" : "s"} checked` : "No links found"
   };
   return `<button class="pd-guardian-card pd-guardian-${key}" type="button" data-guardian="${key}" aria-expanded="false">
@@ -539,10 +542,12 @@ function renderResult(result) {
   const label = incompleteLowRisk ? "Checks incomplete" : OUTCOME_LABELS[result.outcome] || result.outcome;
   const v = result.verdict || {};
   const coverage = result.scanCoverage || {
-    mode: result.senderAddressUnavailable ? "partial" : "full",
-    completed: result.senderAddressUnavailable ? ["Message content", "Links", "Attachment filenames"] : ["Sender", "Domain posture", "Content", "Links", "Attachments"],
-    unavailable: result.senderAddressUnavailable ? ["Sender identity", "Domain posture", "Domain age"] : []
+    mode: "partial", completed: [], unavailable: ["Coverage details"], skipped: []
   };
+  const gaps = [
+    coverage.unavailable.length && "Unavailable checks include " + coverage.unavailable.join(", ") + ".",
+    coverage.skipped?.length && "Skipped checks include " + coverage.skipped.join(", ") + "."
+  ].filter(Boolean);
   const coverageLabel = coverage.mode === "partial" ? "Partial scan" : coverage.mode === "trusted" ? "Trusted-sender scan" : coverage.mode === "trusted-message" ? "Trusted-message scan" : coverage.mode === "verified" ? "Verified Outlook scan" : "Full scan";
   const statusMessage = coverage.retryDomainChecks
     ? (v.message || "") + " Domain checks are incomplete. Rescan when connected."
@@ -567,6 +572,7 @@ function renderResult(result) {
           <div><strong>${escapeHtml(v.title || label)}</strong><span>${escapeHtml(statusMessage)}</span></div>
         </div>
         <div class="pd-scan-coverage"><span>${coverageLabel}</span><span>${coverage.completed.length} checks completed${coverage.unavailable.length ? ` · ${coverage.unavailable.length} unavailable` : ""}</span></div>
+        ${gaps.length ? '<details><summary>Check details</summary><small>' + escapeHtml(gaps.join(" ")) + '</small></details>' : ""}
       </div>
 
       <div class="pd-guardian-intro"><strong>Explore the evidence</strong><span>Choose an area when you want more detail.</span></div>
@@ -589,7 +595,7 @@ function renderResult(result) {
   `;
 
   document.getElementById("removeCurrentTrustBtn")?.addEventListener("click", () =>
-    removeTrust(result.email, true, !!result.isTrustedMessage, result.subject, result.scanCacheKeyEmail)
+    removeTrust(result.email, true, !!result.isTrustedMessage, result.messageTrustKey, result.scanCacheKeyEmail)
   );
   document.getElementById("exportPdfReportBtn")?.addEventListener("click", () => exportPdfScanReport(result));
   document.getElementById("exportJsonReportBtn")?.addEventListener("click", () => exportScanReport(result));
@@ -597,20 +603,13 @@ function renderResult(result) {
   scanBtn.textContent = "Rescan this email";
 }
 
-function getTrustedMessageKey(email, subject) {
-  return `${String(email || "").trim().toLowerCase()}|${String(subject || "").trim().toLowerCase()}`;
-}
-
-async function removeTrust(email, rescanCurrent = false, isTrustedMessage = false, subject = "", scanCacheKeyEmail = "") {
-  const latest = await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides", "scanResultsByEmail"]);
-  const updated = (latest.contactWhitelist || []).filter(itemEmail => itemEmail.toLowerCase() !== email.toLowerCase());
-  const updatedMessages = (latest.trustedMessageOverrides || []).filter(key => key !== getTrustedMessageKey(email, subject));
-  const results = latest.scanResultsByEmail || {};
-  delete results[email.toLowerCase()];
-  if (scanCacheKeyEmail) delete results[String(scanCacheKeyEmail).toLowerCase()];
-  await chrome.storage.local.set({ contactWhitelist: updated, trustedMessageOverrides: updatedMessages, scanResultsByEmail: results });
-  await chrome.storage.local.remove("lastScan");
+async function removeTrust(email, rescanCurrent = false, isTrustedMessage = false, messageKey = null, scanCacheKeyEmail = "") {
+  const response = await sendRuntimeRequest("CHANGE_TRUST", {
+    email, messageKey: isTrustedMessage ? messageKey : null, enabled: false
+  });
+  if (!response.ok) return window.alert("Could not remove trust. Please retry.");
   await renderTrustedSenders();
+  await renderTrustedMessages();
   const currentKey = currentEmail?.toLowerCase();
   if (rescanCurrent && activeTabId && (currentKey === email.toLowerCase() || currentKey === String(scanCacheKeyEmail).toLowerCase())) {
     await requestManualScan(isTrustedMessage ? "Message trust removed. Restoring Outlook partial-scan checks…" : "Trust removed. Rescanning with normal sender checks…");
@@ -651,7 +650,7 @@ function buildScanReport(result) {
     senderIdentityEvidence: result.senderIdentity || null,
     unicodeEvidence: result.unicodeEvidence || null,
     subject: result.subject || currentSubject,
-    coverage: result.scanCoverage || { mode: result.senderAddressUnavailable ? "partial" : "full" },
+    coverage: result.scanCoverage || { mode: "partial", completed: [], unavailable: ["Coverage details"], skipped: [] },
     scanDurationMs: result.scanDurationMs ?? null,
     score: result.score,
     outcome: result.outcome,
@@ -685,7 +684,7 @@ function buildScanReport(result) {
       inferences: {
         actionAssurance,
         evidenceChallenge,
-        languageClassification: result.aiClassification || null
+        languageClassification: hasLanguageEstimate(result.aiClassification) ? result.aiClassification : null
       },
       unavailable: (result.scanCoverage?.unavailable || []).slice(0, 20),
       limitations: [
@@ -770,11 +769,11 @@ async function renderTrustedSenders() {
 
 function parseTrustedMessageKey(key) {
   const value = String(key || "");
-  const divider = value.indexOf("|");
-  return {
-    emailKey: divider >= 0 ? value.slice(0, divider) : value,
-    subject: divider >= 0 ? value.slice(divider + 1) : "Outlook message"
-  };
+  try {
+    const [type, host, account, id] = JSON.parse(value);
+    if (type === "outlook-v2") return { subject: host + " · " + account + " · …" + id.slice(-8) };
+  } catch { /* Old sender/subject keys have no safe identity. */ }
+  return { subject: "Legacy entry (inactive)" };
 }
 
 async function renderTrustedMessages() {
@@ -799,12 +798,8 @@ async function renderTrustedMessages() {
     remove.className = "pd-btn pd-remove-trust";
     remove.textContent = "Remove trust";
     remove.addEventListener("click", async () => {
-      const latest = await chrome.storage.local.get(["trustedMessageOverrides", "scanResultsByEmail"]);
-      const updated = (latest.trustedMessageOverrides || []).filter(itemKey => itemKey !== key);
-      const results = latest.scanResultsByEmail || {};
-      delete results[String(parsed.emailKey || "").toLowerCase()];
-      await chrome.storage.local.set({ trustedMessageOverrides: updated, scanResultsByEmail: results });
-      await chrome.storage.local.remove("lastScan");
+      const response = await sendRuntimeRequest("CHANGE_TRUST", { messageKey: key, enabled: false });
+      if (!response.ok) return window.alert("Could not remove trust. Please retry.");
       await renderTrustedMessages();
     });
     item.append(label, remove);
@@ -964,11 +959,18 @@ async function renderHistory(email) {
 // Issue #6 fix: look up the per-email result map instead of a single
 // global "last write wins" key, and render directly, called both on
 // popup init and whenever storage changes while the popup stays open.
+function matchesOpenScan(result) {
+  return isFreshScan(result) && result.engineVersion === ENGINE_VERSION &&
+    result.subjectKey === currentSubject.trim().toLowerCase() &&
+    result.messageIdentityKey === currentIdentity && result.messageSnapshotKey === currentSnapshot &&
+    (!result.isTrustedMessage || (result.messageTrustKey && result.messageTrustKey === currentIdentity));
+}
+
 async function loadAndRenderCurrentEmail() {
   if (!currentEmail) return;
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
-  const result = scanResultsByEmail[currentEmail.toLowerCase()];
-  if (result && result.engineVersion === ENGINE_VERSION && result.subjectKey === String(currentSubject || "").trim().toLowerCase()) {
+  const result = scanResultsByEmail[currentStorageKey];
+  if (matchesOpenScan(result)) {
     renderResult(result);
     renderHistory(currentEmail);
     renderZoneList();
@@ -1003,17 +1005,15 @@ async function renderZoneList() {
   zoneList.querySelectorAll(".pd-zone-delete").forEach(button => {
     button.addEventListener("click", async () => {
       const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
-      const stored = await chrome.storage.local.get(key);
-      const updated = stored[key] || [];
-      updated.splice(Number(button.dataset.index), 1);
-      await chrome.storage.local.set({ [key]: updated });
+      const dedupeKey = items[Number(button.dataset.index)]?.dedupeKey;
+      if (dedupeKey) await sendRuntimeRequest("DELETE_ZONE", { zone: key, dedupeKey });
     });
   });
 }
 
 document.getElementById("clearZoneBtn").addEventListener("click", async () => {
   const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
-  await chrome.storage.local.set({ [key]: [] });
+  await sendRuntimeRequest("DELETE_ZONE", { zone: key, clearAll: true });
 });
 
 // ---------- Live updates while popup is open ----------
@@ -1053,7 +1053,6 @@ const chatModeLabel = document.getElementById("chatModeLabel");
 
 let athenaGeneralAiConfigured = false;
 let athenaRequestInFlight = false;
-const athenaConversation = [];
 
 function setAthenaPopupOpen(open) {
   if (!athenaChatPopup || !athenaLauncher) return;
@@ -1277,7 +1276,7 @@ function localAthenaAnswer(question) {
     return "SPF identifies permitted sending servers, DKIM provides a cryptographic message signature, and DMARC defines alignment and handling policy. DNS publication alone is not a message-level pass; Verified Header Mode shows provider-reported results when available.";
   }
   if (/(ai|model|probability|language risk|machine learning|tf.?idf|logistic)/.test(normalized)) {
-    if (!result?.aiClassification?.available) return "A.E.G.I.S. uses a locally packaged TF-IDF and Logistic Regression classifier for wording risk. It is only one capped signal and cannot quarantine a clean email by itself.";
+    if (!hasLanguageEstimate(result?.aiClassification)) return "A.E.G.I.S. uses a locally packaged TF-IDF and Logistic Regression classifier for wording risk. It is only one capped signal and cannot quarantine a clean email by itself.";
     const ai = result.aiClassification;
     return `The local model's wording-risk estimate is ${ai.probabilityPercent}% (${ai.band} band), based on ${ai.tokensAnalyzed} canonical token(s). It does not evaluate links, sender identity or authentication; those are handled separately in the final ${result.score}/100 trust score.`;
   }
@@ -1285,7 +1284,8 @@ function localAthenaAnswer(question) {
     if (!result) return "Open and scan an email first to see check coverage.";
     const completed = result.scanCoverage?.completed || [];
     const unavailable = result.scanCoverage?.unavailable || [];
-    return `Coverage mode: ${result.scanCoverage?.mode || "unknown"}. Completed: ${completed.join(", ") || "not reported"}.${unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : " No checks were marked unavailable."}`;
+    const skipped = result.scanCoverage?.skipped || [];
+    return `Coverage mode: ${result.scanCoverage?.mode || "unknown"}. Completed: ${completed.join(", ") || "not reported"}.${unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : " No checks were marked unavailable."}${skipped.length ? " Skipped checks include " + skipped.join(", ") + "." : ""}`;
   }
   if (/(report|export|evidence passport|json|pdf)/.test(normalized)) {
     return "Use the report controls on Home to export JSON or PDF. The Evidence Passport separates facts, inferences, unavailable evidence and limitations; raw message bodies, raw headers and full URLs are excluded from the JSON export.";
@@ -1294,7 +1294,7 @@ function localAthenaAnswer(question) {
     return "A.E.G.I.S. can make mistakes. The local language model is a supporting signal, actions are reversible, and unavailable evidence is not treated as a pass. Review the exact deductions and independently verify high-impact requests.";
   }
   if (/(privacy|private|upload|email data)/.test(normalized)) {
-    return "The phishing classifier runs locally. Domain names may be sent for DNS and RDAP lookups. Gemini receives your question only, unless you separately enable sanitized scan-evidence sharing. Email text, subjects, addresses, raw headers, full URLs and OAuth tokens are excluded from that context.";
+    return "The phishing classifier runs locally. Domain names may be sent for DNS and RDAP lookups. General AI receives your current question, plus a limited summary only if you opt in. Keep private information out of questions. Email text, subjects, addresses, raw headers, full URLs and OAuth tokens are excluded from that context.";
   }
   if (/(how.*scan|rescan)/.test(normalized)) {
     return "Open an email in Gmail or Outlook. Auto-scan handles it automatically, or use the Scan tab and the Rescan control for a fresh result.";
@@ -1308,15 +1308,11 @@ function sanitizedEvidenceForAssistant() {
     score: Number.isFinite(Number(currentResult.score)) ? Number(currentResult.score) : null,
     outcome: String(currentResult.outcome || "unknown").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 40),
     coverageMode: String(currentResult.scanCoverage?.mode || "unknown").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 40),
-    actionDecisions: (currentResult.actionAssurance?.actions || []).slice(0, 6).map(action => ({
-      action: String(action.label || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 100),
-      decision: String(action.decision || "UNKNOWN").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 30),
-      reason: String(action.reason || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 180)
+    actionDecisions: (currentResult.actionAssurance?.actions || []).slice(0, 6).map(item => ({
+      action: item.id, decision: item.decision
     })),
-    riskLabels: (currentResult.breakdown || [])
-      .filter(item => Number(item.delta) < 0)
-      .slice(0, 8)
-      .map(item => String(item.label || "").replace(/[\u0000-\u001f{}<>]/g, " ").slice(0, 160))
+    riskLabels: Object.keys(CATEGORY_LABELS).filter(key =>
+      currentResult.summary?.[key]?.some(item => item.delta < 0))
   };
 }
 
@@ -1326,7 +1322,6 @@ async function handleChatQuestion(question) {
   chatAppend(cleanQuestion, "user");
   const localAnswer = localAthenaAnswer(cleanQuestion);
   if (localAnswer) {
-    athenaConversation.push({ role: "user", text: cleanQuestion }, { role: "model", text: localAnswer });
     chatAppend(localAnswer, "bot");
     return;
   }
@@ -1339,14 +1334,11 @@ async function handleChatQuestion(question) {
   const response = await sendRuntimeRequest("ATHENA_AI_ASK", {
     payload: {
       question: cleanQuestion,
-      history: athenaConversation.slice(-6),
       evidence: sanitizedEvidenceForAssistant()
     }
   });
   const responseText = response.ok ? response.result.answer : response.error;
   if (pending) pending.textContent = formatAthenaResponse(responseText || "No answer was returned.");
-  athenaConversation.push({ role: "user", text: cleanQuestion }, { role: "model", text: responseText || "No answer was returned." });
-  while (athenaConversation.length > 8) athenaConversation.shift();
   athenaRequestInFlight = false;
 }
 
@@ -1395,10 +1387,13 @@ async function init() {
     const currentMessage = response.messages?.[0] || { email: response.emails[0], subject: "" };
     currentEmail = currentMessage.email;
     currentSubject = currentMessage.subject || "";
+    currentIdentity = currentMessage.messageIdentityKey ?? null;
+    currentSnapshot = currentMessage.messageSnapshotKey ?? null;
+    currentStorageKey = currentMessage.scanStorageKey ?? null;
 
     const { scanResultsByEmail = {}, lastScanError = null } = await chrome.storage.local.get(["scanResultsByEmail", "lastScanError"]);
-    const existing = scanResultsByEmail[currentEmail.toLowerCase()];
-    if (existing && existing.engineVersion === ENGINE_VERSION && existing.subjectKey === currentSubject.trim().toLowerCase()) {
+    const existing = scanResultsByEmail[currentStorageKey];
+    if (matchesOpenScan(existing)) {
       renderResult(existing);
     } else if (diagnosticMatchesCurrentMessage(lastScanError)) {
       renderScanFailure(lastScanError);
@@ -1413,9 +1408,8 @@ async function init() {
             !sameMessageText(currentSubject, currentMessage.subject || "")) return;
         const { scanResultsByEmail: latestResults = {} } =
           await chrome.storage.local.get("scanResultsByEmail");
-        const latest = latestResults[currentEmail.toLowerCase()];
-        if (!latest || latest.engineVersion !== ENGINE_VERSION ||
-            latest.subjectKey !== currentSubject.trim().toLowerCase()) {
+        const latest = latestResults[currentStorageKey];
+        if (!matchesOpenScan(latest)) {
           requestManualScan("Completing sender and domain checks…");
         }
       }, 1200);
@@ -1485,7 +1479,7 @@ disconnectGmailBtn?.addEventListener("click", async () => {
     gmailOAuthMessage.textContent = response.error || "Could not disconnect Gmail.";
     return;
   }
-  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  await sendRuntimeRequest("CLEAR_PROVIDER_RESULTS");
   paintGmailOAuthStatus(response.status, "Gmail permission was revoked. Standard local scanning is still active.");
   disconnectGmailBtn.disabled = false;
   if (currentEmail && activeTabUrl.includes("mail.google.com")) {
@@ -1517,7 +1511,7 @@ disconnectOutlookBtn?.addEventListener("click", async () => {
     outlookOAuthMessage.textContent = response.error || "Could not disconnect Outlook.";
     return;
   }
-  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  await sendRuntimeRequest("CLEAR_PROVIDER_RESULTS");
   paintOutlookOAuthStatus(response.status, "The local Outlook session token was cleared. Standard local scanning is still active.");
   disconnectOutlookBtn.disabled = false;
   if (currentEmail && activeTabUrl.includes("outlook.")) {
@@ -1525,16 +1519,41 @@ disconnectOutlookBtn?.addEventListener("click", async () => {
   }
 });
 
+const dashboardSharing = document.getElementById("dashboardSharingEnabled");
+const sharingStatus = document.getElementById("dashboardSharingStatus");
+function showSharingState(enabled) {
+  dashboardSharing.checked = enabled === true;
+  dashboardSharing.disabled = false;
+  sharingStatus.textContent = dashboardSharing.checked
+    ? "Sharing is on. Turn it off to stop future transfers. Clear or close the dashboard to discard received summaries."
+    : "Sharing is off. The dashboard can still check the extension connection.";
+}
+chrome.storage.local.get("dashboardSharingEnabled").then(
+  data => showSharingState(data.dashboardSharingEnabled),
+  () => { sharingStatus.textContent = "Sharing setting unavailable. Reopen Settings to check."; }
+);
+dashboardSharing.addEventListener("change", async () => {
+  dashboardSharing.disabled = true;
+  const enabled = dashboardSharing.checked;
+  try {
+    await chrome.storage.local.set({ dashboardSharingEnabled: enabled });
+    showSharingState(enabled);
+  } catch {
+    showSharingState(!enabled);
+    sharingStatus.textContent = "Change not saved. Check the setting again before opening the dashboard.";
+  }
+});
+
 const clearCacheBtn = document.getElementById("clearCacheBtn");
 if (clearCacheBtn) {
   clearCacheBtn.addEventListener("click", async () => {
-    // Clears only the per-sender score cache (scanResultsByEmail/lastScan) —
-    // deliberately NOT contactWhitelist, so trusted contacts stay trusted.
-    // Useful after a fix that changes how a sender is identified: an old,
-    // wrongly-keyed cache entry from before the fix can otherwise keep
-    // showing a stale score for that sender indefinitely, since this cache
-    // has no TTL (it's pruned by count, not by age).
-    await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+    const response = await sendRuntimeRequest("CLEAR_SCAN_CACHE");
+    if (!response.ok) {
+      clearCacheBtn.textContent = "Could not clear cache. Retry";
+      return;
+    }
+    currentResult = null;
+    renderEmpty("Scan cache cleared. Scan an open message to see a new result.");
     clearCacheBtn.textContent = "Cleared";
     clearCacheBtn.disabled = true;
     setTimeout(() => {

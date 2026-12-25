@@ -47,7 +47,7 @@ function createPrivacyActivityEvent(type, details = {}) {
     event.purpose = "Local raw-message header parsing and relay reconstruction";
     event.bodyRetained = false;
   } else if (safeType === "GENAI_ASSISTANT") {
-    event.provider = "Google Gemini API (user key)";
+    event.provider = details.managed === true ? "Managed Athena" : "Google Gemini API (user key)";
     event.purpose = details.emailEvidenceIncluded
       ? "General answer with user-approved sanitized scan evidence"
       : "General answer from the user's question only";

@@ -1,6 +1,16 @@
 # A.E.G.I.S. — Change Log
 
-## 1.43.5 lookup coverage review (unreleased)
+## Review branch · Extension privacy and evidence integrity
+
+- Ask for dashboard sharing permission and send a limited latest-scan summary. [Website integration guide](../docs/DASHBOARD_HANDOFF.md)
+- Keep previous chat turns out of remote Athena requests. Check evidence permission on every request.
+- Require mailbox and message identifiers for hidden-sender trust. Reject ambiguous or conflicting Graph results.
+- Distinguish skipped checks, unavailable records and missing language estimates in the popup and reports.
+- Protect simultaneous writes and limit local scan history. [Tests, storage limits and outstanding work](../docs/PHASE_3_RESULTS.md)
+
+The manifest remains 1.43.5 during review. No release was cut for these changes.
+
+## 1.43.5 lookup coverage review
 
 - Request review for very high wording risk when both SPF policy and domain age are unavailable. Explain the warning in the dashboard.
 - Report the recorded sender age and unavailable checks in PDFs and suppress unavailable language scores.

@@ -2,6 +2,8 @@
 
 This describes the source at [171f8f1](https://github.com/Arpit-Agnihotri-15/ARGUS/tree/171f8f1fd6fe6c10052103857c4c7fbd16a8fcbd). The [baseline](ENGINEERING_BASELINE.md) separates repository observations from runtime evidence.
 
+For the review branch, the [storage worker](../aegis-extension/lib/scanStorage.js) serializes local scan writes and the [outbound serializer](../aegis-extension/lib/sharing.js) limits optional sharing. See [Phase 3](PHASE_3_RESULTS.md) and the [dashboard contract](DASHBOARD_HANDOFF.md) for differences from the snapshot.
+
 ## One message, three questions
 
 Consider a synthetic email asking a recipient to change payment details. The mail provider reports a DMARC pass. That describes the provider's assessment of the message. The extension can still advise independent verification of the payment instruction. A challenge explains what remains unresolved. It cannot approve the change.

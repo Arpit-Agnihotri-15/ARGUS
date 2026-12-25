@@ -1,6 +1,6 @@
 # Engineering baseline · 25 December 2026
 
-Use [171f8f1](https://github.com/Arpit-Agnihotri-15/ARGUS/commit/171f8f1fd6fe6c10052103857c4c7fbd16a8fcbd) as the source reference for the next regression run. This document records static observations. The executable baseline remains pending.
+This snapshot used [171f8f1](https://github.com/Arpit-Agnihotri-15/ARGUS/commit/171f8f1fd6fe6c10052103857c4c7fbd16a8fcbd) as its source reference. See the [Phase 2 results](PHASE_2_RESULTS.md) for the executable baseline and the [Phase 3 report](PHASE_3_RESULTS.md) for the candidate.
 
 ## Which revision is under review?
 
@@ -14,11 +14,11 @@ Use [171f8f1](https://github.com/Arpit-Agnihotri-15/ARGUS/commit/171f8f1fd6fe6c1
 ## Evidence and limits
 
 - **Present in source.** The [scan pipeline](ARCHITECTURE.md) includes local inference, deterministic scoring, provider adapters, Proof-of-Action, an alpha evidence ledger and popup exports. Browser sign-in, live extraction, organizational compatibility and actual deployment settings remain unverified.
-- **Priority review.** [Five open checks](THREAT_MODEL.md) cover AI consent, dashboard data sharing, message trust isolation, provider matching and evidence availability. Static review alone cannot establish how often these occur. The priority reflects the impact of a wrong decision or unintended disclosure.
+- **Priority review.** [Five priority checks](THREAT_MODEL.md) cover AI consent, dashboard data sharing, message trust isolation, provider matching and evidence availability. Static review alone cannot establish how often these occur. The priority reflects the impact of a wrong decision or unintended disclosure.
 - **Model baseline.** The [model card](../aegis-extension/ai/MODEL_CARD.md) supersedes the earlier 20,000-feature description. The current artifact retains 12,000 base and 194 supplementary features. Compare its digest with the [integrity manifest](../aegis-extension/ai/model_integrity.json). Rebuilding preserved weights does not reproduce the original training process.
 - **Evaluation scope.** The [language evaluation](../aegis-extension/ai/INDEPENDENT_EVALUATION.md) reports 2,000 rows but only 100 distinct normalized texts, including 23 phishing and 77 legitimate texts. The corpus informed development. It cannot serve as an independent blind test of the extension.
 
-### Recorded outcomes, pending reproduction
+### Recorded outcomes reproduced in Phase 2
 
 | Source | Recorded outcome | What to compare |
 | --- | --- | --- |

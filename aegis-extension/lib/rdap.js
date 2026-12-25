@@ -55,7 +55,6 @@ async function checkDomainAge(domain, timeoutMs = 2500) {
 
     return ageDays;
   } catch (err) {
-    console.warn("[AEGIS] RDAP lookup failed/timed out for", domain, err.name);
     return null;
   } finally {
     clearTimeout(timer);
