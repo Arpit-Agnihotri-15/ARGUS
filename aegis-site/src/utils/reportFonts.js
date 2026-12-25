@@ -30,23 +30,31 @@ export async function fontRows(value, fonts) {
   if (!fonts.has(key)) fonts.set(key, await loadFont(key));
   const { font } = fonts.get(key);
   const rows = [];
-  let line = "";
-  const flush = () => {
-    const glyphs = shape(font, line);
-    if (glyphs.some((g) => !g.id)) throw new Error("Unsupported glyph");
-    rows.push({ native: { key, line, glyphs }, height: 19 });
-    line = "";
-  };
-  // Measure full runs so ligatures stay intact, even for unbroken addresses.
-  for (const { segment } of new Intl.Segmenter(undefined, {
-    granularity: "grapheme",
-  }).segment(value)) {
-    const next = line + segment;
-    if (line && shape(font, next).reduce((w, g) => w + g.xAdvance, 0) > 50500)
-      flush();
-    line += segment;
+  // Search grapheme boundaries, shaping each candidate as a complete run.
+  // Short subjects take one shaping pass, even in a large batch.
+  const segments = Array.from(
+    new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value),
+    (s) => s.segment,
+  );
+  for (let start = 0; start < segments.length;) {
+    let low = start + 1,
+      high = segments.length,
+      end = high;
+    let best;
+    while (low <= high) {
+      const line = segments.slice(start, end).join("");
+      const glyphs = shape(font, line);
+      if (glyphs.some((g) => !g.id)) throw new Error("Unsupported glyph");
+      if (glyphs.reduce((w, g) => w + g.xAdvance, 0) <= 50500) {
+        best = { key, line, glyphs, end };
+        low = end + 1;
+      } else high = end - 1;
+      end = Math.floor((low + high) / 2);
+    }
+    if (!best) throw new Error("Grapheme exceeds available space");
+    rows.push({ native: best, height: 19 });
+    start = best.end;
   }
-  if (line) flush();
   return rows;
 }
 export function embedFonts(fonts, add) {

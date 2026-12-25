@@ -10,6 +10,8 @@
     "test": "node --test tests/*.test.js",
     "check": "tsc && eslint src api tests && npm test && npm run build",
     "e2e": "playwright test",
+    "audit:accessibility": "node tests/accessibility.mjs",
+    "benchmark:browser": "node tests/browser-benchmark.mjs",
     "benchmark": "node tests/benchmark.js"
   },
   "dependencies": {

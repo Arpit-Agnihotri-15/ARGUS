@@ -94,7 +94,7 @@ export default function App() {
         <ErrorBoundary key={view}>
           <Suspense
             fallback={
-              <p className="page" role="status">
+              <p className="page min-h-screen" role="status">
                 Loading…
               </p>
             }
