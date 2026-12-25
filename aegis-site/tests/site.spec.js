@@ -689,7 +689,7 @@ test("study viewer isolates provider counts and rejects inconsistent reports", a
   await upload(data);
   await expect(page.getByText(/Incomplete study/)).toBeVisible();
   await page
-    .getByRole("combobox",{name:"Mail provider"})
+    .getByRole("combobox", { name: "Mail provider" })
     .selectOption("outlook");
   await expect(page.getByText(/Phishing detected · No cases/)).toHaveCount(2);
   await upload({ ...data, planned: 4 });
