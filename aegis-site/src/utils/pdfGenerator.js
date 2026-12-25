@@ -321,11 +321,31 @@ export async function report(scans, batch = scans.length > 1) {
         const ctx = canvas.getContext("2d");
         if (ctx) {
           ctx.font = "20px sans-serif";
-          if (ctx.measureText(value).width <= 1010) {
+          // Preserve combining marks and conjuncts when wrapping multilingual text.
+          const characters =
+            typeof Intl.Segmenter === "function"
+              ? Array.from(
+                  new Intl.Segmenter(undefined, {
+                    granularity: "grapheme",
+                  }).segment(value),
+                  (part) => part.segment,
+                )
+              : Array.from(value);
+          const rows = [];
+          let line = "";
+          for (const character of characters) {
+            if (line && ctx.measureText(line + character).width > 1010) {
+              rows.push(line);
+              line = "";
+            }
+            line += character;
+          }
+          if (line) rows.push(line);
+          for (const text of rows) {
             ctx.fillStyle = "white";
             ctx.fillRect(0, 0, 1020, 32);
             ctx.fillStyle = "#123036";
-            ctx.fillText(value, 4, 23);
+            ctx.fillText(text, 4, 23, 1010);
             const bytes = atob(
               canvas.toDataURL("image/jpeg", 0.94).split(",")[1],
             );
