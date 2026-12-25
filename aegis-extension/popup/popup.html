@@ -8,7 +8,7 @@
 <body>
   <div class="pd-header">
     <h1>A.E.G.I.S.</h1>
-    <button id="openDashboardBtn" class="pd-dashboard-link" type="button" title="Open the A.E.G.I.S. web dashboard">Dashboard ↗</button>
+    <button id="openDashboardBtn" class="pd-dashboard-link" type="button" title="Open the A.E.G.I.S. web dashboard">Dashboard</button>
   </div>
 
   <nav class="pd-tabs">
@@ -89,21 +89,23 @@
       <span>Auto-scan opened emails</span>
       <input type="checkbox" id="autoScanCheckbox" />
     </label>
-    <p class="muted small">On by default — opened emails (sender, content, and links) are scanned automatically. Turn this off if you'd rather see a "Not yet scanned" header with a Scan button instead, so nothing is checked until you confirm.</p>
+    <p class="muted small">On by default. Turn off to scan an open email manually.</p>
     <label class="pd-toggle-row">
-      <span>Auto-scan inbox list (tags on rows)</span>
+      <span>Auto-scan inbox list</span>
       <input type="checkbox" id="autoScanListCheckbox" />
     </label>
-    <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
+    <p class="muted small">On by default. Checks visible senders, subjects and snippets separately from open messages.</p>
     <button id="clearCacheBtn" class="pd-btn" type="button">Clear scan cache</button>
     <p class="muted small">Remove scan results, errors, first-seen dates and cached DNS and domain-age checks. Trusted contacts, message exceptions, settings, zone history and privacy activity stay in place.</p>
-    <h2>Web dashboard</h2>
-    <label class="pd-toggle-row">
-      <span>Share latest scan summary</span>
-      <input type="checkbox" id="dashboardSharingEnabled" disabled aria-describedby="dashboardSharingInfo dashboardSharingStatus" />
-    </label>
-    <p id="dashboardSharingInfo" class="muted small">Allow argus-theta-three.vercel.app to read the latest scan across this browser profile, including its random scan ID, provider, score, category adjustments, authentication, coverage and action decision. Addresses, subjects, URLs and filenames stay private.</p>
-    <p id="dashboardSharingStatus" class="small" role="status">Checking sharing setting…</p>
+    <section class="pd-sharing-settings" aria-labelledby="sharingTitle">
+      <h2 id="sharingTitle">Web dashboard</h2>
+      <label class="pd-toggle-row">
+        <span>Share latest scan summary</span>
+        <input type="checkbox" id="dashboardSharingEnabled" disabled aria-describedby="dashboardSharingInfo dashboardSharingStatus" />
+      </label>
+      <p id="dashboardSharingInfo" class="muted small">Allow <strong>argus-theta-three.vercel.app</strong> to read the latest summary across this profile. It includes a random scan ID, provider, score, adjustments, authentication, coverage and action decision. Addresses, subjects, URLs and filenames stay private.</p>
+      <p id="dashboardSharingStatus" class="small" role="status">Checking sharing setting…</p>
+    </section>
     <h2>Athena AI</h2>
     <div class="pd-ai-help-settings">
       <p class="muted small">A managed A.E.G.I.S. AI service will connect automatically when deployed. Until then, you may add a Gemini API key once; it remains saved in this browser profile until you remove it.</p>

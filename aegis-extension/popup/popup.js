@@ -243,7 +243,7 @@ function renderScoreCalculation(result) {
         ${rows || '<li><span>No deductions applied</span><strong>0</strong></li>'}
         <li class="pd-calculation-total"><span>Final trust score</span><strong>${result.score}</strong></li>
       </ul>
-      ${result.isKnownContact ? '<p class="muted small">Trusted sender reputation was accepted, while links, message content and attachments were still checked.</p>' : ''}
+      ${result.isKnownContact ? '<p class="muted small">Sender reputation checks were skipped for this trusted sender. See Check details for other skipped checks.</p>' : ''}
     </div>
   `;
 }
@@ -1284,7 +1284,8 @@ function localAthenaAnswer(question) {
     if (!result) return "Open and scan an email first to see check coverage.";
     const completed = result.scanCoverage?.completed || [];
     const unavailable = result.scanCoverage?.unavailable || [];
-    return `Coverage mode: ${result.scanCoverage?.mode || "unknown"}. Completed: ${completed.join(", ") || "not reported"}.${unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : " No checks were marked unavailable."}`;
+    const skipped = result.scanCoverage?.skipped || [];
+    return `Coverage mode: ${result.scanCoverage?.mode || "unknown"}. Completed: ${completed.join(", ") || "not reported"}.${unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : " No checks were marked unavailable."}${skipped.length ? " Skipped checks include " + skipped.join(", ") + "." : ""}`;
   }
   if (/(report|export|evidence passport|json|pdf)/.test(normalized)) {
     return "Use the report controls on Home to export JSON or PDF. The Evidence Passport separates facts, inferences, unavailable evidence and limitations; raw message bodies, raw headers and full URLs are excluded from the JSON export.";

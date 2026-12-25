@@ -376,6 +376,21 @@ function graphErrorFromPayload(response, payload) {
   };
 }
 
+// A partial page cannot rule out another candidate. Validate the continuation
+// before passing a provider token to a subsequent metadata request.
+function validOutlookPage(page, limit) {
+  if (!Array.isArray(page?.value) || page.value.length > limit ||
+      page.value.some(row => !isValidOutlookMessageId(row?.id) || typeof row.subject !== "string")) return false;
+  const next = page["@odata.nextLink"];
+  if (next == null) return true;
+  if (typeof next !== "string") return false;
+  try {
+    const url = new URL(next);
+    return url.origin === "https://graph.microsoft.com" && !url.username && !url.password &&
+      url.pathname === "/v1.0/me/messages";
+  } catch { return false; }
+}
+
 async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEmail) {
   const subject = String(messageSubject || "").trim();
   if (!subject) {
@@ -418,6 +433,8 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
   // and keep the same strict local exact-match/ambiguity rules. This never
   // requests body, preview or attachments and never guesses beyond the
   // inspected window.
+  const incomplete = { id: null, reason: "Outlook returned an incomplete metadata page. No message was selected." };
+  if (response.ok && !validOutlookPage(data, 10)) return incomplete;
   let inspectedLimit = 10;
   let hasMore = !!data?.["@odata.nextLink"];
   if (!response.ok && response.status === 400) {
@@ -436,7 +453,8 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
       });
       data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(graphErrorFromPayload(response, data).message);
-      messages.push(...(Array.isArray(data?.value) ? data.value : []));
+      if (!validOutlookPage(data, pageSize)) return incomplete;
+      messages.push(...data.value);
       nextEndpoint = typeof data?.["@odata.nextLink"] === "string" ? data["@odata.nextLink"] : null;
     }
 
@@ -461,7 +479,8 @@ async function resolveOutlookMessageIdByMetadata(token, messageSubject, senderEm
       });
       const page = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(graphErrorFromPayload(response, page).message);
-      messages.push(...(Array.isArray(page?.value) ? page.value : []));
+      if (!validOutlookPage(page, maxMatches - messages.length)) return incomplete;
+      messages.push(...page.value);
       nextEndpoint = typeof page?.["@odata.nextLink"] === "string" ? page["@odata.nextLink"] : null;
     }
     inspectedLimit = maxMatches;

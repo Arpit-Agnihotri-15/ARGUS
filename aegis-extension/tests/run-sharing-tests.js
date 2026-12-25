@@ -71,3 +71,25 @@ for (const type of ["GET_TELEMETRY", "GET_SCANS"]) {
     assert.equal((await read()).ok, false);
   });
 }
+
+test("Summary fields are explicitly bounded, including nested values and the Outlook Web provider label", async () => {
+  const modified = { ...scan, messageAuthentication: { ...scan.messageAuthentication, provider: "Outlook Web" } };
+  const { send } = workerHarness({ lastScan: modified, dashboardSharingEnabled: true });
+  const read = sender => send("external", { type: "GET_SCANS" }, { ...dashboard, ...sender });
+  assert.equal((await read({ frameId: 1 })).ok, false);
+  assert.equal((await read({ origin: "https://different.test" })).ok, false);
+  const packet = await read({ frameId: 0 });
+  assert.equal(packet.schema, "aegis.dashboard-summary.v1");
+  const { lastScan } = packet.telemetry;
+  assert.equal(lastScan.messageAuthentication.provider, "Outlook Web");
+  const keys = (obj, expected) => assert.deepEqual(Object.keys(obj).sort(), expected.split(" ").sort());
+  keys(lastScan, "scanId engineVersion mailProvider sender subject score outcome summary scanCoverage stats messageAuthentication actionAssurance");
+  keys(lastScan.summary, "sender content ai links attachments platform");
+  keys(lastScan.summary.sender[0], "label delta");
+  keys(lastScan.messageAuthentication, "available provider spf dkim dmarc");
+  keys(lastScan.stats, "domainReviewRequired");
+  keys(lastScan.scanCoverage, "mode retryDomainChecks");
+  keys(lastScan.actionAssurance, "summaryDecision");
+  assert.equal(lastScan.subject, "Scan summary");
+  assert.equal(lastScan.sender, "Private sender");
+});

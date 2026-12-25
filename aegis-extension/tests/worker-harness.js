@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function workerHarness(seed = {}, transport) {
+function workerHarness(seed = {}, transport, root = path.resolve(__dirname, "..")) {
   const data = structuredClone(seed);
   const listeners = {};
   const local = {
@@ -15,7 +15,7 @@ function workerHarness(seed = {}, transport) {
     async remove(keys) { for (const key of [].concat(keys)) delete data[key]; }
   };
   const runtime = {
-    getManifest: () => require("../manifest.json"),
+    getManifest: () => require(path.join(root, "manifest.json")),
     getURL: file => "chrome-extension://fixture/" + file,
     onMessage: { addListener(fn) { listeners.internal = fn; } },
     onMessageExternal: { addListener(fn) { listeners.external = fn; } }
@@ -26,7 +26,7 @@ function workerHarness(seed = {}, transport) {
     chrome: { runtime, storage: { local }, alarms: { create() {}, onAlarm: { addListener(fn) { listeners.alarm = fn; } } } }
   });
   function run(file) {
-    const src = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+    const src = fs.readFileSync(path.join(root, file), "utf8");
     vm.runInContext(src, context, { filename: file });
   }
   context.importScripts = (...files) => files.forEach(run);

@@ -50,7 +50,7 @@ const AegisSharing = (() => {
       scanCoverage: { mode: pick(coverage?.mode, modes), retryDomainChecks: coverage?.retryDomainChecks === true },
       stats: { domainReviewRequired: scan.stats?.domainReviewRequired === true },
       messageAuthentication: auth?.available === true ? {
-        available: true, provider: pick(auth.provider, ["Gmail", "Outlook"]),
+        available: true, provider: pick(auth.provider, ["Gmail", "Outlook", "Outlook Web"]),
         spf: pick(auth.spf, authValues), dkim: pick(auth.dkim, authValues), dmarc: pick(auth.dmarc, authValues)
       } : { available: false },
       actionAssurance: { summaryDecision: pick(scan.actionAssurance?.summaryDecision, decisions) }

@@ -64,3 +64,21 @@ test("Unresolved Outlook trust is bound to both message and mailbox, never to a 
   data.trustedMessageOverrides = [];
   assert.equal(await trusted(a), false);
 });
+
+test("Only complete Graph metadata pages on the expected endpoint can establish a unique match", async () => {
+  const next = "https://graph.microsoft.com/v1.0/me/messages?$skip=10";
+  const choose = async (continuation, page) => {
+    const seen = [];
+    const { context } = workerHarness({}, async url => {
+      seen.push(url);
+      return { ok: true, status: 200, json: async () => seen.length === 1
+        ? { value: [record], "@odata.nextLink": continuation } : page };
+    });
+    const { id } = await context.resolveOutlookMessageIdByMetadata("fixture", record.subject, "office@example.test");
+    return { id, calls: seen.length };
+  };
+  assert.deepEqual(await choose(next, { value: [] }), { id: record.id, calls: 2 });
+  assert.equal((await choose(next, { value: [{ ...record, id: "AAQfixture002" }] })).id, null);
+  assert.equal((await choose(next, {})).id, null);
+  assert.deepEqual(await choose("https://other.example.test/next", { value: [] }), { id: null, calls: 1 });
+});

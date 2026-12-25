@@ -410,9 +410,8 @@ function extractGmailMessageId(containerEl, senderEl) {
   return null;
 }
 
-// Outlook Web places the currently open message's opaque ID after /id/ in
-// the reading-pane URL. It is used only after Outlook Verified Header Mode
-// is enabled, and is never written to the scan result or activity log.
+// The account and provider ID are local cache and trust identifiers.
+// They are excluded from the dashboard summary and the activity log.
 // Use only the account control in the Outlook shell, never a sender or
 // recipient inside a message. Ambiguous or absent account means no saved trust.
 function extractOutlookAccount() {
