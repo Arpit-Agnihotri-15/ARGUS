@@ -5,6 +5,7 @@ const { workerHarness } = require("./worker-harness");
 const privateText = "mailbox-marker@example.test";
 const dashboard = { url: "https://argus-theta-three.vercel.app/?view=dashboard" };
 const scan = {
+  ts: Date.now(),
   scanId: "667149c3-7fe1-4691-8574-62c3211bcb3a", mailProvider: "gmail",
   score: 80, outcome: "WARNING_BANNER", email: privateText, subject: privateText,
   summary: { sender: [{ label: privateText, delta: -20 }] },

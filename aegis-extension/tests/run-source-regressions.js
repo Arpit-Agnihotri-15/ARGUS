@@ -55,7 +55,8 @@ assert(/currentIsKnownContact/.test(fullScanMatch[1]), "fresh trust state must b
 assert(/forceFresh:\s*forceLookup === true/.test(fullScanMatch[1]), "automatic scans must not bypass bounded DNS/RDAP caches");
 assert(/runFullScan\(false\)/.test(source), "the initial automatic full scan must allow cached domain intelligence");
 assert(/setTimeout\(async \(\) =>/.test(popup) && /Completing sender and domain checks/.test(popup), "popup fallback scan must wait for the content-script auto scan");
-assert(/delete scanResultsByEmail\[trustedEmail\]/.test(source), "trusting a sender must invalidate its stale cached result");
+const store = fs.readFileSync(path.resolve(__dirname, "../lib/scanStorage.js"), "utf8");
+assert(/CHANGE_TRUST/.test(source) && /delete scanResultsByEmail\[trustedEmail\]/.test(store), "trusting a sender must invalidate its stale cached result");
 assert(/onTrustRescan/.test(source), "trusting a quarantined sender must trigger an immediate rescan");
 assert(/privacyActivityLog/.test(background), "background scanner must record privacy activity");
 assert(/function renderPrivacyActivity/.test(popup), "popup must display privacy activity");

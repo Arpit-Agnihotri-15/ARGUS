@@ -66,6 +66,7 @@ let currentEmail = null;
 let currentSubject = "";
 let currentIdentity = null;
 let currentSnapshot = null;
+let currentStorageKey = null;
 let currentZone = "danger";
 let currentResult = null;
 const ENGINE_VERSION = chrome.runtime.getManifest().version;
@@ -75,7 +76,7 @@ function sameMessageText(a, b) {
 }
 
 function diagnosticMatchesCurrentMessage(diagnostic) {
-  return !!diagnostic && sameMessageText(diagnostic.email, currentEmail) &&
+  return isFreshScan(diagnostic) && diagnostic.scanStorageKey === currentStorageKey && sameMessageText(diagnostic.email, currentEmail) &&
     sameMessageText(diagnostic.subject, currentSubject);
 }
 
@@ -85,7 +86,7 @@ function requestManualScan(statusMessage = "Scanning…") {
   return new Promise(resolve => {
     chrome.tabs.sendMessage(
       activeTabId,
-      { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject, messageIdentityKey: currentIdentity },
+      { type: "MANUAL_SCAN", email: currentEmail, subject: currentSubject, messageIdentityKey: currentIdentity, scanStorageKey: currentStorageKey },
       async response => {
         const runtimeMessage = chrome.runtime.lastError?.message;
         if (runtimeMessage || !response?.ok) {
@@ -603,14 +604,10 @@ function renderResult(result) {
 }
 
 async function removeTrust(email, rescanCurrent = false, isTrustedMessage = false, messageKey = null, scanCacheKeyEmail = "") {
-  const latest = await chrome.storage.local.get(["contactWhitelist", "trustedMessageOverrides", "scanResultsByEmail"]);
-  const updated = (latest.contactWhitelist || []).filter(itemEmail => itemEmail.toLowerCase() !== email.toLowerCase());
-  const updatedMessages = (latest.trustedMessageOverrides || []).filter(key => key !== messageKey);
-  const results = latest.scanResultsByEmail || {};
-  delete results[email.toLowerCase()];
-  if (scanCacheKeyEmail) delete results[String(scanCacheKeyEmail).toLowerCase()];
-  await chrome.storage.local.set({ contactWhitelist: updated, trustedMessageOverrides: updatedMessages, scanResultsByEmail: results });
-  await chrome.storage.local.remove("lastScan");
+  const response = await sendRuntimeRequest("CHANGE_TRUST", {
+    email, messageKey: isTrustedMessage ? messageKey : null, enabled: false
+  });
+  if (!response.ok) return window.alert("Could not remove trust. Please retry.");
   await renderTrustedSenders();
   await renderTrustedMessages();
   const currentKey = currentEmail?.toLowerCase();
@@ -801,14 +798,8 @@ async function renderTrustedMessages() {
     remove.className = "pd-btn pd-remove-trust";
     remove.textContent = "Remove trust";
     remove.addEventListener("click", async () => {
-      const latest = await chrome.storage.local.get(["trustedMessageOverrides", "scanResultsByEmail"]);
-      const updated = (latest.trustedMessageOverrides || []).filter(itemKey => itemKey !== key);
-      const results = latest.scanResultsByEmail || {};
-      for (const [address, result] of Object.entries(results)) {
-        if (result.messageTrustKey === key || (result.isTrustedMessage && !result.messageTrustKey)) delete results[address];
-      }
-      await chrome.storage.local.set({ trustedMessageOverrides: updated, scanResultsByEmail: results });
-      await chrome.storage.local.remove("lastScan");
+      const response = await sendRuntimeRequest("CHANGE_TRUST", { messageKey: key, enabled: false });
+      if (!response.ok) return window.alert("Could not remove trust. Please retry.");
       await renderTrustedMessages();
     });
     item.append(label, remove);
@@ -969,7 +960,7 @@ async function renderHistory(email) {
 // global "last write wins" key, and render directly, called both on
 // popup init and whenever storage changes while the popup stays open.
 function matchesOpenScan(result) {
-  return !!result && result.engineVersion === ENGINE_VERSION &&
+  return isFreshScan(result) && result.engineVersion === ENGINE_VERSION &&
     result.subjectKey === currentSubject.trim().toLowerCase() &&
     result.messageIdentityKey === currentIdentity && result.messageSnapshotKey === currentSnapshot &&
     (!result.isTrustedMessage || (result.messageTrustKey && result.messageTrustKey === currentIdentity));
@@ -978,7 +969,7 @@ function matchesOpenScan(result) {
 async function loadAndRenderCurrentEmail() {
   if (!currentEmail) return;
   const { scanResultsByEmail = {} } = await chrome.storage.local.get("scanResultsByEmail");
-  const result = scanResultsByEmail[currentEmail.toLowerCase()];
+  const result = scanResultsByEmail[currentStorageKey];
   if (matchesOpenScan(result)) {
     renderResult(result);
     renderHistory(currentEmail);
@@ -1014,17 +1005,15 @@ async function renderZoneList() {
   zoneList.querySelectorAll(".pd-zone-delete").forEach(button => {
     button.addEventListener("click", async () => {
       const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
-      const stored = await chrome.storage.local.get(key);
-      const updated = stored[key] || [];
-      updated.splice(Number(button.dataset.index), 1);
-      await chrome.storage.local.set({ [key]: updated });
+      const dedupeKey = items[Number(button.dataset.index)]?.dedupeKey;
+      if (dedupeKey) await sendRuntimeRequest("DELETE_ZONE", { zone: key, dedupeKey });
     });
   });
 }
 
 document.getElementById("clearZoneBtn").addEventListener("click", async () => {
   const key = currentZone === "danger" ? "dangerZoneLog" : "moderateZoneLog";
-  await chrome.storage.local.set({ [key]: [] });
+  await sendRuntimeRequest("DELETE_ZONE", { zone: key, clearAll: true });
 });
 
 // ---------- Live updates while popup is open ----------
@@ -1399,9 +1388,10 @@ async function init() {
     currentSubject = currentMessage.subject || "";
     currentIdentity = currentMessage.messageIdentityKey ?? null;
     currentSnapshot = currentMessage.messageSnapshotKey ?? null;
+    currentStorageKey = currentMessage.scanStorageKey ?? null;
 
     const { scanResultsByEmail = {}, lastScanError = null } = await chrome.storage.local.get(["scanResultsByEmail", "lastScanError"]);
-    const existing = scanResultsByEmail[currentEmail.toLowerCase()];
+    const existing = scanResultsByEmail[currentStorageKey];
     if (matchesOpenScan(existing)) {
       renderResult(existing);
     } else if (diagnosticMatchesCurrentMessage(lastScanError)) {
@@ -1417,7 +1407,7 @@ async function init() {
             !sameMessageText(currentSubject, currentMessage.subject || "")) return;
         const { scanResultsByEmail: latestResults = {} } =
           await chrome.storage.local.get("scanResultsByEmail");
-        const latest = latestResults[currentEmail.toLowerCase()];
+        const latest = latestResults[currentStorageKey];
         if (!matchesOpenScan(latest)) {
           requestManualScan("Completing sender and domain checks…");
         }
@@ -1488,7 +1478,7 @@ disconnectGmailBtn?.addEventListener("click", async () => {
     gmailOAuthMessage.textContent = response.error || "Could not disconnect Gmail.";
     return;
   }
-  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  await sendRuntimeRequest("CLEAR_PROVIDER_RESULTS");
   paintGmailOAuthStatus(response.status, "Gmail permission was revoked. Standard local scanning is still active.");
   disconnectGmailBtn.disabled = false;
   if (currentEmail && activeTabUrl.includes("mail.google.com")) {
@@ -1520,7 +1510,7 @@ disconnectOutlookBtn?.addEventListener("click", async () => {
     outlookOAuthMessage.textContent = response.error || "Could not disconnect Outlook.";
     return;
   }
-  await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+  await sendRuntimeRequest("CLEAR_PROVIDER_RESULTS");
   paintOutlookOAuthStatus(response.status, "The local Outlook session token was cleared. Standard local scanning is still active.");
   disconnectOutlookBtn.disabled = false;
   if (currentEmail && activeTabUrl.includes("outlook.")) {
@@ -1556,13 +1546,13 @@ dashboardSharing.addEventListener("change", async () => {
 const clearCacheBtn = document.getElementById("clearCacheBtn");
 if (clearCacheBtn) {
   clearCacheBtn.addEventListener("click", async () => {
-    // Clears only the per-sender score cache (scanResultsByEmail/lastScan) —
-    // deliberately NOT contactWhitelist, so trusted contacts stay trusted.
-    // Useful after a fix that changes how a sender is identified: an old,
-    // wrongly-keyed cache entry from before the fix can otherwise keep
-    // showing a stale score for that sender indefinitely, since this cache
-    // has no TTL (it's pruned by count, not by age).
-    await chrome.storage.local.remove(["scanResultsByEmail", "lastScan"]);
+    const response = await sendRuntimeRequest("CLEAR_SCAN_CACHE");
+    if (!response.ok) {
+      clearCacheBtn.textContent = "Could not clear cache. Retry";
+      return;
+    }
+    currentResult = null;
+    renderEmpty("Scan cache cleared. Scan an open message to see a new result.");
     clearCacheBtn.textContent = "Cleared";
     clearCacheBtn.disabled = true;
     setTimeout(() => {

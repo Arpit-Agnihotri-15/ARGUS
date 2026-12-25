@@ -96,7 +96,7 @@
     </label>
     <p class="muted small">On by default. Adds a colored score tag to each visible inbox row using only the sender and subject/snippet — no message body or links are read for this lighter check.</p>
     <button id="clearCacheBtn" class="pd-btn" type="button">Clear scan cache</button>
-    <p class="muted small">Every sender's score is cached so repeat opens don't re-scan. If a score looks stuck or wrong for a sender, clear the cache and reopen the email to force a fresh scan. This does not change your trusted-contacts whitelist.</p>
+    <p class="muted small">Remove scan results, errors, first-seen dates and cached DNS and domain-age checks. Trusted contacts, message exceptions, settings, zone history and privacy activity stay in place.</p>
     <h2>Web dashboard</h2>
     <label class="pd-toggle-row">
       <span>Share latest scan summary</span>
@@ -205,6 +205,7 @@
   </section>
 
   <script src="../lib/evidenceChallenge.js"></script>
+  <script src="../lib/scanCache.js"></script>
   <script src="../lib/pdfReport.js"></script>
   <script src="popup.js"></script>
 </body>

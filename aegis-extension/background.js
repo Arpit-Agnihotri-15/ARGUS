@@ -8,7 +8,7 @@
  * waiting on a slow WHOIS-style lookup. SPF is still checked (Cloudflare's
  * DoH is fast and cheap) so OTP mail isn't scored blind on authenticity.
  */
-importScripts("lib/doh.js", "lib/rdap.js", "lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/trustScore.js", "lib/linkAnalysis.js", "lib/attachmentAnalysis.js", "lib/privacyLog.js", "lib/sharing.js", "lib/gmailHeaderAuth.js", "lib/outlookHeaderAuth.js", "lib/aiPhishingClassifier.js", "lib/emlParser.js", "lib/relayPath.js", "lib/headerEvidence.js", "lib/actionAssurance.js", "lib/evidenceChallenge.js");
+importScripts("lib/doh.js", "lib/rdap.js", "lib/levenshtein.js", "lib/uts39-data.js", "lib/confusables.js", "lib/senderIdentity.js", "lib/trustScore.js", "lib/linkAnalysis.js", "lib/attachmentAnalysis.js", "lib/privacyLog.js", "lib/sharing.js", "lib/scanCache.js", "lib/scanStorage.js", "lib/gmailHeaderAuth.js", "lib/outlookHeaderAuth.js", "lib/aiPhishingClassifier.js", "lib/emlParser.js", "lib/relayPath.js", "lib/headerEvidence.js", "lib/actionAssurance.js", "lib/evidenceChallenge.js");
 
 let aegisAiClassifierPromise = null;
 
@@ -572,10 +572,10 @@ function recordPrivacyActivity(type, details = {}) {
   return privacyLogWrite;
 }
 
-function buildLinkDependencies({ isLikelyOtp, forceFresh }) {
+function buildLinkDependencies({ isLikelyOtp, forceFresh, cacheRevision }) {
   if (isLikelyOtp) return { skipDomainAge: true };
   return {
-    ...(forceFresh ? {} : { getCached, setCached }),
+    ...(forceFresh ? {} : { getCached, setCached: (key, value) => setCached(key, value, cacheRevision) }),
     onDomainLookup: ({ domain, purpose }) =>
       recordPrivacyActivity("RDAP_LOOKUP", { domain, purpose })
   };
@@ -585,6 +585,7 @@ function cachedLookupExpired(entry,now) {
   const value = entry.value;
   const incomplete = typeof value === "number" ? !Number.isFinite(value) || value < 0 :
     value?.dkimSpfPass == null || value?.domainAgeDays == null || value?.dmarc?.published == null;
+  if (!Number.isFinite(entry.ts)) return true;
   const age = now - entry.ts;
   return !Number.isFinite(age) || age < 0 || age >= (incomplete ? 60000 : CACHE_TTL_MS);
 }
@@ -650,24 +651,15 @@ async function getCached(key) {
   return entry.value;
 }
 
-async function setCached(key, value) {
-  await chrome.storage.local.set({ [key]: { value, ts: Date.now() } });
+function setCached(key, value, revision) {
+  return ScanStorage.saveLookup(key, value, revision);
 }
 
-async function getSenderFirstSeenDays(email) {
-  const key = "senderFirstSeen";
-  const { senderFirstSeen = {} } = await chrome.storage.local.get(key);
-  const lower = (email || "").toLowerCase();
-  const now = Date.now();
-  if (!senderFirstSeen[lower]) {
-    senderFirstSeen[lower] = now;
-    await chrome.storage.local.set({ [key]: senderFirstSeen });
-    return 0;
-  }
-  return Math.floor((now - senderFirstSeen[lower]) / (1000 * 60 * 60 * 24));
+function getSenderFirstSeenDays(email, revision) {
+  return ScanStorage.firstSeen(email, revision);
 }
 
-async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, senderAddressUnavailable, isKnownContact, isTrustedMessage, contentText, aiContentText, aiBodyCharacters, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh, platform, gmailMessageId, outlookMessageId, messageSubject }) {
+async function scoreSender({ cacheRevision, senderEmail, senderDisplayName, replyToEmail, senderAddressUnavailable, isKnownContact, isTrustedMessage, contentText, aiContentText, aiBodyCharacters, nativeSpamFlag, links, attachments, isLikelyOtp, forceFresh, platform, gmailMessageId, outlookMessageId, messageSubject }) {
   await recordPrivacyActivity("LOCAL_SCAN", { platform });
   // Link checks are independent of provider sender recovery and sender-domain
   // posture. Start them immediately so their bounded RDAP calls overlap with
@@ -675,10 +667,10 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
   // a second sequential network phase.
   const linkSignalsPromise = analyzeLinks(
     links,
-    buildLinkDependencies({ isLikelyOtp, forceFresh })
+    buildLinkDependencies({ isLikelyOtp, forceFresh, cacheRevision })
   );
   const [providerDetails, aiClassification] = await Promise.all([
-    getOptionalProviderDetails(platform, gmailMessageId, outlookMessageId, messageSubject, senderEmail),
+    getOptionalProviderDetails(platform, gmailMessageId, outlookMessageId, messageSubject, senderAddressUnavailable ? null : senderEmail),
     classifyEmailLanguage(aiContentText || contentText, typeof aiBodyCharacters === "number" ? aiBodyCharacters : null)
   ]);
   const messageAuthentication = providerDetails?.authentication || null;
@@ -705,7 +697,7 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
   }
   const effectiveTrustedMessage = effectiveSenderAddressUnavailable && !!isTrustedMessage;
   const domain = effectiveSenderEmail.split("@")[1]?.toLowerCase() || "";
-  const senderFirstSeenDays = await getSenderFirstSeenDays(effectiveSenderEmail);
+  const senderFirstSeenDays = effectiveSenderAddressUnavailable ? null : await getSenderFirstSeenDays(effectiveSenderEmail, cacheRevision);
   const attachmentSignals = analyzeAttachments(attachments);
   const senderIdentity = analyzeSenderIdentity({
     senderEmail: effectiveSenderEmail,
@@ -820,7 +812,7 @@ async function scoreSender({ senderEmail, senderDisplayName, replyToEmail, sende
     ]);
     typosquat = checkTyposquat(domain);
     brandImpersonation = checkBrandImpersonation(domain);
-    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, dmarc });
+    await setCached(cacheKey, { dkimSpfPass, domainAgeDays, typosquat, brandImpersonation, dmarc }, cacheRevision);
   }
 
   // OTP fast-lane also skips link-domain-age RDAP calls, but still runs the
@@ -998,6 +990,12 @@ async function analyzeRawEmlHeaders(payload = {}) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const operation = ScanStorage.handle(message);
+  if (operation) {
+    operation.then(value => sendResponse({ ok: true, ...value }))
+      .catch(() => sendResponse({ ok: false, error: "Local storage update failed." }));
+    return true;
+  }
   if (message.type === "ANALYZE_EML_HEADERS") {
     analyzeRawEmlHeaders(message.payload || {})
       .then(result => sendResponse({ ok: true, result }))
@@ -1061,6 +1059,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     scoreSender(message.payload)
       .then(result => {
         result.scanId = crypto.randomUUID();
+        result.cacheRevision = message.payload.cacheRevision ?? 0;
         result.mailProvider = message.payload.platform === "Gmail" ? "gmail" :
           message.payload.platform === "Outlook Web" ? "outlook" : null;
         result.scanDurationMs = Math.max(0, Math.round(performance.now() - startedAt));
@@ -1085,14 +1084,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // Re-trigger housekeeping periodically instead of relying on a persistent worker
-chrome.alarms.create("cache-cleanup", { periodInMinutes: 60 });
+// A worker can restart many times per hour. Keep the original deadline.
+async function scheduleCacheCleanup() {
+  if (!await chrome.alarms.get?.("cache-cleanup")) {
+    await chrome.alarms.create("cache-cleanup", { periodInMinutes: 60 });
+  }
+}
+scheduleCacheCleanup();
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== "cache-cleanup") return;
-  const all = await chrome.storage.local.get(null);
-  const expiredKeys = Object.entries(all)
-    .filter(([, v]) => v && v.ts && Date.now() - v.ts > CACHE_TTL_MS)
-    .map(([k]) => k);
-  if (expiredKeys.length) await chrome.storage.local.remove(expiredKeys);
+  await ScanStorage.cleanup();
 });
 
 // External message listener for zero-token dashboard synchronization.
@@ -1144,7 +1145,7 @@ if (chrome.runtime.onMessageExternal) {
             ok: true,
             version: chrome.runtime.getManifest().version,
             schema: "aegis.dashboard-summary.v1",
-            telemetry: { lastScan: AegisSharing.dashboard(lastScan) }
+            telemetry: { lastScan: isFreshScan(lastScan) ? AegisSharing.dashboard(lastScan) : null }
           });
         } catch (err) {
           sendResponse({ ok: false, code: "SHARING_UNAVAILABLE" });
